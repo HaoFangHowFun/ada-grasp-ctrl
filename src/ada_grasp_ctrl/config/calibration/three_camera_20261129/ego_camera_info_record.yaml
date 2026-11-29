@@ -1,0 +1,38 @@
+camera_frame: fixed_color_optical_frame
+camera_mount_frame: left_base_link
+distortion_model: plumb_bob
+height: 480
+image_stamp_ns: 1795991348198997559
+intrinsics:
+  cx: 318.17645263671875
+  cy: 240.41650390625
+  fx: 604.843505859375
+  fy: 603.6815185546875
+raw_d:
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+raw_k:
+- 604.843505859375
+- 0.0
+- 318.17645263671875
+- 0.0
+- 603.6815185546875
+- 240.41650390625
+- 0.0
+- 0.0
+- 1.0
+rectification: cv2.undistort(raw, K, D, newCameraMatrix=K)
+static_camera: true
+status: submitted_not_confirmed_saved
+target_finder:
+  aruco_marker_dim: 0.026
+  chessboard_dim: 0.035
+  cols: 5
+  dictionary: 5
+  rows: 7
+  type: CharucoGridTargetFinder
+target_mount_frame: right_ee_mount
+width: 640

@@ -1,0 +1,24 @@
+role: wrist_left
+serial: '260522275388'
+reference_frame: left_base_link
+calibrated_optical_frame: wrist_left_color_optical_frame
+transform_direction: optical_to_leftbase
+unit: m
+status: pending_independent_validation
+T_leftbase_optical:
+- - -0.41356406727292366
+  - -0.14055215797342602
+  - -0.8995609224225396
+  - 0.6999906874130091
+- - 0.9103234414208884
+  - -0.08186009834411906
+  - -0.4057217720294561
+  - -0.3561685751386207
+- - -0.01661307498049308
+  - -0.9866833408891145
+  - 0.16180231936405692
+  - -0.08294809479877613
+- - 0.0
+  - 0.0
+  - 0.0
+  - 1.0

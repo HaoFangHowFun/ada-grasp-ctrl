@@ -4,9 +4,9 @@ environment: hardware
 # Shared hardware motion time law; stationary dwell is unchanged.
 speed_scale: 1.0
 robot_snapshot: output/dual_arm/phase1_20261111/commit_snapshot
-# Table-only preview fit; extrinsics unchanged. Regional consistency remains unaccepted;
-# see this run's calibration_review.json before physical validation.
-table_plane: output/fixed_camera/table_check_20261127_194608/fit_full_table/table_plane.json
+# Table refit with the 2026-11-29 D415 extrinsic; operator approved the
+# recorded 11.5 mm regional discrepancy. Independent validation remains pending.
+table_plane: src/ada_grasp_ctrl/config/calibration/three_camera_20261129/table/table_plane.json
 enabled_arms: [left, right]
 # Preserve endpoint height/orientation; allow up to 10 cm horizontally toward
 # the active base after vertical IK fails. Zero restores strict vertical targets.

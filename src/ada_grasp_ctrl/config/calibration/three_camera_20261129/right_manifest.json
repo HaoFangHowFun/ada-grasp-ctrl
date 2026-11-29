@@ -1,0 +1,405 @@
+{
+  "status": "diagnostic_only_insufficient_multi_axis_rotation",
+  "dataset": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/cal_data.yaml",
+  "config": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/diagnostic_app_inputs_ia7uxjt_/right_config.yaml",
+  "role": "wrist_right",
+  "serial": "260522273536",
+  "camera_frame": "wrist_right_color_optical_frame",
+  "reference_frame": "left_base_link",
+  "target_mount_frame": "right_ee_mount",
+  "saved_observations": 29,
+  "official_fit_observation_indices": [
+    2,
+    5,
+    9,
+    22,
+    24,
+    25,
+    26,
+    27,
+    28
+  ],
+  "rotation_excitation_singular_values_rad": [
+    0.23163936689583647,
+    0.00035540623364038433,
+    0.00016117652609773663
+  ],
+  "normal_initializer_passed": false,
+  "initial_fit_reprojection_rms_px": 0.8545652666526613,
+  "initialization_note": "Seed board pose from the existing left D405 result and average camera poses inferred from current PnP. Both transforms remain free in the official solver. Diagnostic only: the normal multi-axis initializer rejected this dataset.",
+  "independent_validation_passed": false,
+  "inputs": [
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/cal_data.yaml",
+      "sha256": "ea5bb660b21a38989b76a149011efcb6911ee488cc93c87d2cdd41551c6da6df"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/measured_charuco.yaml",
+      "sha256": "fc607989f3002e97157231e46ab0185049950e4ed742f257137b00099d3d405f"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/cameras.yaml",
+      "sha256": "d885cf7f8389b6e20ce4140514199bb2b205f6718610d95357b6ac661b6a3f38"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/review_20261129_151011/review.json",
+      "sha256": "9a8845e7a7d43f2a373654a07275193afe736f8ad2654e9a6b2bcb048fde92f6"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993738426568115.yaml",
+      "sha256": "662b5f7bac49906e80ecda49b26a4831712e9714fca7864317dfdcb826f2ee76"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993742160822510.yaml",
+      "sha256": "b2f7a2f15db2b12e3647bead27386b21ad5fb9465d991f75c4f64e65eb36e780"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993743761216309.yaml",
+      "sha256": "9b05fa2e190b15a696833e865f8b12da0ec873f7ce17c44633e8537859c2f805"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993746361856934.yaml",
+      "sha256": "64c4fc36977ba23b5749c69566f4e1f18fe3502ad42c846e0eed652b44da5ce6"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993748228985352.yaml",
+      "sha256": "351cffdab7daa365145e4df2cd875834c1010fd0f087c794234f136306d2977a"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993749629331055.yaml",
+      "sha256": "230b2541be3cd1e1953898e2f65bb3462ea00df51b784564ee869457578a18dd"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993751629833740.yaml",
+      "sha256": "fba47cae54d15691ed28f18c85eed010f7e4973d1c25d8166d1a76a981479b7d"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993753563636475.yaml",
+      "sha256": "36f0f7b3a718ebd18f8a235b20e984cb8a69a58322c3e04e973ccabba628a06f"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993754963977783.yaml",
+      "sha256": "ebb2e0d41469ab48d1d9d0babd74aab4f4a74f189ca4696eeef9fdfed7a95086"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993756064243652.yaml",
+      "sha256": "095f3f208561589027279c3227b7216394f6bf8e721aa55ec8f7320927de3d52"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993758331467041.yaml",
+      "sha256": "09b3078bcf465109ab28cd42f711299831bb8231c7b2cec19385601153bbb11e"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993760165250244.yaml",
+      "sha256": "e2abdd1644619b8c127be8331cfac0a114eee47f7399a59c66044af7b929bcd1"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993762799232178.yaml",
+      "sha256": "98c1cf2d4ceb7d3d1feee3e07fbc36d55cef36404fb8a70e2ce8ece3607eab41"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993764599675049.yaml",
+      "sha256": "a91235ca420d14c61f40576f6d3024e2ac13126ff871ed0785f65be57b8f8f4d"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993766433460205.yaml",
+      "sha256": "06394c4620ee22948d7e9496cdbe0a2afe0e316457af324e6feb6dd7e3f4a5ca"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993767967171387.yaml",
+      "sha256": "5441babd45008ccd368c1b3b523734a11dab601d43d65cb62788caf738afaed7"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993770567821045.yaml",
+      "sha256": "4dbb6071b112e4da198683d1adac6a1b5c6f5a42779006bd891857ce7fbc22a8"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993772334922852.yaml",
+      "sha256": "dbde38ad021651df422a1b0b970fc63493916d58f34a9411826bd9a39d553206"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993774768846680.yaml",
+      "sha256": "722b7467183e7af43beae0693b9c986373160718b410c2a5f7a9585520477b17"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993777002729004.yaml",
+      "sha256": "7b671cf1cb323b664ad6422d4a571ff5321624ed1e72a2b97f1e148f87d25f23"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993787505308350.yaml",
+      "sha256": "9b7694d6df7ccb6815540a55b33435cdff83c1c1450f904fd197849afa5738b1"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993789905898926.yaml",
+      "sha256": "8df179ebc4e958821aadc41238cb91da28c9d303c687f1c0c449e98b5a722d7c"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993793306735352.yaml",
+      "sha256": "6796741bb94142f34390d9e2b2f08c069debdcdec313a2863c34f6d9c0b85ffb"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993798474672119.yaml",
+      "sha256": "d38641822174c85cca9dfd8996965866f5a8b3055e7d07102900d2e034aac556"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993803142489990.yaml",
+      "sha256": "4a3fb0c4685cd03aa95404cd981e50866228599a66b9c5b30deeab61f400518d"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993804709538574.yaml",
+      "sha256": "8879afe6a001a4352c3c605b01eab9cf2cb93388799f40dbc2b04b52f7b7be9d"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993806443295898.yaml",
+      "sha256": "1a68cb4a8e0d2a07b299b5bab4cd08af1a32f8801bb93c7c4c3be24bba988651"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993807776955078.yaml",
+      "sha256": "57eab34a1a9841cc858a264d8033e206ac45123e63bbd5fc69778bc762238cf6"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/input_records/1795993809010590332.yaml",
+      "sha256": "7a0d164c0dbe093fb717590df1010c8cac5a94de44644d9fe55e05567bf7ab9d"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0000.png",
+      "sha256": "a79282a63ffae8fb571e3383dd5052f651e951f0e348970474127d3c0c67aaae"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0000.yaml",
+      "sha256": "c629358fe0f651fb65c635521a2562027c56d7197c4c4dd3fbb3b5e782520450"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0001.png",
+      "sha256": "45dd7d0204b9c97c4293ce4d753e943ce7082eb9ef9bee05cf9e303425498565"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0001.yaml",
+      "sha256": "02efdee9c21ad830b7adabea588e8e974faa57eb8a95a7fe5d5dc5d47583a3ac"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0002.png",
+      "sha256": "9463d05aa362ae97d32371738bf279f425c187d0d7f3cc4e264b340964f0ed9d"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0002.yaml",
+      "sha256": "ca7898637ab8ff457a223bfbd6e982331d18fbc8a123447b43e62a8b7fe94620"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0003.png",
+      "sha256": "81383fa7e702d38850980dd3a429c2e31d35d6ed2dfec94cb0ab3e29343fb424"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0003.yaml",
+      "sha256": "05627369d6a7b4843dd4e937ae434c6d58cc8bf988dab9ea075125fc99cd8675"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0004.png",
+      "sha256": "1d2b129faa1d2d3535cfd79e1877b358e93963d5b6bb33c91537f568cd0b5be4"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0004.yaml",
+      "sha256": "7daafb401f4dcb583c06b052ad3762a7a870603776389a79328cf03ed78e6d6b"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0005.png",
+      "sha256": "4ec9b4622c0e93658ea8a041091c225e5b1775cc6f248ad5f92da703f689a68d"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0005.yaml",
+      "sha256": "8e50fcff720e5be72675b055e08c972435337652e27996218073996ece33b45d"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0006.png",
+      "sha256": "d8fc37c646a1cdeaa0c3123fcc0dfff9f6379df4cb34369d80754d1035700908"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0006.yaml",
+      "sha256": "9666476477cc52947574b0aa2eae0cdc224d1b7c94ad97c32cd67495ae98ba92"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0007.png",
+      "sha256": "da5bd07d50b430b344a218d943133e6a156febd853fe8a8dc5107a4b4da55a53"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0007.yaml",
+      "sha256": "e356a9c02e1132e81eee058c7a9b6835a5785b17f4146c1ace1e7cb66007481c"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0008.png",
+      "sha256": "93c64985906db9cb769860dd79f9a06703a174ae35352e7f8323ce3b7d8fd42f"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0008.yaml",
+      "sha256": "9f9b4033e61b44052e112c803a5fa8a7fd1f99cb5a7b0698d7ffff42eff344a9"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0009.png",
+      "sha256": "7e7627de3c05b3ccac42b9065e705fbd1a37031e8ad4b9a10df73b7d17f0cab4"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0009.yaml",
+      "sha256": "39dee6e168dc2a7ad7d8815bff613500b8e1d9abe2f6cb96f6d4597ef04a6dbf"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0010.png",
+      "sha256": "8796444255c5a72eed220e96a9aff49d3f04e450f56fcb02493978203b49909c"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0010.yaml",
+      "sha256": "8dc65a733f06f1be7e0d40c270b5c7066e2b62fbde0fffcf06ea218fda5a9ce4"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0011.png",
+      "sha256": "070591b5213d1cd67e08fc54bfe5e8bf3bb6a7fd7be068af2fa84f3e41c9ca3b"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0011.yaml",
+      "sha256": "b9314a0774df773ffc9f0c8f11ae02189b6aa8c947aa1c3d3041cccf0c29645d"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0012.png",
+      "sha256": "0bd211da2e328a5a8daa82e9ea67ad4e57d157176d86c7326e97f20559b7af16"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0012.yaml",
+      "sha256": "f800a1b002333fe20ca0a8a7a9beb9c11c098e0eb5833564078de5583ef0241f"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0013.png",
+      "sha256": "b995a572ee7a74eb9e95947da6f9a8d5a843d16a3d3bf52c7fa44febeeb1a947"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0013.yaml",
+      "sha256": "91624065f278157f800d89984ef278ab0deab7b2dbc8d2eecd13678bd132ba02"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0014.png",
+      "sha256": "fce3f2d9f497aec4f93473d9c73f21b06c14ddd20dcb57f033e82a8d19dbfb92"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0014.yaml",
+      "sha256": "6a57161d1cc38beaa1827da9db349dfed5d95dc331f21d4f7262d7c71e9075c8"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0015.png",
+      "sha256": "7deb154fd52e9d758a7b8f592796b1e73ad2582babc98375fb10d4e014846cba"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0015.yaml",
+      "sha256": "7d4d259f4d00cb138f8e2136645d6a164596f0f7c725f8c58f7aa90e186fe460"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0016.png",
+      "sha256": "7d757cdc9988d076bc92cb31e66160e978c8cb218a3eaa15df537caac1a18dec"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0016.yaml",
+      "sha256": "8615fff5177040cb4198d3585dbfa27bfdccd31608248170f45be3b4af6f6969"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0017.png",
+      "sha256": "fe2a2447b1e5b632ceb824e8c4e35deb9de6da43087d1e74191a0bd80f9a2f1e"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0017.yaml",
+      "sha256": "f64a38e0bb0ae42efd89f735ce9fe36b1729a8e1f38a7163e62ad9e9e4bb116d"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0018.png",
+      "sha256": "2a9b6d4a4e3a097aa6d6f3d5736351b360ab2e32a4a6dc233558f076e58996e2"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0018.yaml",
+      "sha256": "9bd6468a53579a6e34f5e9b35b8c10ddc8829ef68d63ce42d0fa64c52e99ac96"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0019.png",
+      "sha256": "dc2287f023bdf643e6720d1580f6375188cef3d395f1dbe31b237b8ea33d6c6c"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0019.yaml",
+      "sha256": "66d03a751672b2538da82b342c6f6bf0a96e840a5a90650a6eaabb6bbc9111b0"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0020.png",
+      "sha256": "a3b326ade1e25c23a5b85917335dc32d7d7e0d08be06bb4221476b6db2b5a5c0"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0020.yaml",
+      "sha256": "3fc75c54969a79b37975f2fe2281c947ca9e19f1346ac2ce1bea569bf844d3ac"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0021.png",
+      "sha256": "9d8139219181ddc7cd7a5892c92a31210c97acb09a3956f7cbb7bbf855fb0199"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0021.yaml",
+      "sha256": "7f7b4f136290f9a2e75929fecbcdbfd18a524b40d492ae64c13ea6c280d3c741"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0022.png",
+      "sha256": "8f02c8dd21293ded80db5eeb346d557cc7b56ba1668041800ef1b15d26692f71"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0022.yaml",
+      "sha256": "23372ca809061e8c4dc4bab140f6e9bad87b5cd7484dc8b409deefbf1daf7f48"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0023.png",
+      "sha256": "5124891d1a7d233473c3b882cc4e3b998df9bbd5daa304dfd7e495b2dae39488"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0023.yaml",
+      "sha256": "e0ec8d94217f3bc6a201cc48670dc97b75527062e2a85b441862a3c0d8ad6849"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0024.png",
+      "sha256": "ef6dd8f8d4bc591cc9163ff8984163285e7dd5aa99391c69adb113e5aaf3c64d"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0024.yaml",
+      "sha256": "5efb72a5c71ec8212a56ac6c5bb4d8cb8070bf7e12e57048ed7c620ae39b48bd"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0025.png",
+      "sha256": "55e5e856aaff9d3c0e522ac7c7ea6cfa171357cfe74abab1a133d9458fd35730"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0025.yaml",
+      "sha256": "3665b53a99d8e89124b635bbc4ff38d3978f873e1727f031f70f4ce3fe9c9b21"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0026.png",
+      "sha256": "20576de171ffc8f604984528ac04b4db15d308e49f370ff6d594eb68725a798f"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0026.yaml",
+      "sha256": "b7c36bd37806a2dcf7c38e3bdfd854daa69461d74b2bea07c19f128563cf64c6"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0027.png",
+      "sha256": "4d357012fc5e2c2d4a7449eb093dfa3566cb768c3311d88ef5ff11cec9881f53"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0027.yaml",
+      "sha256": "f62436e64cddc34f0297a8c6e3b2cba3048811ad6fb5bb925629990be7219bc9"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/images/0028.png",
+      "sha256": "d317b11f0300fc0a1e298e54365c722bc8bd7ef436bb4bd812e47b667e7e1ef1"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/2026-11-29_15:10:11/poses/0028.yaml",
+      "sha256": "5745bc6e610d4f628b816fd0392b75b1128dd86768d994c05b42502b34035542"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/d405_fit/app_inputs_a1e5f8daa8/left_result.yaml",
+      "sha256": "a2e55f5eddca10319dbf7f5d80c9089dd5a95e6ca1e8ec0d6070b224e1a48fa2"
+    },
+    {
+      "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/diagnostic_app_inputs_ia7uxjt_/right_config.yaml",
+      "sha256": "1c6116c49638ff464d983e2001ce4d4c37d32af22a3cff940b5c1dde09f8d97f"
+    }
+  ]
+}

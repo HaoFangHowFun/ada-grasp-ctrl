@@ -1,0 +1,317 @@
+{
+  "schema_version": 1,
+  "frame_id": "world",
+  "unit": "m",
+  "normal_xyz": [
+    0.001368010144439038,
+    0.022135560962943678,
+    0.9997540424970037
+  ],
+  "d": 0.12952089051282129,
+  "normal_convention": "dot(normal, world +Z) > 0; signed height positive above table",
+  "quality": {
+    "point_count": 40512,
+    "inlier_count": 40512,
+    "inlier_ratio": 1.0,
+    "rms_m": 0.0010422616352365132,
+    "p95_m": 0.0020910291180284224,
+    "max_residual_m": 0.00573843468512894,
+    "tilt_deg": 1.270798138011188,
+    "span_m": [
+      0.3685990404179067,
+      0.29005748984510493
+    ]
+  },
+  "quality_passed": true,
+  "quality_failures": [],
+  "status": "preview_unaccepted",
+  "centroid_world_m": [
+    0.45414024677367015,
+    -0.26604304685517477,
+    -0.12428371540728038
+  ],
+  "observed_bounds_world_m": [
+    [
+      0.3251033054671231,
+      -0.39892443054927645,
+      -0.1321690729293647
+    ],
+    [
+      0.6066285285149609,
+      -0.09284126348252919,
+      -0.1179557337761144
+    ]
+  ],
+  "observed_tangent_axes": [
+    [
+      -0.8076553670755071,
+      -0.5894848505833862,
+      0.0141569405879473
+    ],
+    [
+      -0.5896532341829158,
+      0.807476085016478,
+      -0.01707148335935734
+    ]
+  ],
+  "observed_span_m": [
+    0.3685990404179067,
+    0.29005748984510493
+  ],
+  "bounds_semantics": "observed support only; not full table boundaries",
+  "horizontal_tolerance_deg": 2.0,
+  "z_table": -0.12955275498494367,
+  "z_table_scope": "optional approximation over observed support only; retain full plane",
+  "snapshot": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/fixed_camera/table_recalibration_20261129_three_camera/capture_repeat_left",
+  "snapshot_sha256": "f0186f1d39e249860e75ea7b3332479d25093e52155613dfbe9963a90287ecd3",
+  "roi": [
+    30,
+    245,
+    270,
+    445
+  ],
+  "capture_stamp_s": 1795994663.419452,
+  "serial": "347322060270",
+  "extrinsics": {
+    "path": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/src/ada_grasp_ctrl/config/calibration/dual_system_calibration.json",
+    "sha256": "b5ad7d15b38feb76e243c400344ff5a86b5035ad14a6994b64f7e13f3a400a1e",
+    "calibration_id": "dual_crx_sharpa_three_camera_20261129_operator_selected_v1",
+    "compatible_sha256": [],
+    "declared_frame": "world = left CRX base_link; camera = color optical frame",
+    "independently_verified": false
+  },
+  "source_frame": "fixed_depth_optical_frame",
+  "color_info": {
+    "header": {
+      "stamp": {
+        "sec": 1795994663,
+        "nanosec": 419451904
+      },
+      "frame_id": "fixed_color_optical_frame"
+    },
+    "height": 480,
+    "width": 640,
+    "distortion_model": "plumb_bob",
+    "d": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "k": [
+      604.843505859375,
+      0.0,
+      318.17645263671875,
+      0.0,
+      603.6815185546875,
+      240.41650390625,
+      0.0,
+      0.0,
+      1.0
+    ],
+    "r": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ],
+    "p": [
+      604.843505859375,
+      0.0,
+      318.17645263671875,
+      0.0,
+      0.0,
+      603.6815185546875,
+      240.41650390625,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0
+    ],
+    "binning_x": 0,
+    "binning_y": 0,
+    "roi": {
+      "x_offset": 0,
+      "y_offset": 0,
+      "height": 0,
+      "width": 0,
+      "do_rectify": false
+    }
+  },
+  "depth_info": {
+    "header": {
+      "stamp": {
+        "sec": 1795994663,
+        "nanosec": 419451904
+      },
+      "frame_id": "fixed_depth_optical_frame"
+    },
+    "height": 480,
+    "width": 640,
+    "distortion_model": "plumb_bob",
+    "d": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "k": [
+      605.5004272460938,
+      0.0,
+      317.2443542480469,
+      0.0,
+      605.5004272460938,
+      238.0365447998047,
+      0.0,
+      0.0,
+      1.0
+    ],
+    "r": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ],
+    "p": [
+      605.5004272460938,
+      0.0,
+      317.2443542480469,
+      0.0,
+      0.0,
+      605.5004272460938,
+      238.0365447998047,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0
+    ],
+    "binning_x": 0,
+    "binning_y": 0,
+    "roi": {
+      "x_offset": 0,
+      "y_offset": 0,
+      "height": 0,
+      "width": 0,
+      "do_rectify": false
+    }
+  },
+  "topics": {
+    "cloud_topic": "/camera/fixed/depth/color/points",
+    "rgb_topic": "/camera/fixed/color/image_raw",
+    "color_info_topic": "/camera/fixed/color/camera_info",
+    "depth_info_topic": "/camera/fixed/depth/camera_info"
+  },
+  "T_world_source": [
+    [
+      0.10283663596552171,
+      -0.7385035814337758,
+      0.666361078179677,
+      0.10128862070804386
+    ],
+    [
+      -0.9941786131724404,
+      -0.0979614538304559,
+      0.04486021259364433,
+      -0.4697966116729576
+    ],
+    [
+      0.032148272330224326,
+      -0.667095205928592,
+      -0.7442784927789274,
+      0.47482851163001694
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "T_world_color": [
+    [
+      0.10346475249568003,
+      -0.7432753611325007,
+      0.6609362923341089,
+      0.09998506670379287
+    ],
+    [
+      -0.9941254194651827,
+      -0.09850726135990924,
+      0.04484383828961591,
+      -0.45485962471288216
+    ],
+    [
+      0.0317757039919237,
+      -0.661693325486,
+      -0.7491009595796128,
+      0.4740714180522582
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "config": {
+    "serial": "347322060270",
+    "camera_node": "/camera/fixed",
+    "cloud_topic": "/camera/fixed/depth/color/points",
+    "rgb_topic": "/camera/fixed/color/image_raw",
+    "color_info_topic": "/camera/fixed/color/camera_info",
+    "depth_info_topic": "/camera/fixed/depth/camera_info",
+    "world_frame": "world",
+    "color_frame": "fixed_color_optical_frame",
+    "max_age_s": 0.5,
+    "sync_tolerance_s": 0.05,
+    "capture_timeout_s": 20.0,
+    "min_depth_m": 0.15,
+    "max_depth_m": 2.0,
+    "min_points": 300,
+    "min_valid_fraction": 0.25,
+    "ransac_threshold_m": 0.006,
+    "ransac_iterations": 400,
+    "ransac_max_points": 12000,
+    "seed": 4,
+    "min_inlier_ratio": 0.65,
+    "min_span_m": 0.12,
+    "max_rms_m": 0.004,
+    "max_p95_m": 0.008,
+    "max_residual_m": 0.012,
+    "max_tilt_deg": 20.0,
+    "height_range_m": [
+      -0.5,
+      1.5
+    ],
+    "horizontal_tolerance_deg": 2.0,
+    "object_min_height_m": 0.015,
+    "object_max_height_m": 0.5,
+    "object_voxel_m": 0.004,
+    "object_cluster_radius_m": 0.015,
+    "object_min_points": 100,
+    "reference_tolerance_m": 0.015,
+    "repeat_height_tolerance_m": 0.01,
+    "repeat_normal_tolerance_deg": 2.0,
+    "min_reference_points": 3,
+    "min_repeat_captures": 2,
+    "repeat_region_separation_m": 0.05,
+    "automatic_workspace_roi": "full_valid_camera",
+    "automatic_table_lower_height_m": 0.05
+  },
+  "inliers_file": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/fixed_camera/table_recalibration_20261129_three_camera/fit_repeat_left/inlier_indices.npy",
+  "inliers_sha256": "38b3bf6f657d012ac9f604ba84a759d79e1c8be186370a8900dea70b84bcc64d"
+}

@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "operator_confirmed": true,
+  "confirmed_on": "2026-11-29",
+  "basis": "After being informed that the table main fit RMS is 1.9 mm but regional extrapolation differs by up to 11.5 mm, exceeding the existing 10 mm threshold, the operator explicitly replied: 接受上述限制，設為桌面預設. Apply this exact quality-passed but independently unvalidated plane using the existing operator-attestation policy. No thresholds are changed and no independent world-reference measurements are claimed.",
+  "plane_sha256": "0744b81258626fc90e23e060e9ddda626e55da5a292394a4ac10d881e37fdd3f",
+  "extrinsics_sha256": "b5ad7d15b38feb76e243c400344ff5a86b5035ad14a6994b64f7e13f3a400a1e",
+  "review_report": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/table/calibration_review.json",
+  "independent_validation_passed": false,
+  "regional_full_support_consistency_passed": false,
+  "operator_accepted_consistency_limitation": true
+}

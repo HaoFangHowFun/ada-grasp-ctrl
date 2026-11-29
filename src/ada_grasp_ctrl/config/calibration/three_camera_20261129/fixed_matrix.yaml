@@ -1,0 +1,24 @@
+role: fixed
+serial: '347322060270'
+reference_frame: left_base_link
+calibrated_optical_frame: fixed_color_optical_frame
+transform_direction: optical_to_leftbase
+unit: m
+status: pending_independent_validation
+T_leftbase_optical:
+- - 0.10346475249568003
+  - -0.7432753611325007
+  - 0.6609362923341089
+  - 0.09998506670379287
+- - -0.9941254194651827
+  - -0.09850726135990924
+  - 0.04484383828961591
+  - -0.45485962471288216
+- - 0.0317757039919237
+  - -0.661693325486
+  - -0.7491009595796128
+  - 0.4740714180522582
+- - 0.0
+  - 0.0
+  - 0.0
+  - 1.0

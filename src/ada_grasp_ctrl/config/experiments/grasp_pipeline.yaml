@@ -16,7 +16,7 @@ camera_config: src/ada_grasp_ctrl/config/experiments/fixed_camera.yaml
 # Null uses the installed master JSON path defined in ada_grasp_ctrl.calibration.
 # Explicit legacy extrinsics remain supported for historical replay/tests.
 extrinsics: null
-table_plane: output/fixed_camera/table_recalibration_20261122T231227_977817Z/fit/table_plane.json
+table_plane: src/ada_grasp_ctrl/config/calibration/three_camera_20261129/table/table_plane.json
 inference_reference: output/fixed_camera/green_pear_grasps_20261109_v1/candidates.json
 samples: 8
 seed: 4
@@ -41,5 +41,5 @@ active_hardware:
   ros_domain_id: 87
   mpc_python: .conda/bin/python
   mpc_package_share: /home/hao-fang/ws_fanuc/install/dual_sharpa_wave/share/dual_sharpa_wave
-  calibration_acceptance: src/ada_grasp_ctrl/config/experiments/fixed_camera_acceptance_2026-11-22.json
+  calibration_acceptance: src/ada_grasp_ctrl/config/experiments/fixed_camera_acceptance_2026-11-29.json
   active_output_root: output/grasp_pipeline

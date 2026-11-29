@@ -1,0 +1,88 @@
+{
+  "status": "diagnostic_converged_not_recommended_for_pipeline",
+  "solver_converged": true,
+  "input_hashes_verified": true,
+  "right_result": "/home/hao-fang/hugs-workspace/ada-grasp-ctrl/output/camera_recalibration_20261129_01/right_d405_fit_03/diagnostic_app_inputs_ia7uxjt_/right_result.yaml",
+  "right_result_sha256": "a60d1d65ebf2a869e34dd0a742c0b8c79c9e28d151b989fc4cb0cfbe36d47a8f",
+  "camera_position_leftbase_m": [
+    0.68001037487225,
+    -0.5829024277766325,
+    -0.08877354096452632
+  ],
+  "fit": {
+    "images": 9,
+    "corners": 181,
+    "rms_px": 0.5523520112037659,
+    "max_per_image_rms_px": 0.9940050840377808,
+    "depth_range_m": [
+      0.27474967073622936,
+      0.4311113128965108
+    ]
+  },
+  "excluded_image_crosscheck": {
+    "images": 20,
+    "corners": 195,
+    "rms_px": 2.0667450428009033,
+    "max_per_image_rms_px": 7.028176784515381,
+    "depth_range_m": [
+      0.2533153693341351,
+      0.33926223054201504
+    ]
+  },
+  "all_saved_images": {
+    "images": 29,
+    "corners": 376,
+    "rms_px": 1.5369142293930054,
+    "max_per_image_rms_px": 7.028176784515381,
+    "depth_range_m": [
+      0.2533153693341351,
+      0.4311113128965108
+    ]
+  },
+  "board_mount_difference_from_previous_left_result": {
+    "translation_m": 0.06774932715557282,
+    "rotation_deg": 0.5235977609226307,
+    "caveat": "A physical disagreement only if board mounting was unchanged between collections."
+  },
+  "motion_excitation_singular_values": [
+    0.23155333635469474,
+    0.23155311978176366,
+    0.00039015832960021413
+  ],
+  "weak_translation_axis_tool_frame": [
+    -0.22708321441021498,
+    0.9326737267584823,
+    0.2802729618560579
+  ],
+  "coupled_translation_sensitivity": [
+    {
+      "coupled_camera_board_shift_m": -0.1,
+      "fit_rms_px": 0.5525218844413757,
+      "all_saved_images_rms_px": 3.3145039081573486
+    },
+    {
+      "coupled_camera_board_shift_m": -0.05,
+      "fit_rms_px": 0.552394449710846,
+      "all_saved_images_rms_px": 2.4032938480377197
+    },
+    {
+      "coupled_camera_board_shift_m": 0,
+      "fit_rms_px": 0.5523520112037659,
+      "all_saved_images_rms_px": 1.5369142293930054
+    },
+    {
+      "coupled_camera_board_shift_m": 0.05,
+      "fit_rms_px": 0.5523955821990967,
+      "all_saved_images_rms_px": 0.8259159326553345
+    },
+    {
+      "coupled_camera_board_shift_m": 0.1,
+      "fit_rms_px": 0.5525239706039429,
+      "all_saved_images_rms_px": 0.8228998184204102
+    }
+  ],
+  "independent_validation_passed": false,
+  "pipeline_defaults_modified": false,
+  "left_result_sha256": "a2e55f5eddca10319dbf7f5d80c9089dd5a95e6ca1e8ec0d6070b224e1a48fa2",
+  "conclusion": "The official solver converged, but accepted poses are nearly single-axis. Coupled changes in camera and board translation produce similar fit errors, so low training reprojection error does not establish reliable external position. More diverse full-board rotations are needed."
+}
