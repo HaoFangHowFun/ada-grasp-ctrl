@@ -101,6 +101,12 @@ def run(args: argparse.Namespace, config: dict, root: Path, processes: Processes
     else:
         obj = perceive(group, perceive_args, config, processes, root, infer=False)
     timings["capture_s"] = time.monotonic() - began
+    if getattr(args, "placement_aware", False) and config["environment"] == "hardware":
+        from .hardware_placement_ui import run_hardware_placement
+
+        state_path = snapshot("state")
+        run_hardware_placement(args, config, root, processes, report, obj, state_path, snapshot)
+        return
     began = time.monotonic()
     rows = infer_live_sides(obj, config, processes, root)
     timings["inference_s"] = time.monotonic() - began
@@ -171,9 +177,12 @@ def run(args: argparse.Namespace, config: dict, root: Path, processes: Processes
         required_arms=selected["required_arms"],
     )
     began = time.monotonic()
-    packet_path = export_dual_selection(
-        robot, sim, selection, state_path, obj, config, root / "export", root / "candidates.json"
-    )
+    exporter = export_dual_selection
+    if config["environment"] == "hardware":
+        from .timed_artifacts import export_timed_selection
+
+        exporter = export_timed_selection
+    packet_path = exporter(robot, sim, selection, state_path, obj, config, root / "export", root / "candidates.json")
     packet = load_packet(packet_path)
     timings["export_s"] = time.monotonic() - began
     report.update(status="exported", packet_path=str(packet_path))
@@ -216,7 +225,7 @@ def run(args: argparse.Namespace, config: dict, root: Path, processes: Processes
         check_start(fresh["sides"][side]["positions_rad"], state["sides"][side]["positions_rad"])
     if load_packet(packet_path) != packet:
         raise ValueError("Reviewed packet changed")
-    if len(selected["required_arms"]) == 2:
+    if "schedule" in packet:
         module = "shared_hardware" if config["environment"] == "hardware" else "shared_executor"
         command = [
             config["ros_python"],
@@ -309,10 +318,8 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--export-only", action="store_true")
     mode.add_argument("--preview-only", action="store_true")
     mode.add_argument("--placement-only", action="store_true", help="Select placement in 8089; no grasp or execution")
-    mode.add_argument("--placement-aware", action="store_true", help="Simulation-only grasp/place endpoint IK preview")
-    parser.add_argument(
-        "--placement-execute", action="store_true", help="Enable reviewed simulation grasp-to-place execution"
-    )
+    parser.add_argument("--placement-aware", action="store_true", help="Plan grasp-to-place with a confirmed target")
+    parser.add_argument("--placement-execute", action="store_true", help="Enable reviewed grasp-to-place execution")
     parser.add_argument("--placement-planner", choices=("rrt_connect",), help="Opt-in sampled goal-based placement")
     parser.add_argument("--object-root", help="Placement only: reuse an explicitly selected captured object")
     parser.add_argument("--uop-root", help="Existing UOP-Net checkout (or UOP_NET_ROOT)")
@@ -327,8 +334,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.tactile:
             if (args.environment or config["environment"]) != "hardware":
                 raise ValueError("--tactile requires --environment hardware")
-            if args.export_only or args.placement_only or args.placement_aware:
-                raise ValueError("--tactile requires the grasp viewer; export-only and placement are unsupported")
+            if args.placement_only:
+                raise ValueError("--tactile requires a grasp or grasp-to-place viewer")
             config["tactile"] = True
         if args.multi_camera_config and not args.multi_camera:
             raise ValueError("--multi-camera-config requires --multi-camera")
@@ -341,20 +348,29 @@ def main(argv: list[str] | None = None) -> int:
             config["multi_camera_config"] = (
                 args.multi_camera_config or "src/ada_grasp_ctrl/config/experiments/multi_camera.yaml"
             )
-        if args.placement_planner and not (args.placement_execute and args.placement_aware):
-            raise ValueError(
-                "--placement-planner requires --placement-aware --placement-execute --environment simulation"
-            )
+        environment = args.environment or config["environment"]
+        if args.placement_aware and args.placement_only:
+            raise ValueError("--placement-only and --placement-aware are distinct modes")
+        if args.placement_execute and (args.preview_only or args.export_only):
+            raise ValueError("Preview/export cannot be combined with --placement-execute")
+        if args.placement_planner and not (
+            args.placement_aware and (args.placement_execute or environment == "hardware")
+        ):
+            raise ValueError("--placement-planner requires --placement-aware and placement planning")
         if args.placement_execute and not args.placement_aware:
-            raise ValueError("--placement-execute requires --placement-aware --environment simulation")
+            raise ValueError("--placement-execute requires --placement-aware")
         if args.placement_aware:
-            if (args.environment or config["environment"]) == "hardware":
-                from .nominal_placement import TRANSPORT_BLOCKER
-
-                raise ValueError("Hardware placement transport blocked: " + TRANSPORT_BLOCKER)
-            if (args.environment or config["environment"]) != "simulation":
-                raise ValueError("--placement-aware requires --environment simulation")
-            if args.grasp_mode == "both_only" and args.placement_planner != "rrt_connect":
+            if environment not in ("simulation", "hardware"):
+                raise ValueError("--placement-aware requires --environment simulation or hardware")
+            if environment == "hardware":
+                if args.selector != "hierarchical":
+                    raise ValueError("Hardware placement requires --selector hierarchical")
+                config.setdefault("simulation", {})["placement_planner"] = "rrt_connect"
+            if (
+                args.grasp_mode == "both_only"
+                and environment == "simulation"
+                and args.placement_planner != "rrt_connect"
+            ):
                 raise ValueError("Paired placement requires --placement-planner rrt_connect")
         if (args.environment or config["environment"]) == "simulation":
             from .simulation_ui import run_simulation
@@ -384,7 +400,7 @@ def main(argv: list[str] | None = None) -> int:
             from ada_grasp_ctrl.placement.workflow import run_placement
 
             return run_placement(args, config, root)
-        if args.object_root or args.uop_root or args.uop_python:
+        if args.object_root or ((args.uop_root or args.uop_python) and not args.placement_aware):
             raise ValueError("Placement options require --placement-only")
         configure_model(config, args.grasp_model, args.selector)
         report["grasp_model"] = args.grasp_model

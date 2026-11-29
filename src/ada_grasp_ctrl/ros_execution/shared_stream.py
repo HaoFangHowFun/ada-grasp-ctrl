@@ -29,6 +29,7 @@ class SharedStageStream:
             self.packet = validate_hardware_packet(packet)
         else:
             self.packet = validate_shared_packet(packet)
+        self.timed = self.packet["schema_version"] == 2
         self.arms = self.packet["plan_identity"]["active_arms"]
         self.schedule = self.packet["schedule"]
         self.configs = {side: receiver_config(self.packet, side) for side in SIDES}
@@ -51,6 +52,14 @@ class SharedStageStream:
         self.last_tick = None
         self.sources = {}
         self.settled = None
+        if self.timed:
+            from .trajectory import verify_samples
+
+            # Hardware accepts different model metadata, but every sample must
+            # satisfy both the reviewed project limits and observed driver limits.
+            if self.packet["environment"] != "hardware" and limits != self.packet["model_limits"]:
+                raise ValueError("Timed packet differs from live model limits")
+            verify_samples(self.schedule, {s: self.packet["snapshot"][s]["positions_rad"] for s in SIDES}, limits)
         # Reject every endpoint before creating a command publisher.
         for side in SIDES:
             self._limits(side, self.packet["snapshot"][side]["positions_rad"])
@@ -60,10 +69,10 @@ class SharedStageStream:
                 previous = target["start_positions_rad"]
                 for point, duration in zip(stage.get("waypoints_rad", []), stage.get("segment_durations_s", [])):
                     self._limits(side, point[side])
-                    if duration + 1e-6 < self._minimum(side, previous, point[side]):
+                    if not self.timed and duration + 1e-6 < self._minimum(side, previous, point[side]):
                         raise ValueError(f"lift.{side}: waypoint violates model duration limits")
                     previous = point[side]
-                if stage["duration_s"] + 1e-6 < self._minimum(
+                if not self.timed and stage["duration_s"] + 1e-6 < self._minimum(
                     side, target["start_positions_rad"], target["positions_rad"]
                 ):
                     raise ValueError(f"{stage['phase']}.{side}: schedule violates model duration limits")
@@ -134,6 +143,40 @@ class SharedStageStream:
     def _begin(self, actual: dict, feedback: dict, now: float) -> None:
         stage = self.schedule["stages"][self.index]
         duration = stage["duration_s"]
+        if self.timed:
+            self.starts = {s: stage["arms"][s]["start_positions_rad"].copy() for s in self.arms}
+            for side in self.arms:
+                if self.index == 0:
+                    limits = self.limits[side]
+                    config = {
+                        k: v
+                        for k, v in self.configs[side].items()
+                        if k not in ("side", "active_arms", "tip_frame", "mode", "path_verified")
+                    }
+                    guard = BaselineStream(
+                        tuple(limits["lower"]),
+                        tuple(limits["upper"]),
+                        tuple(limits["velocity"]),
+                        config=config,
+                        hardware_enabled=self.packet["environment"] == "hardware",
+                    )
+                    guard.start(self._numeric_feedback(feedback[side], side), now, owner="baseline")
+                    self.guards[side] = guard
+                elif list(self.guards[side].q) != self.starts[side]:
+                    raise ValueError("Reviewed stage starts differ from last commands")
+            self.path_tick = -1 if self.index == 0 else 0
+            self.began = self.last_tick = now
+            self.duration, self.settled = duration, None
+            self.event(
+                "stage_started",
+                phase=stage["phase"],
+                index=self.index,
+                stage_start_time=now,
+                reviewed_duration_s=duration,
+                duration_s=duration,
+                active_arms=self.arms,
+            )
+            return
         for side in self.arms:
             check_start(actual[side], stage["arms"][side]["start_positions_rad"], ignore_hand_error=self.index > 0)
             if duration + 1e-6 < self._minimum(
@@ -210,15 +253,20 @@ class SharedStageStream:
                 return None
             stage = self.schedule["stages"][self.index]
             elapsed = now - self.began
-            progress = min(1.0, elapsed / self.duration)
+            if self.timed:
+                self.path_tick += 1
+                reference_elapsed = self.path_tick * 0.01
+            else:
+                reference_elapsed = elapsed
+            progress = min(1.0, reference_elapsed / self.duration)
             commands, references, errors = {}, {}, {}
             for side in self.arms:
                 target = stage["arms"][side]["positions_rad"]
-                desired = stage_reference(stage, side, self.starts[side], elapsed, self.duration)
+                desired = stage_reference(stage, side, self.starts[side], reference_elapsed, self.duration)
                 guard = self.guards[side]
                 previous, velocity = guard.q, guard.velocity
                 guard.accept(MPCProposal(tuple(JOINT_NAMES), tuple(desired), True, now, 0, "linear"), now)
-                bounded = guard.tick(now, self._numeric_feedback(feedback[side], side))
+                bounded = guard.tick(now, self._numeric_feedback(feedback[side], side), reviewed=self.timed)
                 if bounded is None:
                     raise ValueError("Side cadence differs from common stage cadence")
                 self._limits(side, list(bounded))
@@ -251,17 +299,19 @@ class SharedStageStream:
                 target_error_rad=errors,
             )
             self.last_tick = now
-            reached = elapsed >= self.duration and all(
-                arrival_reached(errors[s], self.configs[s])
+            timed_complete = self.timed and stage["completion"] == "timed"
+            reached = reference_elapsed >= self.duration and all(
+                (timed_complete or arrival_reached(errors[s], self.configs[s]))
                 and max(abs(q - t) for q, t in zip(commands[s], stage["arms"][s]["positions_rad"])) < 1e-8
                 for s in self.arms
             )
             self.settled = (now if self.settled is None else self.settled) if reached else None
             self.event("prepared_frame", **frame)
+            dwell = stage["dwell_s"] if self.timed else self.schedule["settle_time_s"]
             if (
                 self.settled is not None
-                and now - self.settled >= self.schedule["settle_time_s"]
-                and all(feedback[s]["source_timestamp"] > self.settled for s in SIDES)
+                and now - self.settled >= dwell
+                and (timed_complete or all(feedback[s]["source_timestamp"] > self.settled for s in SIDES))
             ):
                 self.event(
                     "stage_completed",
@@ -271,14 +321,19 @@ class SharedStageStream:
                     target_error_rad=errors,
                     hand_arrival_required=False,
                 )
-                for guard in self.guards.values():
-                    guard.stop("stage_complete")
+                if not self.timed:
+                    for guard in self.guards.values():
+                        guard.stop("stage_complete")
                 self.index += 1
                 if self.index == len(self.schedule["stages"]):
                     self.done = True
+                    for guard in self.guards.values():
+                        guard.stop("completed")
                 else:
                     self._begin(actual, feedback, now)
-            elif elapsed > self.duration + self.configs[self.arms[0]]["settle_timeout"]:
+            elif (reference_elapsed if self.timed else elapsed) > self.duration + self.configs[self.arms[0]][
+                "settle_timeout"
+            ]:
                 raise ValueError("Shared stage arrival timeout")
             return frame
         except Exception as error:

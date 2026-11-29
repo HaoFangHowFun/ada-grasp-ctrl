@@ -95,7 +95,9 @@ class BaselineStream:
             self.stop(str(error))
             raise
 
-    def tick(self, now: float, feedback: JointFeedback, *, transport_ok: bool = True) -> tuple[float, ...] | None:
+    def tick(
+        self, now: float, feedback: JointFeedback, *, transport_ok: bool = True, reviewed: bool = False
+    ) -> tuple[float, ...] | None:
         """Return at most one bounded command; a delayed timer never emits catch-up bursts."""
         try:
             if not self.running or self.fault or not transport_ok or self.ownership.owner != self.owner:
@@ -114,6 +116,14 @@ class BaselineStream:
                 raise ValueError("No accepted target")
             fresh(self.target.computed_at, self.target.computed_at, now, 0.25)
             self.dropped_ticks += max(0, int((dt + 1e-9) / 0.01) - 1)
+            if reviewed:
+                from ada_grasp_ctrl.ros_execution.trajectory import check_step
+
+                command = self.target.positions_rad
+                velocities = check_step(command, self.q, self.velocity, dt, (self.speed, self.acceleration, self.step))
+                self.check_limits(command)
+                self.q, self.velocity, self.last_tick = command, tuple(velocities), now
+                return command
             output, velocities = [], []
             for q, target, old_v, speed, accel, step in zip(
                 self.q, self.target.positions_rad, self.velocity, self.speed, self.acceleration, self.step

@@ -106,7 +106,7 @@ class TactileExecutionTests(unittest.TestCase):
                         labels = [label for label, _ in fixture.calls]
                         self.assertEqual(labels.count("viewer"), 1)
                         if confirm and not bad_review:
-                            transport = "shared_executor" if kind is PairedHardwareFixture else "sender"
+                            transport = "shared_executor"
                             self.assertEqual(labels.count(transport), 1)
                             self.assertLess(labels.index("viewer"), labels.index("before_execute"))
                             self.assertLess(labels.index("before_execute"), labels.index(transport))
@@ -121,7 +121,6 @@ class TactileExecutionTests(unittest.TestCase):
             for options in (
                 ["--environment", "mock"],
                 ["--environment", "simulation"],
-                ["--environment", "hardware", "--export-only"],
                 ["--environment", "hardware", "--placement-only"],
                 ["--environment", "hardware", "--placement-aware"],
             ):

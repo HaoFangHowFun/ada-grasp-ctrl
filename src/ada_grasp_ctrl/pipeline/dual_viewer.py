@@ -30,6 +30,9 @@ def sample_shared_preview(packet: dict, progress: float) -> np.ndarray:
     stage = next((s for s in schedule["stages"] if now <= s["settled_time"]), schedule["stages"][-1])
     q = np.zeros(56)
     for side in ("left", "right"):
+        if side not in stage["arms"]:
+            q[side_slice(side)] = packet["snapshot"][side]["positions_rad"]
+            continue
         q[side_slice(side)] = stage_reference(
             stage,
             side,
@@ -109,7 +112,7 @@ def main() -> None:
             settle_time_s=schedule["settle_time_s"],
             candidate_id=packet["plan_identity"]["candidate_id"],
         )
-        side_label = "left + right"
+        side_label = " + ".join(packet["plan_identity"]["active_arms"])
     else:
         plan = packet["reviewed_plan"]
         side_label = packet["side"]
@@ -163,15 +166,17 @@ def main() -> None:
         label = server.gui.add_markdown("Start")
         if config.get("tactile"):
             from ada_grasp_ctrl.contact.force_display import ForceOverlay
-            from .dual_tactile import DualTactile, diagnostic_text, display_frame, execution_display_locked
+            from .dual_tactile import DualTactile, display_frame, execution_display_locked
 
             tactile = DualTactile.start(config, robot)
             live = server.gui.add_checkbox("Live measured pose + tactile", initial_value=True)
-            overlay = ForceOverlay(server)
-            with server.gui.add_folder("Hardware tactile diagnostics", expand_by_default=True):
-                diagnostics = server.gui.add_markdown("Waiting for both hands")
+            overlay = ForceOverlay(server, hardware=True)
         last_report = -float("inf")
-        duration = sum(plan["durations_s"]) + len(plan["phases"]) * plan["settle_time_s"]
+        duration = (
+            packet["schedule"]["end_time"]
+            if paired
+            else sum(plan["durations_s"]) + len(plan["phases"]) * plan["settle_time_s"]
+        )
         ready = False
         execution_live = False
         previous = time.monotonic()
@@ -200,7 +205,6 @@ def main() -> None:
                 report["display_mode"] = "measured" if live.value else "planned; forces hidden"
                 report["execution_started"] = execution_live
                 if now - last_report >= 1:
-                    diagnostics.content = diagnostic_text(report)
                     write_json(root / "tactile_state.json", report)
                     last_report = now
             sim.data.qpos[sim.qpos] = q

@@ -15,9 +15,12 @@ KIND = "ada_shared_hardware_joint_targets"
 def validate_hardware_packet(packet: dict) -> dict:
     """Validate hardware intent without granting operator review or physical validation."""
     checked = _validate_packet(packet, environment="hardware", kind=KIND)
-    if checked["plan_identity"]["active_arms"] != ["left", "right"]:
+    if checked["schema_version"] == 1 and checked["plan_identity"]["active_arms"] != ["left", "right"]:
         raise ValueError("Shared hardware requires a paired plan")
-    if tuple(s["phase"] for s in checked["schedule"]["stages"]) != ("above_object", *CYCLE_PHASES):
+    if checked["schema_version"] == 1 and tuple(s["phase"] for s in checked["schedule"]["stages"]) != (
+        "above_object",
+        *CYCLE_PHASES,
+    ):
         raise ValueError("Shared hardware requires the complete reviewed cycle")
     source = checked.get("source", {})
     if not source.get("references") or source.get("plan_path") not in source["references"]:
@@ -43,8 +46,14 @@ def load_hardware_packet(path: Path) -> dict:
     identity = packet["plan_identity"]
     if any(identity[k] != plan["plan"][k] for k in ("candidate_id", "mode", "active_arms", "provenance")):
         raise ValueError("Hardware candidate identity differs from bound plan")
-    if {k: v for k, v in plan.items() if k != "plan"} != packet["schedule"]:
+    expected = plan["schedule"] if packet["schema_version"] == 2 else {k: v for k, v in plan.items() if k != "plan"}
+    if expected != packet["schedule"]:
         raise ValueError("Hardware transport differs from reviewed schedule")
+    if packet["schema_version"] == 2:
+        if any(plan[k] != packet[k] for k in ("trajectory_source", "model_limits")):
+            raise ValueError("Bound trajectory source/model limits changed")
+        if plan.get("nominal_plan") != packet.get("nominal_plan"):
+            raise ValueError("Bound nominal placement changed")
     return packet
 
 

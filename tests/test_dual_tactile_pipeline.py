@@ -102,6 +102,7 @@ class DualBridgeTests(unittest.TestCase):
     def test_hardware_clock_in_existing_force_hud(self):
         # Exercise the shared display update without constructing a browser server.
         overlay = ForceOverlay.__new__(ForceOverlay)
+        overlay.hardware = True
         overlay.root = NS(visible=False)
         overlay.hud = NS(visible=False, content="")
         overlay.readout = NS(content="")

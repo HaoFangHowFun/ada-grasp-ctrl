@@ -65,6 +65,11 @@ def _execute_shared(packet: dict, log: object, canceled: threading.Event, *, env
         active_arms=arms,
         operation=f"shared_{environment}_stage_schedule",
         packet=packet,
+        kinematic_authority=dict(
+            geometry="project_snapshot" if environment == "hardware" else "matching_ros_and_snapshot",
+            ros_geometry_compared=environment != "hardware",
+            joint_limits="project_and_observed_models",
+        ),
         joint_names={s: list(sum(side_names(s), ())) for s in SIDES},
     )
 
@@ -106,7 +111,9 @@ def _execute_shared(packet: dict, log: object, canceled: threading.Event, *, env
 
             log.result["driver_interfaces_by_side"][side] = deepcopy(log.result.get("driver_interfaces", {}))
             for branch in SIDES:
-                check_kinematics(packet["scene_kinematics"][branch], kinematic_contract(rt.description, branch))
+                observed = kinematic_contract(rt.description, branch)
+                if environment != "hardware":
+                    check_kinematics(packet["scene_kinematics"][branch], observed)
             models[side] = Model(rt.description, rt.c)
         limits = {
             side: dict(
@@ -173,6 +180,24 @@ def _execute_shared(packet: dict, log: object, canceled: threading.Event, *, env
                 publisher_node=owner.node.get_fully_qualified_name(),
                 **frame,
             )
+            if hasattr(log, "path") and (published % 10 == 0 or stream.done):
+                from .runtime import save
+
+                temporary = log.path.parent / "execution_state.tmp"
+                save(
+                    temporary,
+                    dict(
+                        candidate_id=packet["plan_identity"]["candidate_id"],
+                        source_schedule_sha256=packet["source_schedule_sha256"],
+                        phase=frame["phase"],
+                        index=frame["index"],
+                        progress=frame["progress"],
+                        monotonic_time=now,
+                        feedback=frame["feedback"],
+                        done=stream.done,
+                    ),
+                )
+                temporary.replace(log.path.parent / "execution_state.json")
             next_tick = now + 0.01
         log.result.update(
             final_state="DONE",

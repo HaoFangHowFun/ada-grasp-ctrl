@@ -234,7 +234,7 @@ class NominalPlannerTests(unittest.TestCase):
         frame = stream.tick(0.01, feedback(0.01, positions))
         self.assertTrue(any(frame["commands"][side] != frame["reference"][side] for side in stream.arms))
 
-    def test_hardware_route_reports_blocker_before_capture(self):
+    def test_hardware_route_requires_hierarchical_selector_before_capture(self):
         from ada_grasp_ctrl.pipeline import dual_runner
 
         with tempfile.TemporaryDirectory() as root, patch.object(dual_runner, "Processes") as processes:

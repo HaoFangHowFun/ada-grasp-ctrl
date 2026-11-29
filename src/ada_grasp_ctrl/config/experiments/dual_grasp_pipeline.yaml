@@ -1,6 +1,8 @@
 # Each invocation captures and selects a new object; no object-specific targets.
 base_config: src/ada_grasp_ctrl/config/experiments/grasp_pipeline.yaml
 environment: hardware
+# Shared hardware motion time law; stationary dwell is unchanged.
+speed_scale: 1.0
 robot_snapshot: output/dual_arm/phase1_20261111/commit_snapshot
 # Table-only preview fit; extrinsics unchanged. Regional consistency remains unaccepted;
 # see this run's calibration_review.json before physical validation.

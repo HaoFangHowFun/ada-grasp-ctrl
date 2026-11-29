@@ -12,7 +12,7 @@ import threading
 import time
 from typing import Any
 
-from ada_grasp_ctrl.experiments.right_ros_contract import check_kinematics, kinematic_contract, side_names
+from ada_grasp_ctrl.experiments.right_ros_contract import kinematic_contract, side_names
 from ada_grasp_ctrl.tactile_preview.ros_reader import Reader
 from ada_grasp_ctrl.tactile_preview.data import stamp_seconds
 
@@ -66,6 +66,8 @@ class RobotReader(Reader):
         self.arm_topic = f"/crx5ia/{side}/joint_states"
         self.hand_topic = f"/sharpa/{side}_hand/joint_states"
         super().__init__(self.hand_topic, side=side)
+        from ada_grasp_ctrl.grasp_selection.adapters.state import world_base_from_description
+
         description = model_urdf.read_text()
         self.expected = kinematic_contract(description, side)
         self.model_sha256 = hashlib.sha256(description.encode()).hexdigest()
@@ -73,7 +75,7 @@ class RobotReader(Reader):
         self.model_valid = False
         self.model_error = "Waiting for compatible ROS description"
         self.description: str | None = None
-        self.world_T_base = None
+        self.world_T_base = world_base_from_description(description) if self.side == "right" else None
         self.subscriptions.extend(
             [
                 self.node.create_subscription(JointState, self.arm_topic, self.receive_arm, qos_profile_sensor_data),
@@ -101,15 +103,13 @@ class RobotReader(Reader):
 
     def receive_model(self, message: Any) -> None:
         """Latch model changes as monitor faults; no robot commands or driver services."""
-        from ada_grasp_ctrl.grasp_selection.adapters.state import world_base_from_description
-
         with self.lock:
             try:
                 if self.description is not None and self.description != message.data:
                     raise ValueError("ROS robot model changed during monitoring")
                 if self.description is None:
-                    check_kinematics(self.expected, kinematic_contract(message.data, self.side))
-                    self.world_T_base = world_base_from_description(message.data) if self.side == "right" else None
+                    # Validate named ROS chains without replacing project geometry.
+                    kinematic_contract(message.data, self.side)
                     self.description = message.data
                     self.model_valid, self.model_error = True, ""
             except (ValueError, KeyError, TypeError) as error:

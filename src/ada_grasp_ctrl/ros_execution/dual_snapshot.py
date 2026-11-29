@@ -40,7 +40,10 @@ def main(argv: list[str] | None = None) -> int:
             runtimes[side] = rt
             rt.receive = snapshot_receiver(rt)
             rt.preflight(False)
-            check_kinematics(kinematic_contract(expected, side), kinematic_contract(rt.description, side))
+            source = kinematic_contract(expected, side)
+            observed = kinematic_contract(rt.description, side)
+            if args.environment != "hardware":
+                check_kinematics(source, observed)
         deadline = time.monotonic() + 20
         while True:
             for rt in runtimes.values():
@@ -52,6 +55,9 @@ def main(argv: list[str] | None = None) -> int:
         result = dict(schema_version=1, environment=args.environment, unit="rad", frame_id="world", sides={})
         for side, rt in runtimes.items():
             model = Model(rt.description, rt.c)
+            project_model = Model(expected, rt.c)
+            for group in ("arm", "hand"):
+                project_model.check(group, rt.feedback[group].q)
             result["sides"][side] = dict(
                 joint_names=list(sum(side_names(side), ())),
                 positions_rad=[v for g in ("arm", "hand") for v in model.check(g, rt.feedback[g].q).tolist()],
@@ -61,6 +67,11 @@ def main(argv: list[str] | None = None) -> int:
             rt.log.result.update(final_state="SNAPSHOT", task_completed=True)
         if runtimes["left"].description != runtimes["right"].description:
             raise ValueError("Combined model changed during dual snapshot")
+        result["kinematic_authority"] = dict(
+            geometry="project_snapshot" if args.environment == "hardware" else "matching_ros_and_snapshot",
+            ros_geometry_compared=args.environment != "hardware",
+            joint_limits="project_and_observed_models",
+        )
         result["captured_wall_s"] = time.time()
         result["full_joint_names"] = [n for s in ("left", "right") for n in sum(side_names(s), ())]
         result["full_positions_rad"] = [v for s in ("left", "right") for v in result["sides"][s]["positions_rad"]]

@@ -64,7 +64,8 @@ def update_arrow(handle: object, point: np.ndarray, vector: np.ndarray, scale: f
 class ForceOverlay:
     """Ten persistent fingertip groups accepting only world-frame display data."""
 
-    def __init__(self, server: object) -> None:
+    def __init__(self, server: object, *, hardware: bool = False) -> None:
+        self.hardware = hardware
         # A failed construction leaves the entire subtree hidden.
         self.root = server.scene.add_frame("/contact_forces", show_axes=False, visible=False)
         self.hud = server.gui.add_html("", visible=False)
@@ -78,6 +79,8 @@ class ForceOverlay:
             self.scale = server.gui.add_slider("Force scale (m/N)", min=0.001, max=0.1, step=0.001, initial_value=0.01)
             server.gui.add_markdown("Red: contact. Green: hand-to-object normal, visual length 0.025 m.")
             self.readout = server.gui.add_markdown("Hidden")
+            if hardware:
+                self.readout.visible = False
         for side in SIDES:
             for finger in FINGERS:
                 path = f"/contact_forces/{side}/{finger}"
@@ -151,12 +154,50 @@ class ForceOverlay:
             lines.append(f"| {finger} | " + " | ".join(values.get((s, finger), "UNAVAILABLE") for s in SIDES) + " |")
         lines.extend(snapshot.errors)
         self.readout.content = "\n".join(lines)
-        sides = normal_load_totals(snapshot)
+        sides = estimated_normal_totals(snapshot) if self.hardware else normal_load_totals(snapshot)
         total = fsum(sides) if all(value is not None for value in sides) else None
         clock = "Simulation" if snapshot.timestamp_clock == "simulation" else snapshot.timestamp_clock
         status = f"{clock} {snapshot.timestamp:.3f} s"
         if total is None:
             status += " · UNAVAILABLE: incomplete fingertip data"
+        if self.hardware:
+            status += " · estimate from resultant; provisional sensor sign/geometry"
         self.hud.content = force_overlay(total, None, status, sides=sides)
+        if self.hardware:
+            self.hud.content = self.hud.content.replace("Total fingertip ΣFn", "Estimated Normal Force (N)").replace(
+                "ΣFn:", "estimate:"
+            )
         self.hud.visible = True
         self.root.visible = True
+
+
+def estimated_normal_totals(snapshot: ForceSnapshot) -> tuple[float | None, float | None]:
+    """Sum compressive projections of resultants, never claim per-contact normal loads.
+
+    Normals use the existing hand-to-object display convention. The hardware
+    sensor sign/geometry remain provisional; missing data never become zeros.
+    """
+    totals = []
+    for side in SIDES:
+        rows = [row for row in snapshot.fingers if row.side == side]
+        values = []
+        if len(rows) != len(FINGERS) or {row.finger for row in rows} != set(FINGERS):
+            totals.append(None)
+            continue
+        for row in rows:
+            if row.status == "NO_CONTACT":
+                values.append(0.0)
+            elif row.status == "VALID" and row.force is not None and row.normal is not None:
+                force, normal = np.asarray(row.force), np.asarray(row.normal)
+                if (
+                    force.shape != (3,)
+                    or normal.shape != (3,)
+                    or not np.isfinite([force, normal]).all()
+                    or not np.isclose(np.linalg.norm(normal), 1)
+                ):
+                    break
+                values.append(max(0.0, float(force @ normal)))
+            else:
+                break
+        totals.append(fsum(values) if len(values) == len(FINGERS) else None)
+    return tuple(totals)

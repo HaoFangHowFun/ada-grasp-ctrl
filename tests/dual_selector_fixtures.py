@@ -15,6 +15,7 @@ from ada_grasp_ctrl.grasp_selection.cli import write_json
 from ada_grasp_ctrl.pipeline import dual_runner, dual_artifacts, approach
 from ada_grasp_ctrl.robot_environment.model import side_slice
 from shared_executor_fixtures import description
+from ada_grasp_ctrl.experiments.right_ros_contract import side_names
 from test_phase2_pipeline import FakeRobot, FakeSim, candidate
 
 
@@ -91,7 +92,10 @@ class LiveFixture:
                 dict(
                     environment="mock",
                     full_positions_rad=self.q.tolist(),
-                    sides={s: dict(positions_rad=self.q[side_slice(s)].tolist()) for s in ("left", "right")},
+                    sides={
+                        s: dict(joint_names=list(sum(side_names(s), ())), positions_rad=self.q[side_slice(s)].tolist())
+                        for s in ("left", "right")
+                    },
                 ),
             )
         elif label.startswith("inference_"):

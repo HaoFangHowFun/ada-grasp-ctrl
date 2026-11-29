@@ -17,7 +17,16 @@ from .ui import PlacementPanel
 class PlacementTargetPanel(PlacementPanel):
     """Reuse P00/UOP controls and bind each worker to an explicit target revision."""
 
-    def __init__(self, app: object, session: object, infer: object, state: dict) -> None:
+    def __init__(
+        self,
+        app: object,
+        session: object,
+        infer: object,
+        state: dict,
+        *,
+        geometry: object = None,
+        processes: object = None,
+    ) -> None:
         self.app = app
         self.revision = 0
         self.endpoint = None
@@ -26,12 +35,12 @@ class PlacementTargetPanel(PlacementPanel):
         self.execution_enabled = getattr(app, "placement_execute", False)
         self.syncing = False
         self.worker_lock = threading.Lock()
-        self.geometry = TargetGeometry(app.builder, app.scene, session)
+        self.geometry = geometry if geometry is not None else TargetGeometry(app.builder, app.scene, session)
         self.engine = None
         super().__init__(app.server, session, infer)
         # One lock orders app Reset and target callbacks; no panel/app lock inversion.
         self.lock = app.lock
-        self.processes = SimulationProcesses(app.attempt)
+        self.processes = processes if processes is not None else SimulationProcesses(app.attempt)
         app.processes = self.processes
         self.source_state = state
         self.attempt = app.attempt

@@ -1,0 +1,473 @@
+"""One hardware placement viewer and review owner; capture/planning never publish motion."""
+
+from copy import copy, deepcopy
+import os
+from pathlib import Path
+import threading
+import time
+
+import mujoco
+import numpy as np
+from mjviser import ViserMujocoScene
+
+from ada_grasp_ctrl.grasp_selection.adapters.dexlearn import file_hash, read_json
+from ada_grasp_ctrl.grasp_selection.cli import write_json
+from ada_grasp_ctrl.paths import resolve_from_root
+from ada_grasp_ctrl.placement.session import PlacementSession
+from ada_grasp_ctrl.placement.target import transform_points
+from ada_grasp_ctrl.placement.target_ui import PlacementTargetPanel
+from ada_grasp_ctrl.placement.workflow import prepare_session, run_uop
+from ada_grasp_ctrl.motion_planning.placement_collision import PlanningScene
+from ada_grasp_ctrl.ros_execution.trajectory import DT
+from .dual_inference import infer_live_sides
+from .dual_scene import live_scene
+from .dual_viewer import create_server, add_measured_table, sample_shared_preview
+from .dual_packet import load_execution_packet, preview_identity
+from .hardware_placement import prepare_geometry, select_endpoints
+from .nominal_placement import plan_nominal
+from .timed_artifacts import export_timed_selection
+from .observation import read_observation
+from .plan import check_start
+
+
+def captured_session(obj: Path, destination: Path) -> PlacementSession:
+    """Bind single-camera or fused observations to the existing immutable UOP session."""
+    destination.mkdir()
+    info, points, _ = read_observation(obj)
+    if info.get("source_type") != "multi_camera_fused":
+        return prepare_session(obj, destination)
+    source = info["multi_camera"]
+    fused = Path(source["fused_path"])
+    plane_path = Path(info["plane_path"])
+    if file_hash(fused) != source["fused_sha256"] or file_hash(plane_path) != info["plane_sha256"]:
+        raise ValueError("Fused observation or calibrated table changed")
+    with np.load(fused, allow_pickle=False) as archive, np.load(obj / "object.npz", allow_pickle=False) as selected:
+        environment = archive["points_world_m"]
+        indices = selected["source_indices"]
+        if not np.array_equal(environment[indices], points):
+            raise ValueError("Fused object differs from captured cloud")
+        plane = read_json(plane_path)
+        np.savez_compressed(
+            destination / "snapshot.npz",
+            object_points_world_m=points,
+            environment_points_world_m=environment,
+            object_source_indices=indices,
+            table_normal_world=plane["normal_xyz"],
+            T_world_color=selected["T_world_color"],
+        )
+    metadata = dict(
+        frame_id="world",
+        unit="m",
+        source_type="multi_camera_fused",
+        calibration=info["extrinsics"],
+        snapshot_sha256=file_hash(destination / "snapshot.npz"),
+        source_object_sha256=info["object_sha256"],
+        table_plane_sha256=info["plane_sha256"],
+        target_support_normal=(-np.asarray(plane["normal_xyz"])).tolist(),
+    )
+    write_json(destination / "source_object.json", info)
+    write_json(destination / "table_plane.json", plane)
+    session = PlacementSession(destination, points, info["object_sha256"], metadata)
+    session.save_candidates()
+    return session
+
+
+def preview_object(packet: dict, robot: object, q: np.ndarray, progress: float) -> tuple[dict, np.ndarray]:
+    """Use the final timed packet for phase and explicitly predicted object pose."""
+    from .bimanual_placement import interpolate_pose
+    from ada_grasp_ctrl.ros_execution.motion import smoothstep
+
+    schedule, nominal = packet["schedule"], packet["nominal_plan"]
+    now = progress / 100 * schedule["end_time"]
+    stage = next((s for s in schedule["stages"] if now <= s["settled_time"]), schedule["stages"][-1])
+    if "object_waypoints" in stage:
+        cursor = max(0.0, (now - stage["stage_start_time"]) / DT)
+        for i, ticks in enumerate(stage["segment_ticks"]):
+            if cursor <= ticks:
+                return stage, interpolate_pose(
+                    np.asarray(stage["object_waypoints"][i]),
+                    np.asarray(stage["object_waypoints"][i + 1]),
+                    smoothstep(cursor / ticks),
+                )
+            cursor -= ticks
+        return stage, np.asarray(stage["object_waypoints"][-1])
+    if stage["object_attached"]:
+        side = nominal["active_arms"][0]
+        return stage, robot.fk(q, side) @ np.linalg.inv(nominal["attachments"][side])
+    return stage, np.asarray(stage["nominal_object_end"])
+
+
+class HardwarePlacementPanel(PlacementTargetPanel):
+    """Reuse face/XY controls; only the confirmed winner invokes full offline planning."""
+
+    def confirm(self, _: object = None) -> None:
+        with self.lock:
+            if not self.active or self.executing or self.confirm_button.disabled:
+                return
+            try:
+                self.invalidate()
+                target = self.geometry.resolve(self.session, [s.value for s in self.xy], self.revision)
+                self.session.confirm()
+                destination = self.session.root / f"target_{self.revision:04d}"
+                destination.mkdir()
+                write_json(destination / "placement_target.json", target)
+                revision = self.revision
+                self.confirm_button.disabled = True
+                self.edit_button.disabled = False
+                self.app.transition("PREPARING", "Inference, placement selection and full trajectory planning")
+            except (ValueError, OSError) as error:
+                self.notice.content = str(error)
+                return
+
+        def canceled() -> bool:
+            return not self.active or revision != self.revision or self.processes.cancel.is_set()
+
+        def prepare() -> None:
+            try:
+                with self.worker_lock:
+                    if canceled():
+                        return
+                    packet_path, selection = self.app.prepare(target, destination, canceled)
+                    if canceled():
+                        return
+                    packet = load_execution_packet(packet_path) if packet_path else None
+                with self.lock:
+                    if canceled():
+                        return
+                    if packet is None:
+                        self.app.transition(
+                            "NO_FEASIBLE_GRASP", "No feasible grasp-to-place candidate. Edit the target."
+                        )
+                        return
+                    self.endpoint = selection["selected"]
+                    self.app.plan, self.app.plan_root = packet, destination
+                    self.app.packet_path = packet_path
+                    self.target_cloud.points = transform_points(self.session.points, target)
+                    self.target_cloud.visible = True
+                    self.app.phase.options = tuple(s["phase"] for s in packet["schedule"]["stages"])
+                    self.app.phase.value = self.app.phase.options[0]
+                    self.app.progress.value = 0
+                    self.cloud.points = self.session.points
+                    self.app.summary.content = (
+                        f"**{packet['plan_identity']['mode']} · {packet['plan_identity']['candidate_id']}**"
+                        f" · effort {selection['selected']['effort']:.6f} rad²\n\n"
+                        "Full timed path. Object pose is nominal/predicted."
+                    )
+                    self.notice.content = "Review the full trajectory before execution."
+                    if self.app.tactile:
+                        self.app.live.value = False
+                    self.app.reviewed = None
+                    self.app.transition("PREVIEW_READY")
+            except Exception as error:
+                write_json(
+                    destination / "failure.json", dict(error=f"{type(error).__name__}: {error}", canceled=canceled())
+                )
+                with self.lock:
+                    if not canceled():
+                        self.app.transition("FAILED", str(error))
+
+        self.app.worker = threading.Thread(target=prepare, daemon=True)
+        self.app.worker.start()
+
+    def begin_execution(self) -> None:
+        """Freeze the same reviewed target and its controls for the execution owner."""
+        if self.endpoint is None or self.app.plan["nominal_plan"]["target"]["target_revision"] != self.revision:
+            raise ValueError("Reviewed target revision changed")
+        self.executing = True
+        for control in (self.choice, self.run_button, self.confirm_button, self.edit_button, *self.xy):
+            control.disabled = True
+        self.marker.visible = False
+
+
+class HardwarePlacementApp:
+    """The existing Execute interaction authorizes only the exact displayed packet."""
+
+    def __init__(
+        self,
+        args: object,
+        config: dict,
+        root: Path,
+        processes: object,
+        report: dict,
+        obj: Path,
+        state_path: Path,
+        snapshot: object,
+    ) -> None:
+        self.args, self.config, self.root, self.owner, self.report = args, config, root, processes, report
+        self.obj, self.state_path, self.snapshot = obj, state_path, snapshot
+        self.lock = threading.RLock()
+        self.owner.cancel = threading.Event()
+        self.worker = None
+        self.plan = self.plan_root = self.packet_path = self.reviewed = None
+        self.rows = self.native = None
+        self.finished = False
+        self.placement_execute = True  # Full trajectory controls also in non-motion modes.
+        self.motion_enabled = bool(args.placement_execute and not (args.preview_only or args.export_only))
+        self.state_data = read_json(state_path)
+        self.attempt = root
+        info, points, _ = read_observation(obj)
+        plane = read_json(Path(info["plane_path"]))
+        self.robot, _ = live_scene(resolve_from_root(config["robot_snapshot"]), self.state_data, plane)
+        self.observation, geometry, self.sim = prepare_geometry(self.robot, self.state_data, points, plane, config)
+        # Rendering and live FK must never mutate the captured planning buffers.
+        self.display_data = mujoco.MjData(self.sim.model)
+        mujoco.mj_copyData(self.display_data, self.sim.model, self.sim.data)
+        self.display_robot = copy(self.robot)
+        self.display_robot.pin_data = self.robot.pin_model.createData()
+        self.session = captured_session(obj, root / "placement")
+        self.server = create_server()
+        self.tactile = None
+        try:
+            add_measured_table(self.server, self.sim.model, plane)
+            self.scene = ViserMujocoScene(self.server, self.sim.model, num_envs=1)
+            self.scene.camera_tracking_enabled = False
+            self.scene.geom_groups_visible[0] = False
+            self.scene.geom_groups_visible[3] = False
+            self.scene._sync_visibilities()
+            self.summary = self.server.gui.add_markdown("")
+            self.status = self.server.gui.add_markdown("Select placement face and destination.")
+            self.progress = self.server.gui.add_slider("Playback (%)", min=0, max=100, step=0.1, initial_value=0.0)
+            self.playing = self.server.gui.add_checkbox("Play", initial_value=False)
+            self.phase = self.server.gui.add_dropdown("Phase", options=("approach",), initial_value="approach")
+            self.phase.on_update(self.jump_phase)
+            self.execute_button = self.server.gui.add_button(
+                "Execute Grasp-to-Place", disabled=True, visible=self.motion_enabled
+            )
+            self.execute_button.on_click(self.execute)
+            uop_root = resolve_from_root(args.uop_root or os.getenv("UOP_NET_ROOT") or "../uop-net")
+            python = resolve_from_root(args.uop_python) if args.uop_python else uop_root / ".venv/bin/python"
+            self.panel = HardwarePlacementPanel(
+                self,
+                self.session,
+                lambda: run_uop(self.session, uop_root, python, config.get("seed", 4)),
+                self.state_data,
+                geometry=geometry,
+                processes=processes,
+            )
+            if config.get("multi_camera"):
+                from ada_grasp_ctrl.experiments.multi_camera_preview import add_layers
+
+                add_layers(self.server, root / "multi_camera")
+            if config.get("tactile"):
+                from .dual_tactile import DualTactile
+                from ada_grasp_ctrl.contact.force_display import ForceOverlay
+
+                self.tactile = DualTactile.start(config, self.display_robot)
+                self.live = self.server.gui.add_checkbox("Live measured pose + tactile", initial_value=False)
+                self.overlay = ForceOverlay(self.server, hardware=True)
+            self.transition("PLACEMENT_EDITING")
+        except BaseException:
+            self.close()
+            raise
+
+    def transition(self, state: str, message: str = "") -> None:
+        self.state = state
+        self.execute_button.disabled = True
+        self.status.content = message or state.replace("_", " ").title()
+        self.report.update(status=state.lower())
+        write_json(self.root / "run_report.json", self.report)
+
+    def jump_phase(self, _: object = None) -> None:
+        if self.plan is not None:
+            stage = next(s for s in self.plan["schedule"]["stages"] if s["phase"] == self.phase.value)
+            self.progress.value = 100 * stage["stage_start_time"] / self.plan["schedule"]["end_time"]
+
+    def prepare(self, target: dict, destination: Path, canceled: object) -> tuple:
+        if self.rows is None:
+            self.rows = infer_live_sides(self.obj, self.config, self.owner, self.root)
+            if self.config.get("grasp_model") == "native_multimode":
+                self.native = read_json(self.root / "candidates.json")
+        selection, batch, audit = select_endpoints(
+            self.sim,
+            self.observation,
+            self.state_data,
+            self.rows,
+            target,
+            self.config,
+            native_diagnostics=self.native,
+            canceled=canceled,
+        )
+        write_json(destination / "selection.json", selection)
+        write_json(destination / "canonical_candidates.json", batch)
+        write_json(destination / "hierarchical_selection.json", audit)
+        if selection["selected"] is None:
+            return None, selection
+        selected = selection["selected"]
+        nominal = plan_nominal(
+            PlanningScene(self.sim, selected["required_arms"]),
+            selected,
+            target,
+            self.observation.source_pose,
+            self.state_data["full_positions_rad"],
+            self.config,
+            canceled=canceled,
+        )
+        write_json(destination / "nominal_plan.json", nominal)
+        path = export_timed_selection(
+            self.robot,
+            self.sim,
+            selection,
+            self.state_path,
+            self.obj,
+            self.config,
+            destination / "export",
+            self.root / "candidates.json",
+            nominal=nominal,
+        )
+        self.report.update(
+            packet_path=str(path),
+            candidate_id=selected["candidate_id"],
+            effort=selected["effort"],
+            required_arms=selected["required_arms"],
+            physical_execution_verified=False,
+        )
+        return path, selection
+
+    def execute(self, _: object = None) -> None:
+        with self.lock:
+            if not self.motion_enabled or self.state != "PREVIEW_READY" or self.execute_button.disabled:
+                return
+            if self.reviewed != preview_identity(self.plan, self.packet_path):
+                raise ValueError("Displayed hardware packet changed")
+            self.panel.begin_execution()
+            self.transition("EXECUTING")
+            packet, path, destination, reviewed = (
+                deepcopy(self.plan),
+                self.packet_path,
+                self.plan_root,
+                self.reviewed.copy(),
+            )
+            if self.tactile:
+                self.live.value = True
+                self.live.disabled = True
+
+        def work() -> None:
+            try:
+                fresh = read_json(self.snapshot("before_execute"))
+                for side in ("left", "right"):
+                    check_start(fresh["sides"][side]["positions_rad"], self.state_data["sides"][side]["positions_rad"])
+                if load_execution_packet(path) != packet or preview_identity(packet, path) != reviewed:
+                    raise ValueError("Reviewed packet/source changed")
+                self.report.update(execution_started=True)
+                write_json(self.root / "run_report.json", self.report)
+                self.owner.run(
+                    [
+                        self.config["ros_python"],
+                        "-m",
+                        "ada_grasp_ctrl.ros_execution.shared_hardware",
+                        "--targets",
+                        str(path),
+                        "--reviewed-sha256",
+                        reviewed["packet_sha256"],
+                        "--ros-domain-id",
+                        str(self.config["ros_domain_id"]),
+                        "--output-root",
+                        str(destination / "shared_executor"),
+                    ],
+                    "shared_executor",
+                    ros=True,
+                    timeout=3000,
+                )
+                self.report["execution"] = read_json(destination / "shared_executor/run_report.json")
+                self.transition("COMPLETED")
+            except Exception as error:
+                self.transition("FAILED", str(error))
+
+        self.worker = threading.Thread(target=work, daemon=True)
+        self.worker.start()
+
+    def run(self) -> None:
+        print("PREVIEW_URL=http://localhost:8089", flush=True)
+        previous, last_report = time.monotonic(), 0.0
+        while not self.finished:
+            now = time.monotonic()
+            with self.lock:
+                q = np.asarray(self.state_data["full_positions_rad"])
+                execution = None
+                if self.state == "EXECUTING" and self.plan_root:
+                    try:
+                        execution = read_json(self.plan_root / "shared_executor/execution_state.json")
+                        if execution["source_schedule_sha256"] != self.plan["source_schedule_sha256"]:
+                            execution = None
+                    except (OSError, ValueError, KeyError):
+                        execution = None
+                    if execution:
+                        stage = self.plan["schedule"]["stages"][execution["index"]]
+                        self.progress.value = (
+                            100
+                            * (stage["stage_start_time"] + execution["progress"] * stage["duration_s"])
+                            / self.plan["schedule"]["end_time"]
+                        )
+                        self.status.content = f"Executing {execution['phase']} · nominal/predicted object pose"
+                self.progress.disabled = self.playing.disabled = self.phase.disabled = self.state == "EXECUTING"
+                if self.plan:
+                    if self.playing.value and self.state == "PREVIEW_READY":
+                        self.progress.value = (
+                            self.progress.value + (now - previous) / self.plan["schedule"]["end_time"] * 100
+                        ) % 100
+                    q = sample_shared_preview(self.plan, self.progress.value)
+                    stage, pose = preview_object(self.plan, self.display_robot, q, self.progress.value)
+                    transform = pose @ np.linalg.inv(self.observation.source_pose)
+                    self.panel.cloud.points = self.session.points @ transform[:3, :3].T + transform[:3, 3]
+                    if self.state == "PREVIEW_READY":
+                        self.status.content = f"{stage['phase']} · nominal/predicted object pose"
+                if execution and not self.tactile:
+                    from ada_grasp_ctrl.ros_execution.settings import DEFAULTS
+
+                    if 0 <= now - execution["monotonic_time"] <= DEFAULTS["feedback_timeout"]:
+                        q = np.array(sum((execution["feedback"][s]["positions_rad"] for s in ("left", "right")), []))
+                    else:
+                        q = self.display_data.qpos[self.sim.qpos].copy()
+                if self.tactile:
+                    from .dual_tactile import display_frame
+
+                    measured, forces, diagnostics = self.tactile.sample()
+                    q, visible = display_frame(
+                        q, self.display_data.qpos[self.sim.qpos].copy(), measured, forces, live=self.live.value
+                    )
+                    self.overlay.update(visible)
+                    self.progress.disabled = self.playing.disabled = self.phase.disabled = (
+                        self.live.value or self.state == "EXECUTING"
+                    )
+                    if now - last_report >= 1:
+                        write_json(self.root / "tactile_state.json", diagnostics)
+                        last_report = now
+                self.display_data.qpos[self.sim.qpos] = q
+                mujoco.mj_forward(self.sim.model, self.display_data)
+                self.scene.update_from_mjdata(self.display_data)
+                if self.plan and self.state == "PREVIEW_READY" and self.reviewed is None:
+                    self.reviewed = preview_identity(self.plan, self.packet_path)
+                    write_json(self.root / "viewer_state.json", self.reviewed)
+                    self.execute_button.disabled = not self.motion_enabled
+                    if self.args.export_only:
+                        self.report["status"] = "exported"
+                        return
+            previous = now
+            self.owner.check_services()
+            time.sleep(0.03)
+
+    def close(self) -> None:
+        self.owner.cancel.set()
+        if hasattr(self, "panel"):
+            self.panel.active = False
+        if self.tactile:
+            self.tactile.close()
+        self.server.stop()
+
+
+def run_hardware_placement(
+    args: object,
+    config: dict,
+    root: Path,
+    processes: object,
+    report: dict,
+    obj: Path,
+    state_path: Path,
+    snapshot: object,
+) -> None:
+    """Enter capture-bound UI; only explicit CLI authorization plus Execute can dispatch."""
+    app = HardwarePlacementApp(args, config, root, processes, report, obj, state_path, snapshot)
+    try:
+        app.run()
+    finally:
+        app.close()

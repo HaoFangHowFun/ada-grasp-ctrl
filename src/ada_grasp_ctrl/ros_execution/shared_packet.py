@@ -40,6 +40,10 @@ def waypoint_timing(starts: dict, waypoints: list[dict], policies: dict) -> tupl
 
 def stage_reference(stage: dict, side: str, start: list[float], elapsed: float, duration: float) -> list[float]:
     """Sample one common stage clock, including paired lift translation waypoints."""
+    if stage.get("time_law") == "shared_quintic_progress":
+        from .trajectory import sample, DT
+
+        return sample(stage, side, elapsed / DT)
     from ada_grasp_ctrl.mpc.reference import linear_reference
 
     if "waypoints_rad" not in stage:
@@ -102,6 +106,10 @@ def validate_shared_packet(packet: dict) -> dict:
 
 def _validate_packet(packet: dict, *, environment: str, kind: str) -> dict:
     """Common numeric transport contract; callers separately enforce their execution scope."""
+    if packet.get("schema_version") == 2:
+        from .trajectory import validate_packet
+
+        return validate_packet(packet, environment=environment, kind=kind)
     try:
         if (
             type(packet.get("schema_version")) is not int

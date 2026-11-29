@@ -1,0 +1,189 @@
+"""Exercise the real shared publication loop with in-process fake ROS owners only."""
+
+import os
+import sys
+import threading
+from types import SimpleNamespace, ModuleType
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+from shared_executor_fixtures import description, limits
+from test_timed_trajectory import timed, placement_packet
+from ada_grasp_ctrl.ros_execution import shared_executor
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, duration):
+        self.now += duration
+
+
+class PublicationTests(unittest.TestCase):
+    def run_fake(self, packet, *, cancel=False, broken=False, environment="mock", observed=None, reject=None):
+        clock, publishers, runtimes = Clock(), {}, {}
+        stopped = threading.Event()
+        records = []
+
+        class Message:
+            def __init__(self, name, position):
+                self.name, self.position = name, position
+                self.header = SimpleNamespace(stamp=None)
+
+        class Publisher:
+            def __init__(self, topic):
+                self.topic = topic
+                self.rows = []
+
+            def get_subscription_count(self):
+                return 1
+
+            def publish(self, message):
+                if broken:
+                    raise RuntimeError("fake transport failure")
+                self.rows.append(message)
+                if self.topic == "/combined":
+                    for i, side in enumerate(("left", "right")):
+                        runtimes[side].feedback["arm"].q = np.array(message.position[i * 6 : (i + 1) * 6])
+                else:
+                    side = self.topic.split("/")[1]
+                    # Contact prevents finger arrival; publication must remain nominal.
+                    runtimes[side].feedback["hand"].q = np.zeros(22)
+                if cancel:
+                    stopped.set()
+
+        class Node:
+            def create_publisher(self, message, topic, qos):
+                pub = Publisher(topic)
+                publishers[topic] = pub
+                return pub
+
+            def get_clock(self):
+                return SimpleNamespace(
+                    now=lambda: SimpleNamespace(
+                        to_msg=lambda: SimpleNamespace(sec=int(clock.now), nanosec=int(clock.now % 1 * 1e9))
+                    )
+                )
+
+            def get_fully_qualified_name(self):
+                return "/fake_shared_owner"
+
+            def destroy_node(self):
+                pass
+
+        class Runtime:
+            def __init__(self, config, log):
+                self.c, self.log = config, log
+                self.side = config["side"]
+                self.node, self.JointState = Node(), Message
+                self.description, self.fault = observed or description(), None
+                self.hand_command = f"/{self.side}/hand_command"
+                self.feedback = {
+                    g: SimpleNamespace(q=np.zeros(n), received=clock.now) for g, n in (("arm", 6), ("hand", 22))
+                }
+                self.aborted = False
+                runtimes[self.side] = self
+
+            def preflight(self, execute):
+                self.log.result["driver_interfaces"] = dict(fake=True, execute=execute)
+
+            def spin(self, seconds):
+                for row in self.feedback.values():
+                    row.received = clock.now
+
+            def fresh(self):
+                return True
+
+            def watchdog(self):
+                pass
+
+            def wait(self, predicate, reason):
+                if not predicate():
+                    raise ValueError(reason)
+
+            def abort(self):
+                self.aborted = True
+
+        class Model:
+            def __init__(self, desc, config):
+                source = limits()[config["side"]]
+                self.limits = {
+                    g: tuple(np.array(source[k][sl]) for k in ("lower", "upper", "velocity"))
+                    for g, sl in (("arm", slice(0, 6)), ("hand", slice(6, 28)))
+                }
+
+        modules = {}
+        for name in (
+            "ada_grasp_ctrl.ros_execution.runtime",
+            "ada_grasp_ctrl.ros_execution.model",
+            "dual_sharpa_wave",
+            "dual_sharpa_wave.qos",
+        ):
+            modules[name] = ModuleType(name)
+        modules["ada_grasp_ctrl.ros_execution.runtime"].Runtime = Runtime
+        modules["ada_grasp_ctrl.ros_execution.runtime"].ARM_COMMAND = "/combined"
+        modules["ada_grasp_ctrl.ros_execution.model"].Model = Model
+        modules["dual_sharpa_wave.qos"].hand_qos = lambda: 1
+        log = SimpleNamespace(result={}, event=lambda kind, **data: records.append((kind, data)))
+        with (
+            patch.dict(sys.modules, modules),
+            patch.object(shared_executor, "time", clock),
+            patch.dict(
+                os.environ,
+                ROS_DOMAIN_ID="87" if environment == "hardware" else "88",
+                ROS_AUTOMATIC_DISCOVERY_RANGE="LOCALHOST",
+            ),
+        ):
+
+            def execute():
+                if environment == "hardware":
+                    # Exercise the actual hardware loop using only in-process fake ROS owners.
+                    return shared_executor._execute_shared(packet, log, stopped, environment=environment)
+                return shared_executor.execute_shared(packet, log, stopped)
+
+            if reject:
+                with self.assertRaisesRegex(ValueError, reject):
+                    execute()
+                self.assertFalse(publishers)
+            elif cancel or broken:
+                with self.assertRaises(RuntimeError):
+                    execute()
+                self.assertEqual(log.result["final_state"], "FAULT")
+                self.assertTrue(all(runtimes[s].aborted for s in packet["plan_identity"]["active_arms"]))
+            else:
+                result = execute()
+                self.assertTrue(result["task_completed"])
+                arms = packet["plan_identity"]["active_arms"]
+                self.assertEqual(set(publishers), {"/combined", *[f"/{s}/hand_command" for s in arms]})
+                for s in arms:
+                    self.assertEqual(len(publishers["/combined"].rows), len(publishers[f"/{s}/hand_command"].rows))
+                    for a, h in zip(publishers["/combined"].rows, publishers[f"/{s}/hand_command"].rows):
+                        self.assertIs(a.header.stamp, h.header.stamp)
+                self.assertTrue(
+                    all(data["commands"] == data["reference"] for kind, data in records if kind == "paired_published")
+                )
+
+    def test_all_six_routes_share_actual_publication_loop(self):
+        for factory in (timed, placement_packet):
+            for active in (("left",), ("right",), ("left", "right")):
+                with self.subTest(task=factory.__name__, active=active):
+                    self.run_fake(factory(active))
+
+    def test_fault_and_cancel_abort_all_active_sides(self):
+        self.run_fake(placement_packet(), cancel=True)
+        self.run_fake(timed(("left",)), broken=True)
+
+    def test_hardware_uses_project_geometry_but_mock_still_requires_equality(self):
+        from test_project_model_authority import hardware_packet
+
+        changed = description().replace('xyz="0 0 0.1"', 'xyz="0.033 -0.995 0.01"')
+        self.run_fake(hardware_packet(), environment="hardware", observed=changed)
+        self.run_fake(timed(), observed=changed, reject="ROS/source kinematics differ")
+        malformed = description().replace('name="left_J1"', 'name="missing_J1"')
+        self.run_fake(hardware_packet(), environment="hardware", observed=malformed, reject="Missing revolute")

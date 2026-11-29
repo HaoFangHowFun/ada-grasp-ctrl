@@ -143,7 +143,12 @@ class ReaderLifecycleTests(unittest.TestCase):
             ros.create_node.assert_called_once_with(
                 "ada_tactile_preview", enable_rosout=False, start_parameter_services=False
             )
-            reader.receive_model(NS(data=description))
+            observed = description.replace(
+                '<child link="right_base_link"/>', '<child link="right_base_link"/><origin xyz="0 -0.9 0"/>'
+            )
+            reader.receive_model(NS(data=observed))
+            self.assertTrue(reader.model_valid)
+            self.assertEqual(reader.world_T_base[1][3], 0.0)
             header = NS(stamp=NS(sec=100, nanosec=0), frame_id="base_link")
             with patch("time.monotonic", return_value=10.0):
                 reader.receive_arm(NS(name=ARM_NAMES, position=[0.1] * 6, header=header))
@@ -151,8 +156,8 @@ class ReaderLifecycleTests(unittest.TestCase):
             packet = reader.snapshot()
             packet["joint_sources"] = dict(arm=1, hand=1, description=1)
             self.assertEqual(full_feedback(packet, 10.0), [0.1] * 6 + [0.2] * 22)
-            reader.receive_model(NS(data=description + " "))
-            reader.receive_model(NS(data=description))
+            reader.receive_model(NS(data=observed + " "))
+            reader.receive_model(NS(data=observed))
             self.assertFalse(reader.snapshot()["model_valid"])
 
     def test_occupied_port_never_starts_server_or_reader(self):

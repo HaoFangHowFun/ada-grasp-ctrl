@@ -2,6 +2,11 @@
 
 Date: 2026-11-27. Baseline: `cfd43f0`.
 
+Historical offline implementation report. For the subsequent unified timed executor,
+connected hardware placement workflow and current live blockers, see
+[hardware_placement_integration.md](hardware_placement_integration.md). The CLI blocker
+described below applies to the historical baseline, not the integrated schema-2 route.
+
 This is a **partial implementation**, not an enabled hardware grasp-to-place pipeline.
 The offline geometry, endpoint-selection adapters, complete nominal planner, trajectory
 sampling, and dual tactile display conversion are implemented. Hardware capture/UI
