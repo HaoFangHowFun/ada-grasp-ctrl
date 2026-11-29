@@ -1,4 +1,4 @@
-"""Simulation-only support geometry and immutable nominal placement targets."""
+"""Support geometry and immutable nominal placement targets."""
 
 from copy import deepcopy
 import hashlib
@@ -63,6 +63,29 @@ class TargetGeometry:
         # Nominal contact endpoint, unlike the 1 mm initialization drop clearance.
         self.clearance = 0.0
 
+    @classmethod
+    def from_observation(cls, observation: object, plane: dict, table: dict) -> "TargetGeometry":
+        """Use the captured hull and the existing calibrated finite-table convention."""
+        from ada_grasp_ctrl.pipeline.simulation_scene import table_frame
+
+        result = cls.__new__(cls)
+        result.center = observation.center.copy()
+        result.support = observation.vertices_world.copy()
+        result.footprint = observation.points.copy()
+        result.plane = np.r_[plane["normal_xyz"], plane["d"]]
+        result.table_center, result.table_rotation, result.half_extents = table_frame(plane, table)
+        result.table = deepcopy(table)
+        result.clearance = 0.0
+        result.source = dict(
+            kind="partial_observation_convex_hull",
+            support_sha256=hashlib.sha256(result.support.tobytes()).hexdigest(),
+            observation_sha256=observation.sha256,
+            footprint="original observed cloud",
+            limitation="Partial-cloud hull does not enclose unseen object geometry",
+        )
+        result.hardware_observation = True
+        return result
+
     def marker(self, xy: object) -> np.ndarray:
         """Clamp a marker to the existing finite tilted tabletop, returning world XYZ."""
         xy = np.asarray(xy, dtype=float)
@@ -77,6 +100,10 @@ class TargetGeometry:
 
     def resolve(self, session: object, xy: object, revision: int) -> dict:
         """Freeze a complete target; reject invalid footprints without moving the goal."""
+        if getattr(self, "hardware_observation", False):
+            observed = np.ascontiguousarray(session.points, dtype=float)
+            if hashlib.sha256(observed.tobytes()).hexdigest() != self.source["observation_sha256"]:
+                raise ValueError("Placement session differs from immutable hardware observation")
         xy = np.asarray(xy, dtype=float)
         marker = self.marker(xy)
         if not np.allclose(marker[:2], xy, atol=1e-9, rtol=0):
@@ -95,7 +122,9 @@ class TargetGeometry:
             raise ValueError("Target footprint extends beyond the tabletop; move the marker or change orientation")
         value = dict(
             schema_version=1,
-            kind="simulation_placement_target",
+            kind="nominal_hardware_placement_target"
+            if getattr(self, "hardware_observation", False)
+            else "simulation_placement_target",
             preview_only=True,
             frame_id="world",
             unit="m",

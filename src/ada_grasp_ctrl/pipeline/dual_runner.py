@@ -348,6 +348,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.placement_execute and not args.placement_aware:
             raise ValueError("--placement-execute requires --placement-aware --environment simulation")
         if args.placement_aware:
+            if (args.environment or config["environment"]) == "hardware":
+                from .nominal_placement import TRANSPORT_BLOCKER
+
+                raise ValueError("Hardware placement transport blocked: " + TRANSPORT_BLOCKER)
             if (args.environment or config["environment"]) != "simulation":
                 raise ValueError("--placement-aware requires --environment simulation")
             if args.grasp_mode == "both_only" and args.placement_planner != "rrt_connect":
