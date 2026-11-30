@@ -42,7 +42,7 @@ where = ["src"]
 include = ["ada_grasp_ctrl*"]
 
 [tool.setuptools.package-data]
-ada_grasp_ctrl = ["config/**/*.yaml"]
+ada_grasp_ctrl = ["config/**/*.yaml", "dual_mpc/config/*.yaml"]
 
 # https://black.readthedocs.io/en/stable/the_black_code_style/current_style.html
 [tool.black]
