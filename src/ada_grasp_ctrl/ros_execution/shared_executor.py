@@ -125,7 +125,12 @@ def _execute_shared(packet: dict, log: object, canceled: threading.Event, *, env
             )
             for side in SIDES
         }
-        stream = SharedStageStream(packet, limits, log.event)
+        start_validator = None
+        if environment == "hardware" and packet.get("nominal_plan") is not None:
+            from .start_alignment import placement_start_validator
+
+            start_validator = placement_start_validator(packet, canceled.is_set)
+        stream = SharedStageStream(packet, limits, log.event, start_validator=start_validator)
         owner = runtimes[arms[0]]
         arm_pub = owner.node.create_publisher(owner.JointState, ARM_COMMAND, 1)
         hand_pubs = {

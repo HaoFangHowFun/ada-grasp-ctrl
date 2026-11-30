@@ -22,7 +22,14 @@ class SharedStageStream:
     No MPC solver, independent side timer, ROS publisher or driver lives here.
     """
 
-    def __init__(self, packet: dict, limits: dict, event: Callable[..., None] | None = None) -> None:
+    def __init__(
+        self,
+        packet: dict,
+        limits: dict,
+        event: Callable[..., None] | None = None,
+        *,
+        start_validator: Callable[[dict, dict], dict] | None = None,
+    ) -> None:
         if packet.get("environment") == "hardware":
             from .shared_hardware import validate_hardware_packet
 
@@ -45,6 +52,8 @@ class SharedStageStream:
             }
             if any(lo >= hi or v <= 0 for lo, hi, v in zip(*self.limits[side].values())):
                 raise ValueError(f"{side}: invalid model limits")
+        self.start_validator = start_validator
+        self.alignment = None
         self.index = 0
         self.guards = {}
         self.fault = None
@@ -135,18 +144,36 @@ class SharedStageStream:
             actual = self._feedback(feedback, now)
             for side in SIDES:
                 check_start(actual[side], self.packet["snapshot"][side]["positions_rad"])
+            expected = {s: self.packet["snapshot"][s]["positions_rad"].copy() for s in SIDES}
+            self.event(
+                "start_bound",
+                monotonic_time=now,
+                actual=actual,
+                reviewed=expected,
+                delta_rad={s: [a - b for a, b in zip(actual[s], expected[s])] for s in SIDES},
+            )
+            if self.timed and any(actual[s] != expected[s] for s in self.arms):
+                if self.start_validator is None:
+                    raise ValueError("Measured start differs: a collision-checked start alignment is required")
+                from .start_alignment import alignment_stage
+
+                self.alignment = alignment_stage(actual, expected, self.arms, self.limits, self.packet)
+                diagnostic = self.start_validator(actual, expected)
+                if not isinstance(diagnostic, dict) or diagnostic.get("status") != "success":
+                    raise ValueError("Start alignment collision validation did not succeed")
+                self.event("start_alignment_checked", duration_s=self.alignment["duration_s"], **diagnostic)
             self._begin(actual, feedback, now)
         except Exception as error:
             self.abort(str(error))
             raise
 
     def _begin(self, actual: dict, feedback: dict, now: float) -> None:
-        stage = self.schedule["stages"][self.index]
+        stage = self.alignment or self.schedule["stages"][self.index]
         duration = stage["duration_s"]
         if self.timed:
             self.starts = {s: stage["arms"][s]["start_positions_rad"].copy() for s in self.arms}
             for side in self.arms:
-                if self.index == 0:
+                if side not in self.guards:
                     limits = self.limits[side]
                     config = {
                         k: v
@@ -168,9 +195,9 @@ class SharedStageStream:
             self.began = self.last_tick = now
             self.duration, self.settled = duration, None
             self.event(
-                "stage_started",
+                "start_alignment_started" if self.alignment is not None else "stage_started",
                 phase=stage["phase"],
-                index=self.index,
+                index=-1 if self.alignment is not None else self.index,
                 stage_start_time=now,
                 reviewed_duration_s=duration,
                 duration_s=duration,
@@ -251,7 +278,7 @@ class SharedStageStream:
                 raise ValueError("Command-rate stall or clock regression")
             if dt < 0.01 - 1e-9:
                 return None
-            stage = self.schedule["stages"][self.index]
+            stage = self.alignment or self.schedule["stages"][self.index]
             elapsed = now - self.began
             if self.timed:
                 # Sample with the same elapsed time used by the output guard.
@@ -282,11 +309,14 @@ class SharedStageStream:
                         "command_rejected",
                         side=side,
                         phase=stage["phase"],
-                        index=self.index,
+                        index=-1 if self.alignment is not None else self.index,
                         monotonic_time=now,
                         command_dt_s=dt,
                         reference_elapsed_s=reference_elapsed,
                         reason=str(error),
+                        previous_command_rad=list(previous),
+                        desired_command_rad=desired,
+                        actual_positions_rad=actual[side],
                     )
                     raise ValueError(f"{side}: {error}") from error
                 if bounded is None:
@@ -308,7 +338,7 @@ class SharedStageStream:
             arm_positions = [(commands[s] if s in self.arms else stationary[s]["positions_rad"])[:6] for s in SIDES]
             frame = dict(
                 phase=stage["phase"],
-                index=self.index,
+                index=-1 if self.alignment is not None else self.index,
                 monotonic_time=now,
                 stage_start_time=self.began,
                 stage_end_time=self.began + self.duration,
@@ -345,6 +375,11 @@ class SharedStageStream:
                 and now - self.settled >= dwell
                 and (timed_complete or all(feedback[s]["source_timestamp"] > self.settled for s in SIDES))
             ):
+                if self.alignment is not None:
+                    self.event("start_alignment_completed", monotonic_time=now)
+                    self.alignment = None
+                    self._begin(actual, feedback, now)
+                    return frame
                 self.event(
                     "stage_completed",
                     phase=stage["phase"],

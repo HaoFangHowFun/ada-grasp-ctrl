@@ -59,6 +59,7 @@ Use `bash script/run_example.sh <shadow|allegro|leap_tac3d> quick` for a headles
 
 - Inspect the current worktree and preserve unrelated user changes.
 - Read the rules routed for the task before editing code or project documentation.
+- Before adding checks, rejection conditions, limits, or restrictions beyond the user's requested change, notify the user in plain language. Explain what will be added, why it is needed, and its expected effects on runtime, behavior, or newly rejected cases. Distinguish essential fixes from optional additions; do not silently expand the scope.
 - Preserve deterministic input ordering, per-sample seeding, structured reports, and documented exit codes.
 - Add or update tests for behavior changes and report the exact checks run.
 - Keep code comments, docstrings, configuration comments, and project instruction files in English.

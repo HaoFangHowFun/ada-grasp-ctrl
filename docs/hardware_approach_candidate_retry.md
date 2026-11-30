@@ -26,8 +26,9 @@ collision-free physical execution.
 
 The nominal plan's `default_approach_goal` report records every tested offset, solved
 configuration, IK diagnostics, rejection and chosen distance. Exhausted-branch diagnostics
-are retained in the candidate retry failure reason. The first-frame feedback mismatch and
-live endpoint-selection latency remain explicitly deferred. White-box candidates were not
+are retained in the candidate retry failure reason. The first-frame feedback mismatch is addressed in the subsequent
+[measured-start alignment change](hardware_start_alignment.md). Live endpoint-selection
+latency remains explicitly deferred. White-box candidates were not
 reevaluated for this follow-up.
 
 The selector exposes its already computed feasible branches only for the hardware motion

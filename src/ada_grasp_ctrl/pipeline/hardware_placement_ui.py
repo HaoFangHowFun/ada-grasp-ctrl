@@ -74,6 +74,21 @@ def captured_session(obj: Path, destination: Path) -> PlacementSession:
     return session
 
 
+def execution_progress(packet: dict, execution: dict) -> float:
+    """Keep startup alignment at the source pose rather than indexing the final stage."""
+    index = execution["index"]
+    if execution["phase"] == "start_alignment" and index == -1:
+        return 0.0
+    if type(index) is not int or not 0 <= index < len(packet["schedule"]["stages"]):
+        raise ValueError("Execution stage index differs from reviewed schedule")
+    stage = packet["schedule"]["stages"][index]
+    if execution["phase"] != stage["phase"]:
+        raise ValueError("Execution phase differs from reviewed schedule")
+    return (
+        100 * (stage["stage_start_time"] + execution["progress"] * stage["duration_s"]) / packet["schedule"]["end_time"]
+    )
+
+
 def preview_object(packet: dict, robot: object, q: np.ndarray, progress: float) -> tuple[dict, np.ndarray]:
     """Use the final timed packet for phase and explicitly predicted object pose."""
     from .bimanual_placement import interpolate_pose
@@ -465,12 +480,7 @@ class HardwarePlacementApp:
                     except (OSError, ValueError, KeyError):
                         execution = None
                     if execution:
-                        stage = self.plan["schedule"]["stages"][execution["index"]]
-                        self.progress.value = (
-                            100
-                            * (stage["stage_start_time"] + execution["progress"] * stage["duration_s"])
-                            / self.plan["schedule"]["end_time"]
-                        )
+                        self.progress.value = execution_progress(self.plan, execution)
                         self.status.content = f"Executing {execution['phase']} · nominal/predicted object pose"
                 self.progress.disabled = self.playing.disabled = self.phase.disabled = self.state == "EXECUTING"
                 if self.plan:

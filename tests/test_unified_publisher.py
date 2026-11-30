@@ -1,11 +1,12 @@
 """Exercise the real shared publication loop with in-process fake ROS owners only."""
 
+from contextlib import nullcontext
 import os
 import sys
 import threading
 from types import SimpleNamespace, ModuleType
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 
@@ -26,7 +27,19 @@ class Clock:
 
 
 class PublicationTests(unittest.TestCase):
-    def run_fake(self, packet, *, cancel=False, broken=False, environment="mock", observed=None, reject=None):
+    def run_fake(
+        self,
+        packet,
+        *,
+        cancel=False,
+        broken=False,
+        environment="mock",
+        observed=None,
+        reject=None,
+        initial=None,
+        validator=None,
+        reject_start=False,
+    ):
         clock, publishers, runtimes = Clock(), {}, {}
         stopped = threading.Event()
         records = []
@@ -87,6 +100,9 @@ class PublicationTests(unittest.TestCase):
                 self.feedback = {
                     g: SimpleNamespace(q=np.zeros(n), received=clock.now) for g, n in (("arm", 6), ("hand", 22))
                 }
+                if initial is not None:
+                    self.feedback["arm"].q = np.array(initial[self.side][:6])
+                    self.feedback["hand"].q = np.array(initial[self.side][6:])
                 self.aborted = False
                 runtimes[self.side] = self
 
@@ -134,6 +150,11 @@ class PublicationTests(unittest.TestCase):
         with (
             patch.dict(sys.modules, modules),
             patch.object(shared_executor, "time", clock),
+            (
+                patch("ada_grasp_ctrl.ros_execution.start_alignment.placement_start_validator", return_value=validator)
+                if validator is not None
+                else nullcontext()
+            ),
             patch.dict(
                 os.environ,
                 ROS_DOMAIN_ID="87" if environment == "hardware" else "88",
@@ -151,6 +172,12 @@ class PublicationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, reject):
                     execute()
                 self.assertFalse(publishers)
+            elif reject_start:
+                with self.assertRaisesRegex(ValueError, "startup collision"):
+                    execute()
+                self.assertEqual(log.result["published_frames"], 0)
+                self.assertTrue(all(not pub.rows for pub in publishers.values()))
+                self.assertTrue(all(runtimes[s].aborted for s in packet["plan_identity"]["active_arms"]))
             elif cancel or broken:
                 with self.assertRaises(RuntimeError):
                     execute()
@@ -168,6 +195,39 @@ class PublicationTests(unittest.TestCase):
                 self.assertTrue(
                     all(data["commands"] == data["reference"] for kind, data in records if kind == "paired_published")
                 )
+
+        return records, log.result
+
+    def test_hardware_alignment_uses_common_loop_and_rejects_collision_before_any_publication(self):
+        from ada_grasp_ctrl.ros_execution.shared_hardware import KIND
+
+        for active in (("left",), ("left", "right")):
+            packet = placement_packet(active)
+            packet.update(
+                environment="hardware",
+                kind=KIND,
+                operator_review_required=True,
+                source=dict(plan_path="synthetic.json", references={"synthetic.json": "0" * 64}),
+            )
+            initial = {s: [0.0] * 28 for s in ("left", "right")}
+            for side in active:
+                initial[side][27] = -0.000222612
+            validator = Mock(return_value=dict(status="success"))
+            records, result = self.run_fake(packet, environment="hardware", initial=initial, validator=validator)
+            validator.assert_called_once()
+            frames = [data for kind, data in records if kind == "paired_published"]
+            self.assertEqual(frames[0]["phase"], "start_alignment")
+            self.assertEqual(frames[0]["index"], -1)
+            self.assertEqual(result["completed_stages"], len(packet["schedule"]["stages"]))
+            self.assertEqual(next(f["phase"] for f in frames if f["index"] == 0), "hand_preshape")
+            self.run_fake(
+                packet,
+                environment="hardware",
+                initial=initial,
+                validator=Mock(side_effect=ValueError("startup collision")),
+                reject_start=True,
+            )
+            self.run_fake(packet, environment="hardware", initial=initial, validator=validator, cancel=True)
 
     def test_all_six_routes_share_actual_publication_loop(self):
         for factory in (timed, placement_packet):
