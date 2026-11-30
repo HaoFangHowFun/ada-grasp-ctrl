@@ -1,5 +1,6 @@
 """Original-viewer passive bridge: measured pose, side routing and fail-closed display."""
 
+from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import asdict
 import unittest
@@ -103,6 +104,7 @@ class DualBridgeTests(unittest.TestCase):
         # Exercise the shared display update without constructing a browser server.
         overlay = ForceOverlay.__new__(ForceOverlay)
         overlay.hardware = True
+        overlay.server = NS(atomic=nullcontext)
         overlay.root = NS(visible=False)
         overlay.hud = NS(visible=False, content="")
         overlay.readout = NS(content="")

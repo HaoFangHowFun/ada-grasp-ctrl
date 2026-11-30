@@ -65,6 +65,7 @@ class ForceOverlay:
     """Ten persistent fingertip groups accepting only world-frame display data."""
 
     def __init__(self, server: object, *, hardware: bool = False) -> None:
+        self.server = server
         self.hardware = hardware
         # A failed construction leaves the entire subtree hidden.
         self.root = server.scene.add_frame("/contact_forces", show_axes=False, visible=False)
@@ -110,6 +111,11 @@ class ForceOverlay:
         self.readout.content = "Hidden"
 
     def update(self, snapshot: ForceSnapshot | None) -> None:
+        """Send a complete display update without exposing the intermediate clear."""
+        with self.server.atomic():
+            self._update(snapshot)
+
+    def _update(self, snapshot: ForceSnapshot | None) -> None:
         """Replace all ten groups, clearing disappeared or unavailable contacts."""
         self.clear()
         if snapshot is None or not self.enabled.value:
@@ -162,11 +168,10 @@ class ForceOverlay:
             status += " · UNAVAILABLE: incomplete fingertip data"
         if self.hardware:
             status += " · estimate from resultant; provisional sensor sign/geometry"
-        self.hud.content = force_overlay(total, None, status, sides=sides)
+        content = force_overlay(total, None, status, sides=sides)
         if self.hardware:
-            self.hud.content = self.hud.content.replace("Total fingertip ΣFn", "Estimated Normal Force (N)").replace(
-                "ΣFn:", "estimate:"
-            )
+            content = content.replace("Total fingertip ΣFn", "Estimated Normal Force (N)").replace("ΣFn:", "estimate:")
+        self.hud.content = content
         self.hud.visible = True
         self.root.visible = True
 
