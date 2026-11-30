@@ -253,7 +253,7 @@ class HardwarePlacementApp:
                 from ada_grasp_ctrl.contact.force_display import ForceOverlay
 
                 self.tactile = DualTactile.start(config, self.display_robot)
-                self.live = self.server.gui.add_checkbox("Live measured pose + tactile", initial_value=False)
+                self.live = self.server.gui.add_checkbox("Live measured pose + tactile", initial_value=True)
                 self.overlay = ForceOverlay(self.server, hardware=True)
             self.transition("PLACEMENT_EDITING")
         except BaseException:

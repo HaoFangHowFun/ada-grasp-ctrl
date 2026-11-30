@@ -218,9 +218,16 @@ class NominalPlannerTests(unittest.TestCase):
                     if stage["phase"].startswith("release") or stage["phase"] == "retreat":
                         self.assertFalse(stage["object_attached"])
                         np.testing.assert_allclose(stage["nominal_object_end"], plan["target_object_pose"])
+                    if stage["phase"] == "release_2":
+                        self.assertTrue(stage["hand_arrival_required"])
+                        for side in sides:
+                            np.testing.assert_array_equal(previous[side_slice(side)][6:], 0)
+                            np.testing.assert_array_equal(
+                                previous[side_slice(side, True)], np.array(stage["fixed_q56"])[side_slice(side, True)]
+                            )
                 for side in sides:
                     np.testing.assert_array_equal(previous[side_slice(side, True)], np.zeros(6))
-                    np.testing.assert_allclose(previous[side_slice(side)][6:], 0.01)
+                    np.testing.assert_allclose(previous[side_slice(side)][6:], 0.0)
                 for side in set(("left", "right")) - set(sides):
                     np.testing.assert_array_equal(previous[side_slice(side)], np.zeros(28))
                 np.testing.assert_array_equal(obs.points, cloud())

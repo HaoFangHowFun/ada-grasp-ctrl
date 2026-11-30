@@ -204,6 +204,18 @@ def fake_server():
 
 
 class DisplayTests(unittest.TestCase):
+    def test_hardware_total_hud_remains_visible_without_sidebar_details(self):
+        overlay = ForceOverlay(fake_server(), hardware=True)
+        rows = tuple(FingerForce(s, f, "VALID", (0, 0, 0), (2, 0, 0), (1, 0, 0)) for s in SIDES for f in FINGERS)
+        overlay.update(ForceSnapshot(1.0, rows))
+        self.assertTrue(overlay.hud.visible)
+        self.assertFalse(overlay.readout.visible)
+        self.assertIn("Estimated Normal Force (N)", overlay.hud.content)
+        self.assertIn("20.00", overlay.hud.content)
+        overlay.update(None)
+        self.assertFalse(overlay.hud.visible)
+        self.assertFalse(overlay.readout.visible)
+
     def setUp(self):
         self.server = fake_server()
         self.overlay = ForceOverlay(self.server)

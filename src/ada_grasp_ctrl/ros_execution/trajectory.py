@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 from ada_grasp_ctrl.experiments.right_ros_contract import finite_vector, side_names, PHASE_SEQUENCES
 from .settings import DEFAULTS
 from .motion import smoothstep
+from .rounded_path import geometry, sample_path, required_duration
 
 DT = 1.0 / DEFAULTS["rate_hz"]
 PLACEMENT_PHASES = (
@@ -81,7 +82,10 @@ def check_step(
 
 
 def sample(stage: dict, side: str, tick: float) -> list:
-    """One scalar progress per original segment; every vertex is on a shared tick."""
+    """Sample checked rounded geometry or stop at each retained polyline corner."""
+    if "rounded_path" in stage:
+        progress = min(1.0, max(0.0, tick) / stage["segment_ticks"][0])
+        return sample_path(stage["rounded_path"], side, smoothstep(progress))
     cursor = max(0.0, tick)
     previous = stage["arms"][side]["start_positions_rad"]
     for point, ticks in zip(stage["waypoints_rad"], stage["segment_ticks"]):
@@ -98,7 +102,7 @@ def sample(stage: dict, side: str, tick: float) -> list:
 
 
 def retime(source: dict, initial: dict, limits: dict, *, task: str, speed_scale: float = 1.0) -> dict:
-    """Time original linear joint segments together, stopping at vertices.
+    """Time checked polylines or rounded free-arm paths with continuous limit bounds.
 
     Args:
         source: Original nominal schedule with every waypoint and stage policy.
@@ -108,7 +112,7 @@ def retime(source: dict, initial: dict, limits: dict, *, task: str, speed_scale:
         speed_scale: One global motion speed multiplier in (0, 1].
 
     Returns:
-        Complete sampled-limit-checked shared schedule. Geometry is unchanged.
+        Complete sampled-limit-checked schedule using only source-bound geometry.
 
     Raises:
         ValueError: On malformed geometry, discontinuity or invalid limits/timing.
@@ -136,6 +140,13 @@ def retime(source: dict, initial: dict, limits: dict, *, task: str, speed_scale:
     for original in source["stages"]:
         stage = deepcopy(original)
         phase = stage["phase"]
+        if "hand_arrival_required" in stage and (
+            stage["hand_arrival_required"] is not True
+            or task != "placement"
+            or phase != "release_2"
+            or any(any(stage["arms"][s]["positions_rad"][6:]) for s in sides)
+        ):
+            raise ValueError("Stage hand arrival is only for default-position release")
         if set(stage["arms"]) != set(sides):
             raise ValueError("Stage active arms differ")
         for side in sides:
@@ -156,6 +167,8 @@ def retime(source: dict, initial: dict, limits: dict, *, task: str, speed_scale:
             required = DT
             for side in sides:
                 end = finite_vector(point[side], 28, "waypoint")
+                if any(not lo <= q <= hi for q, lo, hi in zip(end, limits[side]["lower"], limits[side]["upper"])):
+                    raise ValueError("Waypoint exceeds model position limits")
                 for q, old, speed, accel, step in zip(end, start[side], *caps[side]):
                     delta = abs(q - old)
                     required = max(
@@ -165,6 +178,17 @@ def retime(source: dict, initial: dict, limits: dict, *, task: str, speed_scale:
             start = point
         if points[-1] != {s: stage["arms"][s]["positions_rad"] for s in sides}:
             raise ValueError("Waypoint endpoint differs")
+        if "rounded_path" in stage:
+            raise ValueError("Rounded geometry must be derived from checked source waypoints")
+        if "rounding_radius_rad" in stage:
+            if task != "placement" or phase not in ("approach", "retreat"):
+                raise ValueError("Corner rounding is restricted to free arm approach/retreat")
+            if any(point[s][6:] != previous[s][6:] for point in points for s in sides):
+                raise ValueError("Corner rounding changed held fingers")
+            primitives = geometry([previous, *points], stage["rounding_radius_rad"])
+            durations = [max(required_duration(primitives, s, caps[s], DT) for s in sides)]
+            stage["rounded_path"] = primitives
+            points = [points[-1]]
         # Legacy minimums apply to stages, never to every dense IK sample.
         minimum = original["duration_s"] if task == "grasp" or phase in ("settle", "release_1", "release_2") else 2.0
         total = sum(durations)
@@ -195,7 +219,7 @@ def retime(source: dict, initial: dict, limits: dict, *, task: str, speed_scale:
             settled_time=(cursor + motion_ticks + round(dwell / DT)) * DT,
             completion=completion,
             dwell_s=dwell,
-            time_law="shared_quintic_progress",
+            time_law="rounded_shared_quintic_progress" if "rounded_path" in stage else "shared_quintic_progress",
         )
         stages.append(stage)
         cursor += motion_ticks + round(dwell / DT)
@@ -205,7 +229,7 @@ def retime(source: dict, initial: dict, limits: dict, *, task: str, speed_scale:
         kind="ada_shared_timed_schedule",
         task=task,
         active_arms=sides,
-        reference="linear",
+        reference="rounded" if any("rounded_path" in stage for stage in stages) else "linear",
         time_law="shared_quintic_progress",
         rate_hz=DEFAULTS["rate_hz"],
         speed_scale=speed_scale,

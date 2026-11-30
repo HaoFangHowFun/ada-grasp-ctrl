@@ -40,10 +40,18 @@ def waypoint_timing(starts: dict, waypoints: list[dict], policies: dict) -> tupl
 
 def stage_reference(stage: dict, side: str, start: list[float], elapsed: float, duration: float) -> list[float]:
     """Sample one common stage clock, including paired lift translation waypoints."""
-    if stage.get("time_law") == "shared_quintic_progress":
+    if stage.get("time_law") in ("shared_quintic_progress", "rounded_shared_quintic_progress"):
         from .trajectory import sample, DT
 
         return sample(stage, side, elapsed / DT)
+    if "rounding_radius_rad" in stage:
+        from .rounded_path import geometry, sample_path
+        from .motion import smoothstep
+
+        points = [{s: row["start_positions_rad"] for s, row in stage["arms"].items()}, *stage["waypoints_rad"]]
+        return sample_path(
+            geometry(points, stage["rounding_radius_rad"]), side, smoothstep(min(1, max(0, elapsed / duration)))
+        )
     from ada_grasp_ctrl.mpc.reference import linear_reference
 
     if "waypoints_rad" not in stage:

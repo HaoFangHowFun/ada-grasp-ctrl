@@ -12,6 +12,7 @@ import numpy as np
 
 from ada_grasp_ctrl.grasp_selection.types import jsonable
 from ada_grasp_ctrl.motion_planning.placement_collision import PlanningScene, contacts
+from ada_grasp_ctrl.motion_planning.corner_blend import smooth_checked_path
 from ada_grasp_ctrl.placement.target import digest
 from ada_grasp_ctrl.robot_environment.kinematics import residual, rigid
 from ada_grasp_ctrl.robot_environment.model import side_slice
@@ -172,12 +173,15 @@ def plan_nominal(
     fingers = np.concatenate([np.arange(56)[side_slice(s)][6:] for s in sides])
     stages, reports = [], []
     cursor = 0.0
+    rounded = {}
 
     def append(phase: str, path: list, *, object_start: np.ndarray, object_end: np.ndarray, **timing: float) -> None:
         nonlocal cursor
         if canceled():
             raise InterruptedError("Nominal placement planning canceled")
         stage = planned_stage(sides, phase, path, cursor, **timing)
+        if phase in rounded:
+            stage["rounding_radius_rad"] = rounded[phase]
         stage.update(
             nominal_object_start=object_start.tolist(),
             nominal_object_end=object_end.tolist(),
@@ -190,6 +194,11 @@ def plan_nominal(
         path, report = arm_path(scene, goal, options, canceled, time.monotonic(), direct_only=phase == "place")
         if report["status"] != "success" or not path:
             raise ValueError(f"{phase}: {report}; no fallback or candidate retry")
+        if phase in ("approach", "retreat"):
+            path, radius, blend = smooth_checked_path(scene, path, options, canceled)
+            report["corner_blend"] = blend
+            if radius is not None:
+                rounded[phase] = radius
         reports.append(dict(segment=phase, **report))
         return path
 
@@ -268,12 +277,15 @@ def plan_nominal(
     scene.configure(q, "settle", destination, allowed_pairs=pairs)
     transition(scene, q, q, options, canceled)
     append("settle", [q, q], object_start=pose, object_end=pose, fixed_duration=values["settle_s"])
-    for phase, endpoint in (("release_1", "grasp"), ("release_2", "pregrasp")):
+    for phase, endpoint in (("release_1", "grasp"), ("release_2", None)):
         goal = q.copy()
-        goal[fingers] = endpoints[endpoint][fingers]
+        # Sharpa's default target is zero for all 22 joints of each active hand.
+        goal[fingers] = endpoints[endpoint][fingers] if endpoint is not None else 0.0
         scene.configure(q, "release", destination)
         transition(scene, q, goal, options, canceled)
         append(phase, [q, goal], object_start=pose, object_end=pose, fixed_duration=values[phase + "_s"])
+        if phase == "release_2":
+            stages[-1]["hand_arrival_required"] = True
         q = goal
     scene.configure(q, "grasp", destination)
     pairs = set(contacts(scene.query(q).hand))

@@ -1,6 +1,7 @@
 # Each invocation captures and selects a new object; no object-specific targets.
 base_config: src/ada_grasp_ctrl/config/experiments/grasp_pipeline.yaml
 environment: hardware
+# Enable the upper-left hardware force HUD with --tactile; sidebar details stay hidden.
 # Shared hardware motion time law; stationary dwell is unchanged.
 speed_scale: 1.0
 # Minimum observed-object clearance above the measured table during hardware carry.

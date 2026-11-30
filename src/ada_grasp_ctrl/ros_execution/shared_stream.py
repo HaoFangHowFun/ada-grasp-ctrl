@@ -330,8 +330,10 @@ class SharedStageStream:
             if self.timed:
                 self.reference_elapsed = reference_elapsed
             timed_complete = self.timed and stage["completion"] == "timed"
+            hand_arrival = stage.get("hand_arrival_required", False)
             reached = reference_elapsed >= self.duration and all(
                 (timed_complete or arrival_reached(errors[s], self.configs[s]))
+                and (not hand_arrival or max(abs(v) for v in errors[s][6:]) <= self.configs[s]["hand_tolerance"])
                 and max(abs(q - t) for q, t in zip(commands[s], stage["arms"][s]["positions_rad"])) < 1e-8
                 for s in self.arms
             )
@@ -349,7 +351,7 @@ class SharedStageStream:
                     index=self.index,
                     monotonic_time=now,
                     target_error_rad=errors,
-                    hand_arrival_required=False,
+                    hand_arrival_required=hand_arrival,
                 )
                 if not self.timed:
                     for guard in self.guards.values():

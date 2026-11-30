@@ -380,6 +380,16 @@ class EdgePolicy:
         count = max(1, int(np.ceil(np.max(np.abs(b - a)) / self.resolution)))
         qs = [a + (b - a) * (i / count) for i in range(count + 1)]
         qs[0], qs[-1] = a, b
+        return self.check_samples(qs)
+
+    def check_samples(self, qs: list[np.ndarray]) -> bool:
+        """Check ordered exact curve samples with the same collision/separation policy.
+
+        Callers must bound the curve's joint displacement between samples by
+        resolution using its derivative, not just distances between endpoints.
+        """
+        self.guard()
+        a, b = qs[0], qs[-1]
         observations = []
         for q in qs:
             self.guard()
