@@ -154,7 +154,7 @@ def main() -> None:
             )
         server.gui.add_markdown(
             f"**Selected: {side_label.upper()} · {plan['candidate_id']}**\n\n"
-            "Review the selected cycle. Robot motion is controlled only by the pipeline terminal."
+            "Review the selected cycle before Execute. Preview shows nominal geometry."
         )
         if config.get("saved_scene_source"):
             server.gui.add_markdown("**Saved scene:** object and cameras are historical; joints and tactile are live.")
@@ -173,6 +173,25 @@ def main() -> None:
             tactile = DualTactile.start(config, robot)
             live = server.gui.add_checkbox("Live measured pose + tactile", initial_value=True)
             overlay = ForceOverlay(server, hardware=True)
+        if paired and packet["environment"] == "hardware":
+            from .mpc_ui import MPCControls, execution_settings
+
+            mpc_controls = MPCControls(server, config)
+            mpc_controls.preview(packet)
+            execute_button = server.gui.add_button("Execute Grasp")
+
+            def execute_grasp(_: object = None) -> None:
+                if execute_button.disabled:
+                    return
+                values = mpc_controls.freeze(packet)
+                settings_path = execution_settings(config, values, packet_path, root / "mpc_settings.json")
+                write_json(
+                    root / "execute_request.json",
+                    dict(preview=preview_identity(packet, packet_path), mpc_settings=settings_path),
+                )
+                execute_button.disabled = True
+
+            execute_button.on_click(execute_grasp)
         last_report = -float("inf")
         duration = (
             packet["schedule"]["end_time"]

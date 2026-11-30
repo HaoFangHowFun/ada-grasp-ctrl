@@ -16,7 +16,9 @@ from .contracts import JointFeedback, MPCProposal
 class MPCWorker:
     """One outstanding solve; never accumulate a ROS/solver queue of old targets."""
 
-    def __init__(self, python: str, initialization: dict, log_path: Path) -> None:
+    def __init__(
+        self, python: str, initialization: dict, log_path: Path, *, module: str = "ada_grasp_ctrl.mpc.worker"
+    ) -> None:
         from ada_grasp_ctrl.paths import project_root
 
         env = os.environ.copy()
@@ -26,7 +28,7 @@ class MPCWorker:
         env["OMP_NUM_THREADS"] = "1"
         self.log = log_path.open("w")
         self.process = subprocess.Popen(
-            [python, "-m", "ada_grasp_ctrl.mpc.worker"],
+            [python, "-m", module],
             env=env,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -73,19 +75,27 @@ class MPCWorker:
         self.process.stdin.flush()
         self.pending = time.monotonic()
 
-    def poll(self) -> MPCProposal | None:
+    def submit_state(self, message: dict) -> None:
+        """Send an explicit isolated-episode request over the same bounded mailbox."""
+        if self.pending is not None:
+            raise ValueError("MPC request backlog; prior solve is still pending")
+        self.process.stdin.write(json.dumps(message, allow_nan=False) + "\n")
+        self.process.stdin.flush()
+        self.pending = time.monotonic()
+
+    def poll(self, *, raw: bool = False, timeout: float | None = 0.1) -> MPCProposal | dict | None:
         """Return a completed proposal or reject a missed deadline/worker disconnect."""
         if self.process.poll() is not None:
             raise ValueError("MPC worker disconnected")
         if self.pending is None:
             return None
-        if time.monotonic() - self.pending > 0.1:
+        if timeout is not None and time.monotonic() - self.pending > timeout:
             raise TimeoutError("MPC IPC/solve deadline missed")
         if not select.select([self.process.stdout], [], [], 0)[0]:
             return None
         reply = json.loads(self.process.stdout.readline())
         self.pending = None
-        return MPCProposal(**reply)
+        return reply if raw else MPCProposal(**reply)
 
     def close(self) -> None:
         """Close only the worker owned by this client."""

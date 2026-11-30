@@ -129,6 +129,18 @@ class LiveFixture:
 
     def invoke(self, options: list[str] | None = None, *, export_only: bool = True, confirm: bool = False) -> int:
         """Exercise argparse, inference adaptation, selector, exporter and cancel gate without devices."""
+
+        def execute_request(processes, path):
+            from ada_grasp_ctrl.pipeline.dual_packet import load_execution_packet, preview_identity
+
+            if not confirm:
+                return None
+            packet_path = self.root / "run/export/targets.json"
+            return dict(
+                preview=preview_identity(load_execution_packet(packet_path), packet_path),
+                mpc_settings=str(self.root / "run/mpc_settings.json"),
+            )
+
         with ExitStack() as stack:
             for module, name, value in (
                 (dual_runner, "configuration", lambda path: deepcopy(self.config)),
@@ -139,6 +151,7 @@ class LiveFixture:
                 # Real calibrated snapshot geometry is covered by test_unified_calibration.
                 (dual_runner, "calibrated_snapshot", lambda source, *args: Path(source)),
                 (dual_runner, "wait_for_enter", lambda processes: confirm),
+                (dual_runner, "wait_for_execute", execute_request),
                 (dual_artifacts, "SideAdapter", AnalyticalSide),
                 (approach, "HandGeometry", AnalyticalGeometry),
             ):

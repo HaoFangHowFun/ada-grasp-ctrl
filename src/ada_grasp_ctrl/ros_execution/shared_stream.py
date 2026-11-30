@@ -29,6 +29,7 @@ class SharedStageStream:
         event: Callable[..., None] | None = None,
         *,
         start_validator: Callable[[dict, dict], dict] | None = None,
+        mpc: object | None = None,
     ) -> None:
         if packet.get("environment") == "hardware":
             from .shared_hardware import validate_hardware_packet
@@ -52,6 +53,10 @@ class SharedStageStream:
             }
             if any(lo >= hi or v <= 0 for lo, hi, v in zip(*self.limits[side].values())):
                 raise ValueError(f"{side}: invalid model limits")
+        self.mpc = mpc
+        if mpc is not None:
+            mpc.limits = self.limits
+        self.active_stage = None
         self.start_validator = start_validator
         self.alignment = None
         self.index = 0
@@ -169,6 +174,11 @@ class SharedStageStream:
 
     def _begin(self, actual: dict, feedback: dict, now: float) -> None:
         stage = self.alignment or self.schedule["stages"][self.index]
+        if self.mpc is not None and self.alignment is None:
+            self.mpc.begin(stage["phase"], now)
+            if self.mpc.complete:
+                stage = self.mpc.adapt(stage, list(self.guards[self.mpc.side].q), self.limits)
+        self.active_stage = stage
         duration = stage["duration_s"]
         if self.timed:
             self.starts = {s: stage["arms"][s]["start_positions_rad"].copy() for s in self.arms}
@@ -251,6 +261,8 @@ class SharedStageStream:
         """Latch whole-stage silence; the ROS owner requests existing bounded arm stops."""
         if self.fault is None:
             self.fault = reason
+            if self.mpc is not None and self.mpc.info["active"]:
+                self.mpc.info.update(status="failed", error=reason)
             for guard in self.guards.values():
                 guard.stop(reason)
             self.event("shared_abort", index=self.index, reason=reason)
@@ -278,7 +290,7 @@ class SharedStageStream:
                 raise ValueError("Command-rate stall or clock regression")
             if dt < 0.01 - 1e-9:
                 return None
-            stage = self.alignment or self.schedule["stages"][self.index]
+            stage = self.active_stage
             elapsed = now - self.began
             if self.timed:
                 # Sample with the same elapsed time used by the output guard.
@@ -295,15 +307,29 @@ class SharedStageStream:
                 reference_elapsed = elapsed
             progress = min(1.0, reference_elapsed / self.duration)
             commands, references, errors = {}, {}, {}
+            mpc_running = self.mpc is not None and self.mpc.running
+            mpc_desired = None
+            if mpc_running:
+                mpc_desired = self.mpc.reference(now, feedback, list(self.guards[self.mpc.side].q))
             for side in self.arms:
                 target = stage["arms"][side]["positions_rad"]
-                desired = stage_reference(stage, side, self.starts[side], reference_elapsed, self.duration)
+                desired = (
+                    mpc_desired
+                    if mpc_running
+                    else stage_reference(stage, side, self.starts[side], reference_elapsed, self.duration)
+                )
                 guard = self.guards[side]
                 previous, velocity = guard.q, guard.velocity
-                acceleration_dt = (guard.previous_dt + dt) / 2 if self.timed and guard.previous_dt is not None else dt
+                acceleration_dt = (
+                    (guard.previous_dt + dt) / 2
+                    if self.timed and not mpc_running and guard.previous_dt is not None
+                    else dt
+                )
                 guard.accept(MPCProposal(tuple(JOINT_NAMES), tuple(desired), True, now, 0, "linear"), now)
                 try:
-                    bounded = guard.tick(now, self._numeric_feedback(feedback[side], side), reviewed=self.timed)
+                    bounded = guard.tick(
+                        now, self._numeric_feedback(feedback[side], side), reviewed=self.timed and not mpc_running
+                    )
                 except ValueError as error:
                     self.event(
                         "command_rejected",
@@ -332,6 +358,8 @@ class SharedStageStream:
                         or abs(q - old) > step + 1e-8
                     ):
                         raise ValueError(f"{side}: bounded output violates speed/acceleration/step limits")
+                if mpc_running:
+                    guard.previous_dt = dt
                 commands[side], references[side] = list(bounded), desired
                 errors[side] = [t - q for t, q in zip(target, actual[side])]
             stationary = self.packet["snapshot"]
@@ -367,9 +395,11 @@ class SharedStageStream:
                 and max(abs(q - t) for q, t in zip(commands[s], stage["arms"][s]["positions_rad"])) < 1e-8
                 for s in self.arms
             )
+            if mpc_running:
+                reached = self.mpc.ready_for_carry(self.guards[self.mpc.side])
             self.settled = (now if self.settled is None else self.settled) if reached else None
             self.event("prepared_frame", **frame)
-            dwell = stage["dwell_s"] if self.timed else self.schedule["settle_time_s"]
+            dwell = 0.0 if mpc_running else stage["dwell_s"] if self.timed else self.schedule["settle_time_s"]
             if (
                 self.settled is not None
                 and now - self.settled >= dwell
@@ -391,6 +421,9 @@ class SharedStageStream:
                 if not self.timed:
                     for guard in self.guards.values():
                         guard.stop("stage_complete")
+                if mpc_running:
+                    self.mpc.running = False
+                    self.index = next(i for i, item in enumerate(self.schedule["stages"]) if item["phase"] == "squeeze")
                 self.index += 1
                 if self.index == len(self.schedule["stages"]):
                     self.done = True
@@ -398,9 +431,11 @@ class SharedStageStream:
                         guard.stop("completed")
                 else:
                     self._begin(actual, feedback, now)
-            elif (reference_elapsed if self.timed else elapsed) > self.duration + self.configs[self.arms[0]][
-                "settle_timeout"
-            ]:
+            elif (
+                not mpc_running
+                and (reference_elapsed if self.timed else elapsed)
+                > self.duration + self.configs[self.arms[0]]["settle_timeout"]
+            ):
                 raise ValueError("Shared stage arrival timeout")
             return frame
         except Exception as error:

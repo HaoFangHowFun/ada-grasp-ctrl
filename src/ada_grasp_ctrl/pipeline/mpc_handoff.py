@@ -1,0 +1,180 @@
+"""Validate runtime carry copies with existing collision policies; never plan a path."""
+
+from copy import deepcopy
+from pathlib import Path
+
+import numpy as np
+
+
+def carry_stages(packet: dict, side: str, goal: list, limits: dict) -> list[dict]:
+    """Prepare runtime timing outside the publication clock, preserving source geometry."""
+    from .mpc_episode import runtime_stage
+
+    previous, held = np.asarray(goal), np.asarray(goal[6:])
+    stages = packet["schedule"]["stages"]
+    end = next(i for i, stage in enumerate(stages) if stage["phase"] == "squeeze")
+    result = []
+    for original in stages[end + 1 :]:
+        stage = runtime_stage(original, side, previous, held, packet=packet, limits=limits)
+        result.append(stage)
+        previous = np.asarray(stage["arms"][side]["positions_rad"])
+    return result
+
+
+class CarryChecks:
+    """Worker-owned collision data, separate from the command and physics owners."""
+
+    def __init__(self, packet: dict, robot: object, table_plane: str) -> None:
+        from ada_grasp_ctrl.grasp_selection.adapters.dexlearn import read_json
+        from ada_grasp_ctrl.ros_execution.start_alignment import placement_scene
+        from .dual_scene import live_scene
+
+        self.packet, self.robot = packet, robot
+        self.side = packet["plan_identity"]["active_arms"][0]
+        self.nominal = packet.get("nominal_plan")
+        if self.nominal:
+            self.robot, self.scene, _, self.options = placement_scene(packet, lambda: False)
+        else:
+            state = dict(
+                full_joint_names=list(robot.joint_names),
+                full_positions_rad=sum((packet["snapshot"][s]["positions_rad"] for s in ("left", "right")), []),
+            )
+            _, self.static = live_scene(robot.directory, state, read_json(Path(table_plane)))
+
+    def validate(self, stages: list[dict], feedback: dict) -> dict:
+        """Check measured/commanded passive geometry and the retained nominal attachment.
+
+        Failure uses the incumbent collision exception; no search or fallback is run.
+        """
+        from ada_grasp_ctrl.robot_environment.model import side_slice
+        from .placement_execution import check_reference
+        from .rrt_placement import transition
+        from ada_grasp_ctrl.motion_planning.placement_collision import contacts
+
+        block = side_slice(self.side)
+        initial = np.concatenate([self.packet["snapshot"][s]["positions_rad"] for s in ("left", "right")])
+        reports = []
+        for passive_measured in (True, False):
+            q = initial.copy()
+            for side in ("left", "right"):
+                if passive_measured or side == self.side:
+                    q[side_slice(side)] = feedback[side]["positions_rad"]
+            if not self.nominal:
+                checked = {}
+                # Use the same static robot/table policy as nominal grasp planning.
+                check_reference(
+                    self.robot,
+                    self.static,
+                    dict(active_arms=[self.side], initial_q56=q.tolist(), schedule=dict(stages=stages)),
+                    lambda: False,
+                    checked,
+                )
+                reports.append(checked)
+                continue
+            scene, nominal = self.scene, self.nominal
+            source = np.asarray(nominal["source_object_pose"])
+            squeeze = np.asarray(nominal["nominal_endpoints"]["squeeze"])
+            scene.configure(squeeze, "squeeze", source)
+            pairs = set(contacts(scene.query(squeeze).hand))
+            attachment = np.linalg.solve(np.asarray(nominal["attachments"][self.side]), np.eye(4))
+            for stage in stages:
+                phase = stage["phase"]
+                start = q.copy()
+                start[block] = stage["arms"][self.side]["start_positions_rad"]
+                pose = np.asarray(stage["nominal_object_start"])
+                if phase in ("lift", "transport", "place"):
+                    clearance = nominal["clearance_settings"]
+                    scene.configure(
+                        start,
+                        "carry",
+                        pose,
+                        attachment=attachment,
+                        allowed_pairs=pairs,
+                        table_plane=np.asarray(nominal["target"]["table_plane_world"]),
+                        table_clearance=clearance["transport_robot_min_m"] if phase == "transport" else 0,
+                        object_table_clearance=clearance["transport_object_min_m"] if phase == "transport" else 0,
+                    )
+                else:
+                    if phase == "retreat":
+                        scene.configure(start, "grasp", pose)
+                        pairs = set(contacts(scene.query(start).hand))
+                    mode = "release" if phase.startswith("release") else phase
+                    scene.configure(start, mode, pose, allowed_pairs=pairs)
+                before = scene.queries
+                # Validate the changed actual-state boundary, avoiding a fictitious
+                # stationary retreat edge (the original policy requires separation).
+                if not np.array_equal(q, start):
+                    transition(scene, q, start, self.options, lambda: False)
+                if phase == "retreat":
+                    q = check_retreat(scene, stage, start, self.side, self.options)
+                else:
+                    q = start
+                    for point in stage["waypoints_rad"]:
+                        goal = q.copy()
+                        goal[block] = point[self.side]
+                        transition(scene, q, goal, self.options, lambda: False)
+                        q = goal
+                reports.append(
+                    dict(phase=phase, collision_queries=scene.queries - before, passive_measured=passive_measured)
+                )
+        return dict(
+            status="success",
+            method="existing_connection_checks",
+            reports=reports,
+            attachment="unchanged_nominal",
+            replanned=False,
+        )
+
+
+def check_retreat(scene: object, stage: dict, start: np.ndarray, side: str, options: dict) -> np.ndarray:
+    """Retain the existing whole-path initial separation rule and curve sample bounds."""
+    import time
+    from ada_grasp_ctrl.motion_planning.placement_collision import EdgePolicy
+    from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
+    from ada_grasp_ctrl.robot_environment.model import side_slice
+    from ada_grasp_ctrl.ros_execution.rounded_path import point_at
+    from ada_grasp_ctrl.ros_execution.settings import DEFAULTS
+
+    block = side_slice(side)
+    goal = start.copy()
+    goal[block] = stage["arms"][side]["positions_rad"]
+    policy = EdgePolicy(
+        scene,
+        start,
+        goal,
+        full=True,
+        resolution=min(options["resolution"], DEFAULTS["hand_step"]),
+        deadline=time.monotonic() + options["timeout_s"],
+    )
+    primitives = stage.get("rounded_path")
+    if primitives is None:
+        previous = start[block].tolist()
+        primitives = []
+        for point in stage["waypoints_rad"]:
+            primitives.append(dict(controls={side: [previous, point[side]]}))
+            previous = point[side]
+    samples = [start]
+    for primitive in primitives:
+        controls = primitive["controls"][side]
+        degree = len(controls) - 1
+        count = max(1, int(np.ceil(degree * np.max(np.abs(np.diff(controls, axis=0))) / policy.resolution)))
+        for index in range(1, count + 1):
+            q = start.copy()
+            q[block] = point_at(controls, index / count)
+            samples.append(q)
+    if not policy.check_samples(samples):
+        raise CandidatePlanningFailure(
+            "retreat", f"retained transition collision/separation failure: {policy.last_failure}"
+        )
+    return goal
+
+
+def simulation_stage(executor: object, stage: dict) -> None:
+    """Reuse nominal static checks on each changed simulation carry/release stage."""
+    from .placement_execution import check_reference
+
+    checked = {}
+    plan = deepcopy(executor.plan)
+    plan["schedule"]["stages"] = [stage]
+    check_reference(executor.scene.robot, executor.mpc_static, plan, executor.cancel.is_set, checked)
+    executor.result.setdefault("mpc_runtime_stages", []).append(dict(stage=stage, checks=checked))

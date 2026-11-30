@@ -9,8 +9,8 @@ import queue
 import threading
 import time
 
-from ada_grasp_ctrl.experiments.right_ros_contract import JOINT_NAMES
-from ada_grasp_ctrl.tactile_preview.data import TOPICS, normalize_frame
+from ada_grasp_ctrl.experiments.right_ros_contract import JOINT_NAMES, side_names
+from ada_grasp_ctrl.tactile_preview.data import topics, normalize_frame
 from .contracts import JointFeedback, fresh
 from .ipc import MPCWorker
 from .streaming import GuardedStream
@@ -19,22 +19,23 @@ from .streaming import GuardedStream
 class LiveFeed:
     """Subscribe to existing normalized ROS frames, never poll the SDK."""
 
-    def __init__(self, rt) -> None:
+    def __init__(self, rt, *, side: str = "right") -> None:
         from dual_sharpa_wave.msg import TactileFrame
         from rclpy.qos import qos_profile_sensor_data
 
         self.rt, self.frames, self.errors = rt, {}, {}
+        self.side, self.topics = side, topics(side)
         self.subscriptions = [
             rt.node.create_subscription(
                 TactileFrame, topic, lambda msg, f=finger: self.receive(f, msg), qos_profile_sensor_data
             )
-            for finger, topic in TOPICS.items()
+            for finger, topic in self.topics.items()
         ]
 
     def receive(self, finger, message) -> None:
         try:
             self.frames[finger] = normalize_frame(
-                message, finger, time.monotonic(), self.rt.node.get_clock().now().nanoseconds * 1e-9
+                message, finger, time.monotonic(), self.rt.node.get_clock().now().nanoseconds * 1e-9, side=self.side
             )
             self.errors.pop(finger, None)
         except (ValueError, TypeError, AttributeError) as error:
@@ -60,7 +61,7 @@ class LiveFeed:
             frames={f: asdict(frame) for f, frame in self.frames.items()},
             errors=dict(self.errors),
             joints=dict(
-                names=list(JOINT_NAMES[6:]),
+                names=list(side_names(self.side)[1]),
                 positions=list(fb.positions_rad[6:]),
                 received=rt.feedback["hand"].received,
                 receipt_ros=rt.stamps["hand"],
@@ -68,7 +69,7 @@ class LiveFeed:
             ),
             source_issues={
                 f: "tactile publisher absent/ambiguous"
-                for f, topic in TOPICS.items()
+                for f, topic in self.topics.items()
                 if rt.node.count_publishers(topic) != 1
             },
         )

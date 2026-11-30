@@ -57,6 +57,8 @@ def geometry(points: list[dict], radius: float) -> list[dict]:
 
 def sample_path(primitives: list[dict], side: str, progress: float) -> list[float]:
     """Evaluate common path progress without stopping at primitive boundaries."""
+    if progress >= 1.0:
+        return primitives[-1]["controls"][side][-1].copy()
     cursor = max(0.0, progress) * sum(p["span"] for p in primitives)
     for primitive in primitives:
         if cursor <= primitive["span"]:

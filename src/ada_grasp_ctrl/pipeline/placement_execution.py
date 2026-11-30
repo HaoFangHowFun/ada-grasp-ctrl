@@ -22,7 +22,7 @@ from .placement_schedule import PHASES, build_schedule, parameters
 LABEL = "Kinematic preview — ideal object attachment; not a physical prediction or continuous path guarantee"
 
 
-def endpoint_poses(endpoint: dict, candidate: dict, settings: dict) -> dict:
+def endpoint_poses(endpoint: dict, candidate: dict, settings: dict, *, legacy_retreat: bool = True) -> dict:
     """Offset the accepted wrist along the table normal and rotated source approach."""
     side = endpoint["arm"]
     place = rigid(endpoint["placement"]["T_world_hand_place"])
@@ -31,6 +31,10 @@ def endpoint_poses(endpoint: dict, candidate: dict, settings: dict) -> dict:
     if not np.isfinite(normal).all() or np.linalg.norm(normal) < 1e-10:
         raise ValueError("preplace: invalid table normal")
     normal = normal / np.linalg.norm(normal)
+    preplace = place.copy()
+    preplace[:3, 3] += settings["preplace_height_m"] * normal
+    if not legacy_retreat:
+        return dict(preplace=preplace)
     source = candidate["targets"][side]
     direction = rigid(source["pregrasp"]["T_world_hand"])[:3, 3] - rigid(source["grasp"]["T_world_hand"])[:3, 3]
     if np.linalg.norm(direction) < 1e-10:
@@ -115,6 +119,36 @@ def check_reference(robot: object, static: object, plan: dict, canceled: object,
                 )
 
 
+def prepare_retreat(
+    engine: object,
+    endpoint: dict,
+    release_1: np.ndarray,
+    release_2: np.ndarray,
+    initial: np.ndarray,
+    canceled: object,
+) -> tuple[list, dict, float | None]:
+    """Use hardware observation geometry and offline release/return planning unchanged."""
+    from ada_grasp_ctrl.motion_planning.placement_collision import PlanningScene
+    from ada_grasp_ctrl.placement.observation import ObjectObservation, collision_scene
+    from .observation import read_observation
+    from .nominal_placement import plan_retreat
+    from .rrt_placement import settings, transition
+
+    _, points, _ = read_observation(engine.root / "object")
+    observation = ObjectObservation.from_points(points)
+    target = endpoint["target"]
+    plane = dict(normal_xyz=target["table_plane_world"][:3], d=target["table_plane_world"][3])
+    sim = collision_scene(engine.robot, initial, observation, plane, target["table"])
+    scene = PlanningScene(sim, endpoint["arm"])
+    destination = rigid(target["Delta_T"]) @ observation.source_pose
+    options = settings(engine.config)
+    place = np.asarray(endpoint["place_q56"])
+    for start, goal in ((place, release_1), (release_1, release_2)):
+        scene.configure(start, "release", destination)
+        transition(scene, start, goal, options, canceled)
+    return plan_retreat(scene, release_2, initial, destination, options, canceled)
+
+
 def prepare_execution(engine: object, endpoint: dict, destination: Path, canceled: object, sim: object = None) -> dict:
     """Prepare only the already-selected winner; failures never invoke selection again."""
     from .simulation_plan import verify_plan
@@ -137,7 +171,7 @@ def prepare_execution(engine: object, endpoint: dict, destination: Path, cancele
     try:
         if canceled():
             raise RuntimeError("Placement preparation canceled")
-        poses = endpoint_poses(endpoint, chosen["candidate"], settings)
+        poses = endpoint_poses(endpoint, chosen["candidate"], settings, legacy_retreat=False)
         # Finish a higher, source-oriented Lift before the separate Reorient stage.
         # Keep the shared grasp-only/hardware lift height and existing IK policy intact.
         lift_config = {**config, "lift_height_m": config.get("simulation", {}).get("placement_lift_height_m", 0.15)}
@@ -166,11 +200,9 @@ def prepare_execution(engine: object, endpoint: dict, destination: Path, cancele
         preplace = solve_endpoint(robot, static, side, poses["preplace"], place, "preplace", canceled, checks)
         release_1, release_2 = place.copy(), place.copy()
         release_1[fingers] = endpoints["grasp"][fingers]
-        release_2[fingers] = endpoints["pregrasp"][fingers]
-        retreat_lift = solve_endpoint(
-            robot, static, side, poses["retreat_lift"], release_2, "retreat_lift", canceled, checks
-        )
-        retreat = solve_endpoint(robot, static, side, poses["retreat"], retreat_lift, "retreat", canceled, checks)
+        release_2[fingers] = 0.0
+        retreat_path, retreat_report, radius = prepare_retreat(engine, endpoint, release_1, release_2, q, canceled)
+        checks["retreat"] = retreat_report
         endpoints.update(
             reorient=reorient,
             transport=preplace,
@@ -178,15 +210,19 @@ def prepare_execution(engine: object, endpoint: dict, destination: Path, cancele
             settle=place,
             release_1=release_1,
             release_2=release_2,
-            retreat_lift=retreat_lift,
-            retreat=retreat,
+            retreat=retreat_path[-1],
         )
         grasp = plan_from_candidate(
             candidate_from_schema1(chosen["candidate"], mode=chosen["candidate"].get("mode", side + "_full")),
             available_arms=selection["enabled_arms"],
         )
         schedule = build_schedule(
-            grasp, named_state(q), {p: {side: named_state(v)[side]} for p, v in endpoints.items()}, settings
+            grasp,
+            named_state(q),
+            {p: {side: named_state(v)[side]} for p, v in endpoints.items()},
+            settings,
+            retreat_path=retreat_path,
+            rounding_radius=radius,
         )
         references = deepcopy(endpoint["references"])
         for path in (
@@ -207,7 +243,7 @@ def prepare_execution(engine: object, endpoint: dict, destination: Path, cancele
             reference_hz=config.get("simulation", {}).get("reference_hz", 25),
             stage_completion="timed",
             schedule=schedule,
-            execution_phases=list(PHASES),
+            execution_phases=[stage["phase"] for stage in schedule["stages"]],
             initial_q56=q.tolist(),
             full_joint_names=list(robot.joint_names),
             references=references,

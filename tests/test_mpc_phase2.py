@@ -63,6 +63,19 @@ class ReferenceAndModeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "backward"):
             ref.sample(2)
 
+    def test_recorded_place_roundoff_returns_exact_endpoints(self):
+        # Actual failed right_J4 and left_J1/J5/J6 Place samples.
+        a = [0.0024290908976448197, 2.2309941220905327, 1.0627236905158801, -2.479819205543542]
+        b = [-0.000956796334055783, -0.5728486409183506, 0.23803519805742862, 1.2018624193579044]
+        self.assertNotEqual([x + (y - x) for x, y in zip(a, b)], b)
+        for elapsed in (-1.0, 0.0):
+            self.assertEqual(linear_reference(a, b, elapsed, 2.0), a)
+        for elapsed in (2.0, 3.0):
+            self.assertEqual(linear_reference(a, b, elapsed, 2.0), b)
+        self.assertEqual(linear_reference(a, b, 1.0, 2.0), [x + 0.5 * (y - x) for x, y in zip(a, b)])
+        with self.assertRaises(ValueError):
+            linear_reference(a, [float("nan")] * 4, 2.0, 2.0)
+
     def test_bad_reference_and_limits_rejected(self):
         for args in (([0], [1], 0, 0), ([0], [float("nan")], 0, 1), ([0], [1, 2], 0, 1)):
             with self.assertRaises(ValueError):

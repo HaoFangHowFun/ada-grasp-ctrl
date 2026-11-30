@@ -46,7 +46,15 @@ def parameters(overrides: dict, *, include_retreat_lift: bool = True) -> dict:
     return {key: _duration(overrides.get(key, value), key) for key, value in defaults.items()}
 
 
-def build_schedule(grasp: dict, start: dict, targets: dict, settings: dict) -> dict:
+def build_schedule(
+    grasp: dict,
+    start: dict,
+    targets: dict,
+    settings: dict,
+    *,
+    retreat_path: list | None = None,
+    rounding_radius: float | None = None,
+) -> dict:
     """Preserve the original first five stages and append the winner's solved endpoints.
 
     Reorient/Transport/Place use the existing duration policy. Fixed-duration stages have
@@ -55,7 +63,10 @@ def build_schedule(grasp: dict, start: dict, targets: dict, settings: dict) -> d
     phases = next((p for p in PHASE_SEQUENCES if set(targets) == set(p)), None)
     if phases is None or len(grasp["active_arms"]) != 1:
         raise ValueError("Placement requires the complete single-arm phase sequence")
-    settings = parameters(settings, include_retreat_lift="retreat_lift" in phases)
+    aligned = retreat_path is not None
+    if aligned and phases != PREVIOUS_PHASES:
+        raise ValueError("Initial-arm return requires the complete sequence without retreat_lift")
+    settings = parameters(settings, include_retreat_lift=aligned or "retreat_lift" in phases)
     schedule = build_stage_schedule(grasp, start, {p: targets[p] for p in PHASES[:5]})
     side = schedule["active_arms"][0]
     names = list(sum(side_names(side), ()))
@@ -71,6 +82,8 @@ def build_schedule(grasp: dict, start: dict, targets: dict, settings: dict) -> d
         if phase in ("release_1", "release_2", "retreat_lift", "retreat"):
             source = "grasp" if phase == "release_1" else "pregrasp"
             fingers = [grasp["targets"][side][source]["joint_positions_rad"][n] for n in names[6:]]
+        if aligned and phase in ("release_2", "retreat"):
+            fingers = [0.0] * 22
         if end[6:] != fingers:
             raise ValueError(f"{phase}: incorrect finger endpoint")
         if phase in ("settle", "release_1", "release_2") and end[:6] != place[:6]:
@@ -102,6 +115,36 @@ def build_schedule(grasp: dict, start: dict, targets: dict, settings: dict) -> d
         timeline="timed_simulation_reference",
         completion_policy="timed_with_explicit_dwell",
     )
+    if aligned:
+        from ada_grasp_ctrl.robot_environment.model import side_slice
+
+        points = np.asarray(retreat_path, dtype=float)
+        block = side_slice(side)
+        release = schedule["stages"][-2]
+        initial = _named(start[side], side, "initial")
+        if (
+            points.ndim != 2
+            or points.shape[1] != 56
+            or len(points) < 2
+            or points[0, block].tolist() != release["arms"][side]["positions_rad"]
+            or points[-1, block].tolist() != initial[:6] + [0.0] * 22
+            or points[-1, block].tolist() != previous
+        ):
+            raise ValueError("Retreat must connect Release 2 to the captured initial arm")
+        frozen = np.ones(56, dtype=bool)
+        frozen[side_slice(side, True)] = False
+        if any(not np.array_equal(point[frozen], points[0, frozen]) for point in points):
+            raise ValueError("Retreat changed fingers or passive joints")
+        stage = planned_stage(side, "retreat", points, release["settled_time"])
+        if rounding_radius is not None:
+            from ada_grasp_ctrl.ros_execution.rounded_path import geometry
+
+            geometry([{side: point[block].tolist()} for point in points], rounding_radius)
+            stage["rounding_radius_rad"] = rounding_radius
+        release.update(hand_arrival_required=True, completion="arrival")
+        stage["completion"] = "arrival"
+        schedule["stages"][-1] = stage
+        schedule.update(retreat_policy="initial_arm_rrt_connect", end_time=stage["settled_time"])
     schedule.pop("hold_s")
     return schedule
 
@@ -121,7 +164,21 @@ def validate_schedule(schedule: dict) -> None:
         names = list(sum(side_names(side), ()))
         start = {side: dict(zip(names, schedule["stages"][0]["arms"][side]["start_positions_rad"]))}
         targets = {s["phase"]: {side: dict(zip(names, s["arms"][side]["positions_rad"]))} for s in schedule["stages"]}
-        expected = build_schedule(schedule["plan"], start, targets, schedule["parameters"])
+        kwargs = {}
+        if "retreat_policy" in schedule:
+            from ada_grasp_ctrl.robot_environment.model import side_slice
+
+            if schedule["retreat_policy"] != "initial_arm_rrt_connect":
+                raise ValueError("Unknown retreat policy")
+            retreat = schedule["stages"][-1]
+            fixed = np.asarray(retreat["fixed_q56"], dtype=float)
+            path = [fixed]
+            for row in retreat["waypoints_rad"]:
+                q = fixed.copy()
+                q[side_slice(side)] = row[side]
+                path.append(q)
+            kwargs = dict(retreat_path=path, rounding_radius=retreat.get("rounding_radius_rad"))
+        expected = build_schedule(schedule["plan"], start, targets, schedule["parameters"], **kwargs)
     except (KeyError, TypeError, IndexError) as error:
         raise ValueError(f"Malformed placement schedule: {error}") from error
     if deepcopy(schedule) != expected:

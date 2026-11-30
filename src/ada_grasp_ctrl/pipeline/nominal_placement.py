@@ -215,6 +215,45 @@ def default_approach_path(
     raise CandidatePlanningFailure("approach", dict(reason="default_retreat_exhausted", attempts=attempts))
 
 
+def checked_arm_path(
+    scene: PlanningScene, goal: np.ndarray, phase: str, options: dict, canceled: Callable[[], bool]
+) -> tuple[list, dict, float | None]:
+    """Reuse nominal hardware search and checked smoothing with frozen joints."""
+    radius = None
+    path, report = arm_path(scene, goal, options, canceled, time.monotonic(), direct_only=phase == "place")
+    if report["status"] == "canceled" or canceled():
+        raise InterruptedError("Nominal placement planning canceled")
+    if report["status"] != "success" or not path:
+        raise CandidatePlanningFailure(phase, report)
+    frozen = np.ones(56, dtype=bool)
+    frozen[scene.arm] = False
+    if not np.array_equal(path[-1], goal) or any(
+        not np.array_equal(point[frozen], scene.fixed[frozen]) for point in path
+    ):
+        raise ValueError("Arm path changed its selected endpoint or frozen joints")
+    if phase in ("approach", "retreat"):
+        path, radius, blend = smooth_checked_path(scene, path, options, canceled)
+        report["corner_blend"] = blend
+    return path, report, radius
+
+
+def plan_retreat(
+    scene: PlanningScene,
+    start: np.ndarray,
+    initial: np.ndarray,
+    destination: np.ndarray,
+    options: dict,
+    canceled: Callable[[], bool],
+) -> tuple[list, dict, float | None]:
+    """Return to captured arm joints under the hardware static-object separation policy."""
+    scene.configure(start, "grasp", destination)
+    pairs = set(contacts(scene.query(start).hand))
+    scene.configure(start, "retreat", destination, allowed_pairs=pairs)
+    goal = start.copy()
+    goal[scene.arm] = initial[scene.arm]
+    return checked_arm_path(scene, goal, "retreat", options, canceled)
+
+
 def plan_nominal(
     scene: PlanningScene,
     selected: dict,
@@ -298,22 +337,9 @@ def plan_nominal(
         stages.append(stage)
 
     def searched(goal: np.ndarray, phase: str) -> list:
-        path, report = arm_path(scene, goal, options, canceled, time.monotonic(), direct_only=phase == "place")
-        if report["status"] == "canceled" or canceled():
-            raise InterruptedError("Nominal placement planning canceled")
-        if report["status"] != "success" or not path:
-            raise CandidatePlanningFailure(phase, report)
-        frozen = np.ones(56, dtype=bool)
-        frozen[scene.arm] = False
-        if not np.array_equal(path[-1], goal) or any(
-            not np.array_equal(point[frozen], scene.fixed[frozen]) for point in path
-        ):
-            raise ValueError("Arm path changed its selected endpoint or frozen joints")
-        if phase in ("approach", "retreat"):
-            path, radius, blend = smooth_checked_path(scene, path, options, canceled)
-            report["corner_blend"] = blend
-            if radius is not None:
-                rounded[phase] = radius
+        path, report, radius = checked_arm_path(scene, goal, phase, options, canceled)
+        if radius is not None:
+            rounded[phase] = radius
         reports.append(dict(segment=phase, **report))
         return path
 
@@ -440,12 +466,11 @@ def plan_nominal(
         if phase == "release_2":
             stages[-1]["hand_arrival_required"] = True
         q = goal
-    scene.configure(q, "grasp", destination)
-    pairs = set(contacts(scene.query(q).hand))
-    scene.configure(q, "retreat", destination, allowed_pairs=pairs)
-    goal = q.copy()
-    goal[scene.arm] = initial[scene.arm]
-    append("retreat", searched(goal, "retreat"), object_start=pose, object_end=pose)
+    path, report, radius = plan_retreat(scene, q, initial, destination, options, canceled)
+    reports.append(dict(segment="retreat", **report))
+    if radius is not None:
+        rounded["retreat"] = radius
+    append("retreat", path, object_start=pose, object_end=pose)
     result = jsonable(
         dict(
             schema_version=1,

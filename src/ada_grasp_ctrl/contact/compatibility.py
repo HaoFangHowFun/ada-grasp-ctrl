@@ -7,7 +7,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from ada_grasp_ctrl.experiments.right_ros_contract import HAND_NAMES
+from ada_grasp_ctrl.experiments.right_ros_contract import side_names
 from ada_grasp_ctrl.mpc.contracts import JointFeedback, fresh
 from ada_grasp_ctrl.optimization import friction_cone_slack
 from ada_grasp_ctrl.tactile_preview.adapter import TactileSnapshot
@@ -98,10 +98,13 @@ class TactileContactEstimator:
         max_skew_s: float = 0.15,
         measured_force_policy: str = "strict",
         ambiguous_contact_policy: str = "reject",
+        side: str = "right",
     ) -> None:
+        self.side = side
+        self.hand_names = side_names(side)[1]
         if len(object_bodies) != 1 or not object_bodies[0]:
             raise ValueError("Exactly one externally associated task object is required")
-        if len(tactile_joint_names) != 22 or set(tactile_joint_names) != set(HAND_NAMES):
+        if len(tactile_joint_names) != 22 or set(tactile_joint_names) != set(self.hand_names):
             raise ValueError("Explicit TactileAdapter joint configuration order is required")
         if not np.isfinite([friction_mu, max_age_s, max_skew_s]).all() or min(friction_mu, max_age_s, max_skew_s) <= 0:
             raise ValueError("Invalid compatibility thresholds")
@@ -153,10 +156,10 @@ class TactileContactEstimator:
             if snapshot.configuration is None or len(snapshot.configuration) != 22:
                 raise ValueError("Missing tactile joint-state association")
             by_name = dict(zip(self.joint_names, snapshot.configuration))
-            if not np.allclose([by_name[n] for n in HAND_NAMES], feedback.positions_rad[6:], atol=1e-6, rtol=0):
+            if not np.allclose([by_name[n] for n in self.hand_names], feedback.positions_rad[6:], atol=1e-6, rtol=0):
                 raise ValueError("Tactile and full-state hand configurations differ")
             self.kinematics.compute_jaco_a(np.asarray(feedback.positions_rad))
-            base = rigid_transform(self.kinematics.get_frame_pose("right_hand_flange"))
+            base = rigid_transform(self.kinematics.get_frame_pose(f"{self.side}_hand_flange"))
             converted, timestamps = [], []
             for finger, result in snapshot.fingers:
                 frame = result.frame
@@ -209,7 +212,7 @@ class TactileContactEstimator:
                 if frame.contact_status != "VALID":
                     raise ValueError(f"{finger}: inconsistent VALID contact status")
                 obs = result.observation
-                if obs is None or obs.finger != finger or obs.frame_id != "right_hand_flange":
+                if obs is None or obs.finger != finger or obs.frame_id != f"{self.side}_hand_flange":
                     raise ValueError(f"{finger}: missing hand-base observation")
                 if (
                     obs.timestamp != frame.received
@@ -250,7 +253,7 @@ class TactileContactEstimator:
                 verified = obs.geometry.verification == "VERIFIED BY CONFIG EVIDENCE"
                 if not verified and not self.allow_candidate:
                     raise ValueError(f"{finger}: unverified candidate geometry requires offline opt-in")
-                body = f"right_{finger}_elastomer"
+                body = f"{self.side}_{finger}_elastomer"
                 body_pose = rigid_transform(self.kinematics.get_frame_pose(body))
                 position = base[:3, :3] @ obs.position + base[:3, 3]
                 normal = base[:3, :3] @ obs.normal  # Never flip normal to align display arrows.
@@ -285,7 +288,7 @@ class TactileContactEstimator:
                         "contact_frame_local": frame_local,
                         "contact_force": np.r_[local_force, np.zeros(3)],
                         "normal_force": float(local_force[0]),
-                        "hand_side": "right",
+                        "hand_side": self.side,
                         "valid": True,
                         "source": "tactile_replay_point_contact",
                         "provenance": meta,

@@ -8,11 +8,17 @@ from typing import Sequence
 
 
 def linear_reference(start: Sequence[float], end: Sequence[float], elapsed: float, duration: float) -> list[float]:
-    """Return q0 + clip(elapsed / duration, 0, 1) * (qf - q0), without easing."""
+    """Interpolate linearly inside the segment and return exact endpoints outside it."""
     a, b = tuple(start), tuple(end)
     if not a or len(a) != len(b) or not all(map(math.isfinite, (*a, *b, elapsed, duration))) or duration <= 0:
         raise ValueError("Invalid linear segment")
-    alpha = min(1.0, max(0.0, elapsed / duration))
+    # Recomputing x + (y - x) can differ from y by an ulp. Endpoint identity
+    # belongs to the accepted plan, including during the subsequent hold.
+    if elapsed <= 0:
+        return list(a)
+    if elapsed >= duration:
+        return list(b)
+    alpha = elapsed / duration
     return [x + alpha * (y - x) for x, y in zip(a, b)]
 
 

@@ -270,6 +270,9 @@ class HardwarePlacementApp:
                 "Execute Grasp-to-Place", disabled=True, visible=self.motion_enabled
             )
             self.execute_button.on_click(self.execute)
+            from .mpc_ui import MPCControls
+
+            self.mpc_controls = MPCControls(self.server, config)
             uop_root = resolve_from_root(args.uop_root or os.getenv("UOP_NET_ROOT") or "../uop-net")
             python = resolve_from_root(args.uop_python) if args.uop_python else uop_root / ".venv/bin/python"
             self.panel = HardwarePlacementPanel(
@@ -297,7 +300,11 @@ class HardwarePlacementApp:
             raise
 
     def transition(self, state: str, message: str = "") -> None:
+        if state == "PREVIEW_READY":
+            self.mpc_controls.preview(self.plan)
         if state == "PLACEMENT_EDITING":
+            if hasattr(self, "mpc_controls"):
+                self.mpc_controls.reset()
             self.packet_path = self.reviewed = None
             for field in (
                 "packet_path",
@@ -417,6 +424,11 @@ class HardwarePlacementApp:
                 return
             if self.reviewed != preview_identity(self.plan, self.packet_path):
                 raise ValueError("Displayed hardware packet changed")
+            from .mpc_ui import execution_settings
+
+            mpc_path = execution_settings(
+                self.config, self.mpc_controls.freeze(self.plan), self.packet_path, self.plan_root / "mpc_settings.json"
+            )
             self.panel.begin_execution()
             self.transition("EXECUTING")
             packet, path, destination, reviewed = (
@@ -451,6 +463,8 @@ class HardwarePlacementApp:
                         str(self.config["ros_domain_id"]),
                         "--output-root",
                         str(destination / "shared_executor"),
+                        "--mpc-settings",
+                        mpc_path,
                     ],
                     "shared_executor",
                     ros=True,

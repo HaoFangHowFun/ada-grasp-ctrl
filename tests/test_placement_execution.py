@@ -174,6 +174,84 @@ class PlacementExecutionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Place arm"):
                 validate_schedule(changed)
 
+    def test_initial_return_all_waypoints_zero_fingers_and_mpc_share_reference(self):
+        from ada_grasp_ctrl.pipeline.mpc_episode import runtime_stage
+
+        for side in ("left", "right"):
+            _, plan = schedule_fixture(side)
+            block = side_slice(side)
+            initial = np.asarray(plan["initial_q56"])
+            targets = {
+                s["phase"]: {side: dict(zip(s["arms"][side]["joint_names"], s["arms"][side]["positions_rad"]))}
+                for s in plan["schedule"]["stages"]
+                if s["phase"] != "retreat_lift"
+            }
+            release = initial.copy()
+            release[block][:6] = np.asarray(plan["accepted_place_q56"])[block][:6]
+            release[block][6:] = 0.0
+            goal = initial.copy()
+            goal[block][6:] = 0.0
+            middle = release.copy()
+            middle[block][:6] = [0.6, 0.4, 0.1, 0.2, -0.1, 0.2]
+            targets["release_2"] = {side: named_state(release)[side]}
+            targets["retreat"] = {side: named_state(goal)[side]}
+            for radius in (None, 0.02):
+                plan["schedule"] = build_schedule(
+                    plan["schedule"]["plan"],
+                    named_state(initial),
+                    targets,
+                    {},
+                    retreat_path=[release, middle, goal],
+                    rounding_radius=radius,
+                )
+                plan["execution_phases"] = list(PREVIOUS_PHASES)
+                verify_plan(plan)
+                stage = plan["schedule"]["stages"][-1]
+                release_stage = plan["schedule"]["stages"][-2]
+                self.assertTrue(release_stage["hand_arrival_required"])
+                self.assertEqual(release_stage["completion"], "arrival")
+                self.assertEqual(stage["completion"], "arrival")
+                np.testing.assert_array_equal(preview(plan, 100), goal)
+                if radius is None:
+                    np.testing.assert_array_equal(reference(plan, stage, stage["segment_durations_s"][0]), middle)
+                runtime = runtime_stage(stage, side, release[block], np.full(22, 0.4))
+                for t in np.linspace(0, stage["duration_s"], 51):
+                    q = reference(plan, stage, t)
+                    np.testing.assert_array_equal(reference(plan, runtime, t), q)
+                    np.testing.assert_array_equal(q[block][6:], np.zeros(22))
+                    passive = side_slice("left" if side == "right" else "right")
+                    np.testing.assert_array_equal(q[passive], initial[passive])
+                tampered = deepcopy(plan)
+                tampered["schedule"]["stages"][-1]["waypoints_rad"][-1][side][0] += 0.01
+                with self.assertRaises(ValueError):
+                    verify_plan(tampered)
+
+    def test_place_endpoint_roundoff_keeps_strict_accepted_identity(self):
+        for side, joint, before, accepted in (
+            ("right", "right_J4", 0.0024290908976448197, -0.000956796334055783),
+            ("left", "left_J1", 2.2309941220905327, -0.5728486409183506),
+        ):
+            _, plan = schedule_fixture(side)
+            targets = {
+                s["phase"]: {side: dict(zip(s["arms"][side]["joint_names"], s["arms"][side]["positions_rad"]))}
+                for s in plan["schedule"]["stages"]
+            }
+            targets["transport"][side][joint] = before
+            for phase in ("place", "settle", "release_1", "release_2"):
+                targets[phase][side][joint] = accepted
+            plan["schedule"] = build_schedule(
+                plan["schedule"]["plan"], named_state(np.array(plan["initial_q56"])), targets, {}
+            )
+            index = list(JOINT_NAMES).index(joint)
+            plan["accepted_place_q56"][index] = accepted
+            place = next(s for s in plan["schedule"]["stages"] if s["phase"] == "place")
+            verify_plan(plan)
+            np.testing.assert_array_equal(reference(plan, place, place["duration_s"]), plan["accepted_place_q56"])
+            # Even a one-ulp actual endpoint change must still fail: no tolerance was added.
+            plan["accepted_place_q56"][index] = float(np.nextafter(accepted, np.inf))
+            with self.assertRaisesRegex(ValueError, "accepted Place"):
+                verify_plan(plan)
+
     def test_preview_cloud_immutable_attachment_and_release_fixed(self):
         row, plan = schedule_fixture()
         source = np.eye(4)
@@ -296,24 +374,28 @@ class PlacementExecutionTests(unittest.TestCase):
                 ) as initial_endpoints,
                 patch("ada_grasp_ctrl.pipeline.placement_execution.solve_endpoint", wraps=solve_endpoint) as solve,
                 patch(
+                    "ada_grasp_ctrl.pipeline.placement_execution.prepare_retreat",
+                    side_effect=lambda engine, endpoint, r1, r2, initial, canceled: (
+                        [r2, initial.copy()],
+                        {"status": "success"},
+                        None,
+                    ),
+                ),
+                patch(
                     "ada_grasp_ctrl.pipeline.placement_preview.select_candidates",
                     side_effect=AssertionError("reselection"),
                 ),
             ):
                 plan = prepare_execution(engine, endpoint, root, lambda: False)
-                self.assertEqual(solve.call_count, 4)
-                self.assertEqual(
-                    [c.args[5] for c in solve.call_args_list], ["reorient", "preplace", "retreat_lift", "retreat"]
-                )
+                self.assertEqual(solve.call_count, 2)
+                self.assertEqual([c.args[5] for c in solve.call_args_list], ["reorient", "preplace"])
                 rotation_target = solve.call_args_list[0].args[3]
                 np.testing.assert_array_equal(rotation_target[:3, 3], lift_pose[:3, 3])
                 np.testing.assert_array_equal(rotation_target[:3, :3], np.eye(3))
                 np.testing.assert_array_equal(solve.call_args_list[0].args[4], place)
                 np.testing.assert_array_equal(plan["accepted_place_q56"], place)
-                lift_stage = next(s for s in plan["schedule"]["stages"] if s["phase"] == "retreat_lift")
-                np.testing.assert_array_equal(
-                    solve.call_args_list[3].args[4], reference(plan, lift_stage, lift_stage["duration_s"])
-                )
+                self.assertNotIn("retreat_lift", plan["execution_phases"])
+                np.testing.assert_array_equal(preview(plan, 100), np.zeros(56))
                 verify_plan(plan)
                 self.assertEqual(initial_endpoints.call_args.args[-1]["lift_height_m"], 0.15)
                 self.assertEqual(plan["placement_lift_height_m"], 0.15)
@@ -354,6 +436,73 @@ class PlacementPhysicsTests(unittest.TestCase):
     setUpClass = classmethod(simulation_tests.SceneContracts.setUpClass.__func__)
     tearDownClass = classmethod(simulation_tests.SceneContracts.tearDownClass.__func__)
     scene = simulation_tests.SceneContracts.scene
+
+    def test_release_and_retreat_require_arrival_hold_and_bounded_timeout(self):
+        # Synthetic feedback isolates stage completion; actual model acceptance is separate.
+        for failed_phase in (None, "release_2", "retreat"):
+            with self.subTest(failed_phase=failed_phase), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                scene, _, _ = self.scene(root)
+                plan = idle_reference(scene, ["right"])
+                q = scene.sim.configuration()
+                goal = q.copy()
+                goal[34:] = 0.0
+                targets = {p: {"right": named_state(q)["right"]} for p in PREVIOUS_PHASES}
+                for phase in ("release_2", "retreat"):
+                    targets[phase] = {"right": named_state(goal)["right"]}
+                plan.update(
+                    workflow="grasp_to_place",
+                    execution_phases=list(PREVIOUS_PHASES),
+                    accepted_place_q56=q.tolist(),
+                    schedule=build_schedule(
+                        plan["schedule"]["plan"],
+                        named_state(q),
+                        targets,
+                        {},
+                        retreat_path=[goal, goal],
+                    ),
+                )
+                executor = SimulationExecutor(scene, plan, self.config, root)
+                tick = executor.tick
+                samples = []
+                with patch("ada_grasp_ctrl.pipeline.simulation_executor.arrival_reached") as arrival:
+
+                    def record(stage, elapsed, stream, **kwargs):
+                        arrival.return_value = stage["phase"] != failed_phase and elapsed >= stage["duration_s"] + 0.2
+                        result = tick(stage, elapsed, stream, **kwargs)
+                        if stage["phase"] in ("release_2", "retreat"):
+                            samples.append((stage["phase"], elapsed, arrival.call_args.args[1]))
+                            if elapsed >= stage["duration_s"]:
+                                np.testing.assert_array_equal(scene.sim.targets[28:], goal[28:])
+                        return result
+
+                    with patch.object(executor, "tick", side_effect=record):
+                        result = executor.run(realtime=False, continue_hold=False)
+                events = {e["phase"]: e for e in result["phase_events"]}
+                self.assertTrue(
+                    all(settings["hand_arrival_required"] for p, _, settings in samples if p == "release_2")
+                )
+                for phase, _, settings in samples:
+                    self.assertEqual(settings["arm_tolerance"], 0.01)
+                    self.assertEqual(settings["settle_timeout"], 8.0)
+                    self.assertEqual(
+                        settings["hand_tolerance"], 0.15 if phase == "release_2" else self.config["hand_tolerance"]
+                    )
+                if failed_phase:
+                    self.assertEqual(result["error"], "stage_arrival_timeout")
+                    self.assertFalse(result["pipeline_completed"])
+                    event = events[failed_phase]
+                    self.assertFalse(event["arrival_reached"])
+                    self.assertLessEqual(event["actual_duration_s"], event["reviewed_duration_s"] + 8.04 + 1e-8)
+                    if failed_phase == "release_2":
+                        self.assertNotIn("retreat", events)
+                else:
+                    self.assertTrue(result["pipeline_completed"])
+                    self.assertTrue(result["return_to_initial"]["arrival_reached"])
+                    for phase in ("release_2", "retreat"):
+                        event = events[phase]
+                        self.assertTrue(event["arrival_reached"])
+                        self.assertGreater(event["end_s"], event["scheduled_completion_s"] + 0.3)
 
     def test_real_executor_completes_retreat_continues_physics_and_never_evaluates_hold(self):
         with tempfile.TemporaryDirectory() as directory:

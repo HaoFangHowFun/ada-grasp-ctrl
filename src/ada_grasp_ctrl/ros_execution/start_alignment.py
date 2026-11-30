@@ -74,13 +74,46 @@ def placement_start_validator(packet: dict, canceled: Callable[[], bool]) -> Cal
         InterruptedError: Preparation or validation was canceled.
     """
     import numpy as np
+    from ada_grasp_ctrl.pipeline.rrt_placement import transition
+    from ada_grasp_ctrl.robot_environment.model import side_slice
+
+    robot, scene, observation, options = placement_scene(packet, canceled)
+    nominal = packet["nominal_plan"]
+
+    def validate(actual: dict, expected: dict) -> dict:
+        """Check the shared connector with both measured and commanded passive geometry."""
+        before = scene.queries
+        start = robot.configuration(np.concatenate([actual[s] for s in ("left", "right")]))
+        goal = robot.configuration(np.concatenate([expected[s] for s in ("left", "right")]))
+        if not np.array_equal(goal, nominal["initial_q56"]):
+            raise ValueError("Start alignment target differs from reviewed initial state")
+        for passive_measured in (True, False):
+            a, b = start.copy(), goal.copy()
+            for side in ("left", "right"):
+                if side not in scene.sides:
+                    a[side_slice(side)] = b[side_slice(side)] = (start if passive_measured else goal)[side_slice(side)]
+            scene.configure(a, "pregrasp", observation.source_pose)
+            transition(scene, a, b, options, canceled)
+        return dict(
+            status="success",
+            method="sampled_full_configuration_transition",
+            collision_queries=scene.queries - before,
+            passive_geometry_checked=["measured", "reviewed"],
+            object_sha256=observation.sha256,
+        )
+
+    return validate
+
+
+def placement_scene(packet: dict, canceled: Callable[[], bool]) -> tuple:
+    """Load the same packet-bound collision geometry for startup and MPC handoff checks."""
+    import numpy as np
+
     from ada_grasp_ctrl.grasp_selection.adapters.dexlearn import file_hash
     from ada_grasp_ctrl.motion_planning.placement_collision import PlanningScene
     from ada_grasp_ctrl.pipeline.observation import read_observation
-    from ada_grasp_ctrl.pipeline.rrt_placement import transition
     from ada_grasp_ctrl.placement.observation import ObjectObservation, collision_scene
     from ada_grasp_ctrl.robot_environment import DualArmModel
-    from ada_grasp_ctrl.robot_environment.model import side_slice
 
     if canceled():
         raise InterruptedError("Start alignment canceled")
@@ -120,26 +153,4 @@ def placement_start_validator(packet: dict, canceled: Callable[[], bool]) -> Cal
     if canceled():
         raise InterruptedError("Start alignment canceled")
 
-    def validate(actual: dict, expected: dict) -> dict:
-        """Check the shared connector with both measured and commanded passive geometry."""
-        before = scene.queries
-        start = robot.configuration(np.concatenate([actual[s] for s in ("left", "right")]))
-        goal = robot.configuration(np.concatenate([expected[s] for s in ("left", "right")]))
-        if not np.array_equal(goal, nominal["initial_q56"]):
-            raise ValueError("Start alignment target differs from reviewed initial state")
-        for passive_measured in (True, False):
-            a, b = start.copy(), goal.copy()
-            for side in ("left", "right"):
-                if side not in scene.sides:
-                    a[side_slice(side)] = b[side_slice(side)] = (start if passive_measured else goal)[side_slice(side)]
-            scene.configure(a, "pregrasp", observation.source_pose)
-            transition(scene, a, b, options, canceled)
-        return dict(
-            status="success",
-            method="sampled_full_configuration_transition",
-            collision_queries=scene.queries - before,
-            passive_geometry_checked=["measured", "reviewed"],
-            object_sha256=observation.sha256,
-        )
-
-    return validate
+    return robot, scene, observation, options

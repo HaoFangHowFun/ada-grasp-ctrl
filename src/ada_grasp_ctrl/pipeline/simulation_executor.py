@@ -27,9 +27,17 @@ class SimulationExecutor:
     """Step position actuators with a simulation clock; never assign object or robot poses."""
 
     def __init__(
-        self, scene: object, plan: dict, config: dict, root: Path, lock: threading.RLock | None = None
+        self,
+        scene: object,
+        plan: dict,
+        config: dict,
+        root: Path,
+        lock: threading.RLock | None = None,
+        *,
+        mpc_settings: dict | None = None,
     ) -> None:
         verify_plan(plan)
+        self.config = config
         self.scene, self.sim, self.plan, self.root = scene, scene.sim, deepcopy(plan), root
         self.placement = plan.get("workflow") == "grasp_to_place"
         self.lock = lock or threading.RLock()
@@ -89,6 +97,16 @@ class SimulationExecutor:
             candidate_id=plan["candidate_id"],
             effort=plan["effort"],
         )
+        from .mpc_episode import settings, validate_execution
+
+        self.mpc_settings = settings(config, mpc_settings)
+        self.mpc_info = validate_execution(plan, self.mpc_settings)
+        self.result["mpc"] = self.mpc_info
+        self.mpc = self.mpc_contacts = None
+        self.mpc_running = False
+        self.mpc_next = None
+        self.mpc_target = self.mpc_anchor = self.mpc_held = None
+        self.mpc_records = []
         self.latest = {}
         self.force_source = None
         self.force_snapshot = None
@@ -120,6 +138,16 @@ class SimulationExecutor:
         """Set every active target before the common step and record actual physical state."""
         q = reference(self.plan, stage, elapsed)
         phase = stage["phase"]
+        if self.mpc_running:
+            self.mpc_solve()
+            q = self.sim.targets.copy()
+            if self.mpc_target is not None:
+                from ada_grasp_ctrl.mpc.reference import linear_reference
+
+                q[side_slice(self.mpc.side)] = linear_reference(
+                    self.mpc_anchor, self.mpc_target, float(self.sim.data.time) - self.mpc_started, 0.1
+                )
+            phase = "squeeze" if self.mpc.index >= len(self.mpc.runner.path_approach) else stage["phase"]
         with self.lock:
             for side in self.plan["active_arms"]:
                 self.sim.set_target(q[side_slice(side)], side=side)
@@ -128,6 +156,8 @@ class SimulationExecutor:
                 if not np.array_equal(self.sim.targets[block], self.initial_targets[block]):
                     raise ValueError("Passive command changed")
             for _ in range(self.substeps):
+                if self.mpc_running:
+                    self.mpc_solve()
                 self.scene.apply_forces()
                 self.sim.step()
                 if np.any(self.sim.data.warning.number != self.warning_start):
@@ -175,7 +205,14 @@ class SimulationExecutor:
                 side: (actual[side_slice(side)] - stage["arms"][side]["positions_rad"]).tolist()
                 for side in self.plan["active_arms"]
             }
-            arrived = all(arrival_reached(e, self.settings) for e in errors.values())
+            arrival_settings = {
+                **self.settings,
+                "hand_arrival_required": stage.get("hand_arrival_required", self.settings["hand_arrival_required"]),
+            }
+            if phase == "release_2" and self.plan["schedule"].get("retreat_policy") == "initial_arm_rrt_connect":
+                # Simulation-only allowance for the observed thumb/palm zero-pose contact.
+                arrival_settings["hand_tolerance"] = max(arrival_settings["hand_tolerance"], 0.15)
+            arrived = all(arrival_reached(e, arrival_settings) for e in errors.values())
             pose = body_pose(self.sim)
             baseline = self.pre_lift_pose if self.pre_lift_pose is not None else self.settled_pose
             lift = float(pose[2, 3] - baseline[2, 3])
@@ -225,6 +262,7 @@ class SimulationExecutor:
                 retained=retained,
                 object_pose=pose.tolist(),
                 arrival_reached=arrived,
+                hand_arrival_tolerance_rad=arrival_settings["hand_tolerance"],
                 joint_errors=errors,
                 q56=actual.tolist(),
                 reference_q56=q.tolist(),
@@ -251,6 +289,57 @@ class SimulationExecutor:
             stream.write(json.dumps(self.latest, allow_nan=False) + "\n")
             return arrived
 
+    def mpc_solve(self) -> None:
+        """Run 10 Hz decisions on simulation time, independently of reference/viewer rates."""
+        now = float(self.sim.data.time)
+        if self.mpc.completed or now < self.mpc_next - 1e-9:
+            return
+        block = side_slice(self.mpc.side)
+        result = self.mpc.step(
+            now, self.sim.configuration()[block], self.sim.targets[block], self.mpc_contacts.observe()
+        )
+        self.mpc_records.append(result)
+        self.mpc_info.update(self.mpc.info)
+        if result["complete"]:
+            self.mpc_held = self.mpc_target[6:].copy()
+            self.mpc_info.update(
+                final_reference=self.mpc_target.tolist(), final_command=self.sim.targets[block].tolist()
+            )
+        else:
+            self.mpc_anchor = self.sim.targets[block].copy()
+            self.mpc_target = np.asarray(result["command"])
+            self.mpc_started = now
+        self.mpc_next += 0.1
+
+    def begin_mpc(self) -> None:
+        """Bind actual selected-side kinematics and genuine live MuJoCo contacts."""
+        from .mpc_episode import Episode
+        from ada_grasp_ctrl.contact.mujoco_adapter import MuJoCoContactAdapter
+
+        from .dual_scene import live_scene
+        from ada_grasp_ctrl.grasp_selection.adapters.dexlearn import read_json
+
+        _, self.mpc_static = live_scene(
+            self.scene.robot.directory,
+            dict(full_joint_names=list(self.scene.robot.joint_names), full_positions_rad=self.sim.configuration()),
+            read_json(Path(self.config["table_plane"])),
+        )
+        self.mpc = Episode(self.scene, self.plan, self.mpc_settings, self.sim.configuration())
+        self.mpc_contacts = MuJoCoContactAdapter(
+            self.sim.model,
+            self.sim.data,
+            hand_bodies={
+                self.sim.model.body(i).name for i in self.sim.hand_body_ids if self.sim.body_labels[i] == self.mpc.side
+            },
+            object_bodies={
+                self.sim.model.body(i).name for i, label in self.sim.body_labels.items() if label == "object"
+            },
+            hand_side=self.mpc.side,
+        )
+        self.mpc_running = True
+        self.mpc_next = float(self.sim.data.time)
+        self.mpc_info.update(start_s=self.mpc_next, status="active")
+
     def run(self, *, realtime: bool = True, continue_hold: bool = True) -> dict:
         """Execute the reviewed prefix, then retain final targets until explicitly canceled."""
         verify_plan(self.plan)
@@ -273,6 +362,20 @@ class SimulationExecutor:
                 for stage in stages:
                     if self.cancel.is_set():
                         break
+                    if self.mpc_info["active"]:
+                        if self.mpc is None and stage["phase"] == self.mpc_info["start_stage"]:
+                            self.begin_mpc()
+                        elif self.mpc is not None and self.mpc.completed:
+                            if stage["phase"] in ("pregrasp", "grasp", "squeeze"):
+                                continue
+                            from .mpc_episode import runtime_stage
+
+                            stage = runtime_stage(
+                                stage, self.mpc.side, self.sim.targets[side_slice(self.mpc.side)], self.mpc_held
+                            )
+                            from .mpc_handoff import simulation_stage
+
+                            simulation_stage(self, stage)
                     if stage["phase"] == "lift":
                         self.pre_lift_pose = body_pose(self.sim)
                     began = float(self.sim.data.time)
@@ -280,6 +383,7 @@ class SimulationExecutor:
                         # Paused planning wall time must not cause a physics catch-up burst.
                         wall = time.monotonic() - (began - start)
                     settled = None
+                    completion = stage.get("completion", self.stage_completion)
                     # The existing nominal settle interval becomes a fixed endpoint dwell.
                     timed_duration = stage["settled_time"] - stage["stage_start_time"]
                     event = dict(
@@ -287,7 +391,7 @@ class SimulationExecutor:
                         start_s=began,
                         reviewed_duration_s=stage["duration_s"],
                         scheduled_total_s=timed_duration,
-                        completion_policy=self.stage_completion,
+                        completion_policy=completion,
                     )
                     self.result["phase_events"].append(event)
                     while not self.cancel.is_set():
@@ -301,7 +405,15 @@ class SimulationExecutor:
                         ):
                             event["interrupted_for_cleanup"] = True
                             break
-                        if self.stage_completion == "timed":
+                        if self.mpc_running:
+                            if self.mpc.completed:
+                                self.mpc_running = False
+                                break
+                            pace()
+                            continue
+                        if elapsed >= timed_duration - 1e-9:
+                            event.setdefault("scheduled_completion_s", float(self.sim.data.time))
+                        if completion == "timed":
                             if elapsed >= timed_duration - 1e-9:
                                 break
                         elif elapsed >= stage["duration_s"]:
@@ -313,6 +425,10 @@ class SimulationExecutor:
                         pace()
                     event.update(
                         end_s=float(self.sim.data.time),
+                        actual_duration_s=float(self.sim.data.time) - began,
+                        maximum_arm_error_rad={
+                            s: max(abs(v) for v in e[:6]) for s, e in self.latest.get("joint_errors", {}).items()
+                        },
                         joint_errors=self.latest.get("joint_errors"),
                         arrival_reached=self.latest.get("arrival_reached"),
                     )
@@ -331,6 +447,12 @@ class SimulationExecutor:
                             maximum_hold_speed_m_s=self.hold_speed,
                             retained_contact_every_hold_sample=bool(self.hold_contact),
                         )
+                    if self.mpc is not None and self.mpc.runner.grasp_ctrl.solver_degraded:
+                        self.result.update(
+                            status="solver_degraded",
+                            exit_code=1,
+                            error="MPC completed under the configured degraded-solver policy",
+                        )
                     write_json(self.root / "execution_report.json", self.result)
                     count = 0
                     while continue_hold and not self.cancel.is_set():
@@ -348,6 +470,50 @@ class SimulationExecutor:
                 self.planner.failure(error)
             self.result.update(status="motion_failed", error=str(error))
         finally:
+            if self.result["phase_events"] and "end_s" not in self.result["phase_events"][-1]:
+                event = self.result["phase_events"][-1]
+                event.update(
+                    end_s=float(self.sim.data.time),
+                    actual_duration_s=float(self.sim.data.time) - event["start_s"],
+                    joint_errors=self.latest.get("joint_errors"),
+                    arrival_reached=self.latest.get("arrival_reached"),
+                    maximum_arm_error_rad={
+                        s: max(abs(v) for v in e[:6]) for s, e in self.latest.get("joint_errors", {}).items()
+                    },
+                )
+            if self.plan["schedule"].get("retreat_policy") == "initial_arm_rrt_connect":
+                actual = self.sim.configuration()
+                initial = np.asarray(self.plan["initial_q56"])
+                errors = {
+                    s: float(np.max(np.abs(actual[side_slice(s, True)] - initial[side_slice(s, True)])))
+                    for s in self.plan["active_arms"]
+                }
+                self.result["return_to_initial"] = dict(
+                    maximum_arm_error_rad=errors,
+                    arm_tolerance_rad=self.settings["arm_tolerance"],
+                    arrival_reached=all(e <= self.settings["arm_tolerance"] for e in errors.values()),
+                )
+            if self.mpc is not None:
+                from ada_grasp_ctrl.mpc.offline import json_value
+
+                self.mpc_info["solver_degraded"] = self.mpc.runner.grasp_ctrl.solver_degraded
+                if self.mpc_info["solver_degraded"]:
+                    self.result["exit_code"] = 1
+                if not self.mpc.completed:
+                    self.mpc_info.update(
+                        status="canceled" if self.cancel.is_set() else "failed", reason=self.result.get("error")
+                    )
+                write_json(
+                    self.root / "mpc_episode.json",
+                    json_value(
+                        dict(
+                            settings=self.mpc_settings,
+                            summary=self.mpc_info,
+                            steps=self.mpc_records,
+                            solver_diagnostics=self.mpc.runner.grasp_ctrl.r_data["solver_diagnostics"],
+                        )
+                    ),
+                )
             if self.planner:
                 self.planner.save()
             if self.cancel.is_set():

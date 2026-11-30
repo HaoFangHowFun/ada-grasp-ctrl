@@ -192,6 +192,12 @@ def verify_plan(plan: dict) -> None:
         stages = plan["schedule"]["stages"]
         if stages[0]["arms"][side]["start_positions_rad"] != plan["initial_q56"][side_slice(side)]:
             raise ValueError("Placement schedule initial joints changed")
+        if plan["schedule"].get("retreat_policy") == "initial_arm_rrt_connect":
+            retreat = stages[-1]
+            goal = np.array(plan["initial_q56"], dtype=float)
+            goal[side_slice(side)][6:] = 0.0
+            if not np.array_equal(reference(plan, retreat, retreat["duration_s"]), goal):
+                raise ValueError("Retreat changed captured initial arm or passive joints")
         place = next(s for s in stages if s["phase"] == "place")
         if not np.array_equal(reference(plan, place, place["duration_s"]), plan["accepted_place_q56"]):
             raise ValueError("Placement schedule changed the accepted Place solution")

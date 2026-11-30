@@ -37,7 +37,9 @@ def execute_shared(packet: dict, log: object, canceled: threading.Event) -> dict
     return _execute_shared(validate_shared_packet(packet), log, canceled, environment="mock")
 
 
-def execute_hardware(packet: dict, log: object, canceled: threading.Event, *, reviewed_sha256: str) -> dict:
+def execute_hardware(
+    packet: dict, log: object, canceled: threading.Event, *, reviewed_sha256: str, mpc_config: dict | None = None
+) -> dict:
     """Require the exact operator-reviewed hardware packet before real-driver preflight."""
     import json
     from .shared_hardware import validate_hardware_packet
@@ -46,10 +48,12 @@ def execute_hardware(packet: dict, log: object, canceled: threading.Event, *, re
     digest = hashlib.sha256(json.dumps(checked, sort_keys=True, allow_nan=False).encode()).hexdigest()
     if digest != reviewed_sha256:
         raise ValueError("Operator-reviewed hardware packet identity differs")
-    return _execute_shared(checked, log, canceled, environment="hardware")
+    return _execute_shared(checked, log, canceled, environment="hardware", mpc_config=mpc_config)
 
 
-def _execute_shared(packet: dict, log: object, canceled: threading.Event, *, environment: str) -> dict:
+def _execute_shared(
+    packet: dict, log: object, canceled: threading.Event, *, environment: str, mpc_config: dict | None = None
+) -> dict:
     """One transport owner after explicit scope validation; retain both runtime preflights."""
     validate_domain(environment, os.environ.get("ROS_DOMAIN_ID"))
     if environment == "mock" and os.environ.get("ROS_AUTOMATIC_DISCOVERY_RANGE") != "LOCALHOST":
@@ -60,6 +64,7 @@ def _execute_shared(packet: dict, log: object, canceled: threading.Event, *, env
 
     arms = packet["plan_identity"]["active_arms"]
     runtimes, models, stream = {}, {}, None
+    mpc = None
     published = 0
     log.result.update(
         active_arms=arms,
@@ -130,7 +135,11 @@ def _execute_shared(packet: dict, log: object, canceled: threading.Event, *, env
             from .start_alignment import placement_start_validator
 
             start_validator = placement_start_validator(packet, canceled.is_set)
-        stream = SharedStageStream(packet, limits, log.event, start_validator=start_validator)
+        if mpc_config is not None:
+            from .mpc_adapter import HardwareMPC
+
+            mpc = HardwareMPC(packet, mpc_config, runtimes, log)
+        stream = SharedStageStream(packet, limits, log.event, start_validator=start_validator, mpc=mpc)
         owner = runtimes[arms[0]]
         arm_pub = owner.node.create_publisher(owner.JointState, ARM_COMMAND, 1)
         hand_pubs = {
@@ -230,6 +239,8 @@ def _execute_shared(packet: dict, log: object, canceled: threading.Event, *, env
                     log.event("shared_stop_error", side=side, error=str(stop_error))
         raise
     finally:
+        if mpc is not None:
+            mpc.close()
         for rt in runtimes.values():
             rt.node.destroy_node()
 
@@ -247,6 +258,7 @@ def executor_main(argv: list[str] | None = None, *, environment: str) -> int:
     parser.add_argument("--ros-domain-id", required=True, type=int)
     if environment == "hardware":
         parser.add_argument("--reviewed-sha256", required=True)
+        parser.add_argument("--mpc-settings", help="Frozen episode settings from the existing preview")
     args = parser.parse_args(argv)
     try:
         domain = validate_domain(environment, args.ros_domain_id)
@@ -294,7 +306,10 @@ def executor_main(argv: list[str] | None = None, *, environment: str) -> int:
             import json
 
             digest = hashlib.sha256(json.dumps(packet, sort_keys=True, allow_nan=False).encode()).hexdigest()
-            execute_hardware(packet, log, canceled, reviewed_sha256=digest)
+            mpc_config = json.loads(resolve_from_root(args.mpc_settings).read_text()) if args.mpc_settings else None
+            if mpc_config is not None and mpc_config["packet_sha256"] != args.reviewed_sha256:
+                raise ValueError("MPC settings refer to a different reviewed packet")
+            execute_hardware(packet, log, canceled, reviewed_sha256=digest, mpc_config=mpc_config)
         else:
             execute_shared(packet, log, canceled)
         return 0

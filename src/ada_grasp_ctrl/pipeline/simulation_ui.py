@@ -38,6 +38,7 @@ class SimulationApp:
         self.generation = 0
         self.state = "EDITING"
         self.attempt = None
+        self.execution_exit_code = 0
         self.scene = self.plan = self.executor = self.processes = self.panel = None
         self.placement_folder = None
         self.plan_root = None
@@ -119,6 +120,9 @@ class SimulationApp:
             visible=not args.placement_only and (not self.placement_aware or self.placement_execute),
         )
         self.phase.on_update(self.select_phase)
+        from .mpc_ui import MPCControls
+
+        self.mpc_controls = MPCControls(server, builder.config)
         self.summary = server.gui.add_markdown("")
         self.force_overlay = None
         self.force_generation = None
@@ -151,6 +155,8 @@ class SimulationApp:
     def transition(self, state: str, detail: str = "") -> None:
         """Publish guarded lifecycle state and persist same-attempt diagnostics."""
         self.state = state
+        if state == "PREVIEW_READY":
+            self.mpc_controls.preview(self.plan)
         if state not in ("EXECUTING", "HOLDING", "COMPLETED"):
             self.render_forces()
         self.status.content = f"**{state}**\n\n{detail}"
@@ -360,7 +366,14 @@ class SimulationApp:
                     or self.panel.endpoint is None
                 ):
                     raise ValueError("Reviewed target revision changed")
-                executor = SimulationExecutor(self.scene, self.plan, self.builder.config, plan_root, self.lock)
+                executor = SimulationExecutor(
+                    self.scene,
+                    self.plan,
+                    self.builder.config,
+                    plan_root,
+                    self.lock,
+                    mpc_settings=self.mpc_controls.freeze(self.plan),
+                )
                 if self.placement_execute:
                     self.panel.begin_execution()
                     self.object_handle.visible = True
@@ -379,6 +392,7 @@ class SimulationApp:
                 result = dict(status="failed", error=f"{type(error).__name__}: {error}")
                 write_json(executor.root / "execution_report.json", result)
             with self.lock:
+                self.execution_exit_code = max(self.execution_exit_code, result.get("exit_code", 0))
                 if generation == self.generation:
                     self.transition(
                         {"holding": "HOLDING", "completed": "COMPLETED"}.get(result["status"], "ERROR"),
@@ -435,6 +449,7 @@ class SimulationApp:
             self.phase.options = PHASES
             self.phase.value = PHASES[0]
             self.summary.content = ""
+            self.mpc_controls.reset()
             self.transition("EDITING")
             self.update_object()
 
@@ -499,6 +514,9 @@ class SimulationApp:
                             "Physics paused; Reset Scene cancels planning."
                         )
                         continue
+                    if self.executor.result["status"] == "solver_degraded" and self.state == "EXECUTING":
+                        self.execution_exit_code = 1
+                        self.transition("ERROR", self.executor.result["error"])
                     if self.executor.result["status"] == "holding" and self.state == "EXECUTING":
                         self.transition("HOLDING")
                     if self.executor.result["status"] == "completed" and self.state == "EXECUTING":
@@ -570,7 +588,7 @@ def run_simulation(args: object, config: dict, root: Path) -> int:
             time.sleep(0.2)
     except KeyboardInterrupt:
         report["status"] = "closed"
-        return 0
+        return getattr(app, "execution_exit_code", 0)
     except Exception as error:
         report.update(status="failed", error=f"{type(error).__name__}: {error}")
         raise

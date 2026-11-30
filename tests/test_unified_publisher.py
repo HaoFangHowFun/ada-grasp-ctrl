@@ -39,6 +39,7 @@ class PublicationTests(unittest.TestCase):
         initial=None,
         validator=None,
         reject_start=False,
+        mpc_config=None,
     ):
         clock, publishers, runtimes = Clock(), {}, {}
         stopped = threading.Event()
@@ -163,9 +164,11 @@ class PublicationTests(unittest.TestCase):
         ):
 
             def execute():
-                if environment == "hardware":
+                if environment == "hardware" or mpc_config is not None:
                     # Exercise the actual hardware loop using only in-process fake ROS owners.
-                    return shared_executor._execute_shared(packet, log, stopped, environment=environment)
+                    return shared_executor._execute_shared(
+                        packet, log, stopped, environment=environment, mpc_config=mpc_config
+                    )
                 return shared_executor.execute_shared(packet, log, stopped)
 
             if reject:
@@ -192,9 +195,14 @@ class PublicationTests(unittest.TestCase):
                     self.assertEqual(len(publishers["/combined"].rows), len(publishers[f"/{s}/hand_command"].rows))
                     for a, h in zip(publishers["/combined"].rows, publishers[f"/{s}/hand_command"].rows):
                         self.assertIs(a.header.stamp, h.header.stamp)
-                self.assertTrue(
-                    all(data["commands"] == data["reference"] for kind, data in records if kind == "paired_published")
-                )
+                if mpc_config is None:
+                    self.assertTrue(
+                        all(
+                            data["commands"] == data["reference"]
+                            for kind, data in records
+                            if kind == "paired_published"
+                        )
+                    )
 
         return records, log.result
 

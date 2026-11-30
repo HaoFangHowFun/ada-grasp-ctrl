@@ -29,6 +29,14 @@ from .lift import inward_offset_limit
 from .grasp_models import configure_model
 
 
+def wait_for_execute(processes: Processes, request_path: Path) -> dict | None:
+    """Wait for the existing viewer's Execute action; Ctrl+C cancels through the owner."""
+    while not request_path.exists():
+        processes.check_services()
+        time.sleep(0.1)
+    return read_json(request_path)
+
+
 def configuration(path: str) -> dict:
     """Resolve shared motion defaults and the dual-stack deployment settings."""
     extra = yaml.safe_load(resolve_from_root(path).read_text())
@@ -214,7 +222,18 @@ def run(args: argparse.Namespace, config: dict, root: Path, processes: Processes
             time.sleep(0.2)
     report["status"] = "awaiting_enter"
     write_json(root / "run_report.json", report)
-    if not wait_for_enter(processes):
+    mpc_path = None
+    if "schedule" in packet and config["environment"] == "hardware":
+        report["status"] = "awaiting_execute"
+        write_json(root / "run_report.json", report)
+        request = wait_for_execute(processes, root / "execute_request.json")
+        if request is None:
+            report["status"] = "canceled_before_execution"
+            return
+        if request["preview"] != preview_identity(packet, packet_path):
+            raise ValueError("Execute request differs from reviewed packet")
+        mpc_path = request["mpc_settings"]
+    elif not wait_for_enter(processes):
         report["status"] = "canceled_before_execution"
         return
     displayed = read_json(status_path)
@@ -240,6 +259,8 @@ def run(args: argparse.Namespace, config: dict, root: Path, processes: Processes
         ]
         if config["environment"] == "hardware":
             command += ["--reviewed-sha256", displayed["packet_sha256"]]
+            if mpc_path is not None:
+                command += ["--mpc-settings", mpc_path]
         report.update(status="executing", execution_started=True)
         write_json(root / "run_report.json", report)
         processes.run(command, "shared_executor", ros=True, timeout=3000)

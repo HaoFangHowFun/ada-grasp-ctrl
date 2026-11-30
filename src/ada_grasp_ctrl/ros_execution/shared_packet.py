@@ -56,6 +56,9 @@ def stage_reference(stage: dict, side: str, start: list[float], elapsed: float, 
 
     if "waypoints_rad" not in stage:
         return linear_reference(start, stage["arms"][side]["positions_rad"], elapsed, duration)
+    # Avoid last-bit loss from scaling the clock or subtracting segment durations.
+    if elapsed >= duration:
+        return stage["arms"][side]["positions_rad"].copy()
     cursor = max(0.0, elapsed) * stage["duration_s"] / duration
     previous = start
     for point, segment in zip(stage["waypoints_rad"], stage["segment_durations_s"]):
