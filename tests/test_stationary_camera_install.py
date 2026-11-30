@@ -126,6 +126,116 @@ class StationaryCameraInstallTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "accepted_pending"):
             load_config(config)
 
+    def prepare_cube_selection(self):
+        """Build a synthetic one-fit/two-check cube record with exact provenance."""
+        reference = np.array(self.master["authoritative"]["camera"]["T_leftbase_color_optical"]["matrix_4x4"])
+        fixed_cube = np.eye(4)
+        fixed_cube[2, 3] = 0.5
+        observation = {"fixed": dict(success=True, T_color_cube=fixed_cube.tolist())}
+        result = dict(
+            fit_capture="fit",
+            check_capture="check1",
+            reference_frame="left_base_link",
+            transform_direction="color_optical_to_reference",
+            unit="m",
+            cameras={},
+        )
+        for role, entry in self.entries.items():
+            matrix = np.array(entry["T_leftbase_optical"])
+            observation[role] = dict(
+                success=True, T_color_cube=(np.linalg.inv(matrix) @ reference @ fixed_cube).tolist()
+            )
+            result["cameras"][role] = dict(
+                T_world_color=matrix.tolist(), calibrated_optical_frame=entry["calibrated_optical_frame"]
+            )
+            entry["calibration_method"] = "rgbd_cube_reference_v1"
+            entry["quality"].update(sample_count=1, validation_count=2)
+        payloads = dict(
+            solver_result=result,
+            previous_calibration=self.master,
+            fit_report=dict(fits={"fit": observation, "check1": observation}),
+        )
+        for name, payload in payloads.items():
+            (self.root / (name + ".json")).write_text(json.dumps(payload))
+        result_hash = file_hash(self.root / "solver_result.json")
+        check = dict(observation_id="check2", calibration_refit=False, candidate_sha256=result_hash, fits=observation)
+        (self.root / "validation_report.json").write_text(json.dumps(check))
+        selection = dict(
+            schema_version=1,
+            method="rgbd_cube_reference_v1",
+            operator_confirmed=True,
+            basis="Synthetic operator selection for tests only",
+            solver_result_sha256=result_hash,
+            fit_report_sha256=file_hash(self.root / "fit_report.json"),
+            validation_report_sha256=file_hash(self.root / "validation_report.json"),
+            fit_observation_ids=["fit"],
+            validation_observation_ids=["check1", "check2"],
+        )
+        (self.root / "operator_selection.json").write_text(json.dumps(selection))
+        for entry in self.entries.values():
+            entry["provenance"] = {
+                name: dict(path=str(self.root / (name + ".json")), sha256=file_hash(self.root / (name + ".json")))
+                for name in (*payloads, "validation_report", "operator_selection")
+            }
+        self.pin_entries()
+
+    def pin_entries(self):
+        self.config["accepted_pending_calibrations"] = {
+            role: entry_digest(entry) for role, entry in self.entries.items()
+        }
+        self.path.write_text(json.dumps(installed_master(self.master, self.entries)))
+
+    def test_cube_selection_keeps_true_counts_and_pending_state(self):
+        self.prepare_cube_selection()
+        cameras = load_cameras(self.path, self.config)
+        for role in self.entries:
+            self.assertFalse(cameras[role]["independent_validation_passed"])
+            self.assertEqual(cameras[role]["status"], "pending_independent_validation")
+            self.assertEqual(self.entries[role]["quality"]["sample_count"], 1)
+            np.testing.assert_allclose(cameras[role]["matrix"], pose_matrix(self.pose))
+        self.config.pop("accepted_pending_calibrations")
+        with self.assertRaisesRegex(ValueError, "independent"):
+            load_cameras(self.path, self.config)
+
+    def test_cube_changed_source_and_repinned_geometry_rejected(self):
+        self.prepare_cube_selection()
+        source = self.root / "solver_result.json"
+        original = source.read_bytes()
+        source.write_bytes(original + b" ")
+        with self.assertRaisesRegex(ValueError, "changed calibration source"):
+            load_cameras(self.path, self.config)
+        source.write_bytes(original)
+        self.entries["wrist_left"]["T_leftbase_optical"][0][3] += 0.01
+        self.pin_entries()
+        with self.assertRaisesRegex(ValueError, "Cube transform differs"):
+            load_cameras(self.path, self.config)
+
+    def test_cube_reused_check_or_missing_operator_selection_rejected(self):
+        self.prepare_cube_selection()
+        path = self.root / "operator_selection.json"
+        original = json.loads(path.read_text())
+        for update in (dict(validation_observation_ids=["fit", "check2"]), dict(operator_confirmed=False)):
+            path.write_text(json.dumps({**original, **update}))
+            for entry in self.entries.values():
+                entry["provenance"]["operator_selection"]["sha256"] = file_hash(path)
+            self.pin_entries()
+            with self.assertRaisesRegex(ValueError, "Cube operator selection"):
+                load_cameras(self.path, self.config)
+
+    def test_cube_changed_ego_reference_rejected(self):
+        self.prepare_cube_selection()
+        self.master["authoritative"]["camera"]["T_leftbase_color_optical"]["matrix_4x4"][0][3] += 0.01
+        self.pin_entries()
+        with self.assertRaisesRegex(ValueError, "Cube D415 reference changed"):
+            load_cameras(self.path, self.config)
+
+    def test_legacy_app_still_requires_three_fit_observations(self):
+        for entry in self.entries.values():
+            entry["quality"]["sample_count"] = 1
+        self.pin_entries()
+        with self.assertRaisesRegex(ValueError, "at least three fit observations"):
+            load_cameras(self.path, self.config)
+
 
 if __name__ == "__main__":
     unittest.main()

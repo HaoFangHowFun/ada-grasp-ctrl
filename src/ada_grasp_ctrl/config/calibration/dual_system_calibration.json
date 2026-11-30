@@ -360,51 +360,25 @@
         "unit": "m",
         "mounting": "stationary",
         "status": "pending_independent_validation",
+        "calibration_method": "rgbd_cube_reference_v1",
         "T_leftbase_optical": [
           [
-            -0.41356406727292366,
-            -0.14055215797342602,
-            -0.8995609224225396,
-            0.6999906874130091
+            -0.4517547284578539,
+            -0.12704130720033135,
+            -0.883050492090233,
+            0.6994738464016591
           ],
           [
-            0.9103234414208884,
-            -0.08186009834411906,
-            -0.4057217720294561,
-            -0.3561685751386207
+            0.8916006393997732,
+            -0.0987734069810933,
+            -0.4419186733950762,
+            -0.35464527621263625
           ],
           [
-            -0.01661307498049308,
-            -0.9866833408891145,
-            0.16180231936405692,
-            -0.08294809479877613
-          ],
-          [
-            0.0,
-            0.0,
-            0.0,
-            1.0
-          ]
-        ],
-        "target_mount_frame": "right_ee_mount",
-        "T_target_mount_board": [
-          [
-            0.005825980994512647,
-            0.040831170777967433,
-            0.9991490746822278,
-            0.005338516283766287
-          ],
-          [
-            0.024609568253481005,
-            0.9988575583536552,
-            -0.04096275466996398,
-            -0.3318768250432075
-          ],
-          [
-            -0.9996801623998692,
-            0.024827275578984773,
-            0.0048144876670637715,
-            0.08847438882414814
+            -0.031079979695736355,
+            -0.9869672336699833,
+            0.15789146437959944,
+            -0.08189137502854787
           ],
           [
             0.0,
@@ -416,118 +390,87 @@
         "quality": {
           "solver_converged": true,
           "independent_validation_passed": false,
-          "sample_count": 16,
-          "validation_count": 0,
-          "final_cost_per_obs": 0.029389016130030973,
-          "saved_sample_count": 21,
-          "fit_observation_indices": [
-            0,
-            1,
-            2,
-            3,
-            4,
-            5,
-            6,
-            7,
-            8,
-            9,
-            10,
-            11,
-            12,
-            18,
-            19,
-            20
+          "sample_count": 1,
+          "validation_count": 2,
+          "fit_reprojection_rms_px": 1.373357008781139,
+          "fit_depth_rms_m": 0.0012682305767952211,
+          "estimated_cube_edge_m": 0.055924303988570706,
+          "check_cube_center_disagreements_m": [
+            0.0021301326030836397,
+            0.003580519870532517
           ],
-          "all_saved_images_reprojection_rms_px": 0.34670553
+          "check_cube_rotation_disagreements_deg": [
+            1.5379055147705722,
+            2.1780668472045717
+          ],
+          "check_cube_displacement_m": 0.11842137396879908
         },
         "provenance": {
           "solver_result": {
-            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/left_result.yaml",
-            "sha256": "a2e55f5eddca10319dbf7f5d80c9089dd5a95e6ca1e8ec0d6070b224e1a48fa2"
+            "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/candidate_extrinsics.json",
+            "sha256": "255c95ad57714e8cc6589a1e28745320c8049d66704d383c27b3f1cf7ecdf158"
           },
-          "board_config": {
-            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/board.yaml",
-            "sha256": "fc607989f3002e97157231e46ab0185049950e4ed742f257137b00099d3d405f"
+          "fit_report": {
+            "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/cube_fit_diagnostics.json",
+            "sha256": "611e05766b477c253c4e02716df38bb679ec9cec236f88644b4e746a9b9bf129"
           },
-          "session": {
-            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/left_session.json",
-            "sha256": "b47a638ef24bb6b5e5352b459b54f0ba8e145640aeb06c014c250e84d2d00242"
+          "validation_report": {
+            "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/new_position_validation.json",
+            "sha256": "e58ac0fb82f2ea3a4badd0fb8ccad1de40d9e10a3360b7aefe05d18fb2b499ca"
           },
-          "app_config": {
-            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/left_config.yaml",
-            "sha256": "7c9835a7fb2ab3823e9a3e991b476834208c11db3331d4ea01d96922d172fb74"
-          },
-          "app_manifest": {
-            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/left_manifest.json",
-            "sha256": "b733f38f3ea7c288803bb2d0258d011311c6ee4423f302edd53419cd581cdf41"
-          },
-          "camera_context": {
-            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/left_context.json",
-            "sha256": "d93954dc39e13fab2e96414b267a4dcaba1b1356975f34576765728aea169e15"
-          },
-          "camera_serial_mapping": {
-            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/camera_serials.yaml",
-            "sha256": "d885cf7f8389b6e20ce4140514199bb2b205f6718610d95357b6ac661b6a3f38"
+          "operator_selection": {
+            "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/operator_selection.json",
+            "sha256": "81de07f1483e1a2e959022269c6c393488fb055efe6dc5399c8a1f86c28834da"
           },
           "previous_calibration": {
-            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/previous_calibration.json",
-            "sha256": "ff0d0fe2e51c82618ba8004b3e2a58ee20b67086cdcb57c194265a5013aaca27"
+            "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/previous_calibration.json",
+            "sha256": "b5ad7d15b38feb76e243c400344ff5a86b5035ad14a6994b64f7e13f3a400a1e"
+          },
+          "capture_manifest": {
+            "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/capture_manifest.json",
+            "sha256": "8665a6c7c2041878fe152ae0ddbce4f20086c097ee5c9691ebc9e4938a3b1aae"
+          },
+          "fit_implementation": {
+            "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/fit_cube.py.txt",
+            "sha256": "49c3e7f7f0b81b3c73f1845e7643a759dc3e9fae5d43435888ab33c30525eac3"
+          },
+          "derivation_implementation": {
+            "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/solve_candidate.py.txt",
+            "sha256": "c0f480c41b35a6554afba7e913125294b8b84edb004f12b146baa82aadcb1f35"
+          },
+          "validation_implementation": {
+            "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/evaluate_capture_03.py.txt",
+            "sha256": "164297d8c7f889c5cbd7e727c7211566fff8cd16d7975c1e64985b13ab0ef1f1"
           }
         }
       },
       "wrist_right": {
+        "serial": "260522273536",
+        "calibrated_optical_frame": "wrist_right_color_optical_frame",
         "reference_frame": "left_base_link",
         "transform_direction": "optical_to_leftbase",
         "unit": "m",
         "mounting": "stationary",
         "status": "pending_independent_validation",
-        "target_mount_frame": "right_ee_mount",
-        "serial": "260522273536",
-        "calibrated_optical_frame": "wrist_right_color_optical_frame",
+        "calibration_method": "rgbd_cube_reference_v1",
         "T_leftbase_optical": [
           [
-            0.5266573289537138,
-            -0.12713446623630775,
-            -0.8405170345413285,
-            0.68001037487225
+            0.5219394827783577,
+            -0.11922495626821937,
+            -0.8446091321551659,
+            0.677159525858088
           ],
           [
-            0.8499206361901037,
-            0.059745687167228945,
-            0.5235125261568486,
-            -0.5829024277766325
+            0.8529697395226854,
+            0.0675325571890522,
+            0.517573161184108,
+            -0.6487881976008905
           ],
           [
-            -0.016339217776538906,
-            -0.9900844814255624,
-            0.1395197104452489,
-            -0.08877354096452632
-          ],
-          [
-            0.0,
-            0.0,
-            0.0,
-            1.0
-          ]
-        ],
-        "T_target_mount_board": [
-          [
-            0.011332867769187016,
-            0.04797796815092716,
-            0.9987841011350925,
-            0.015624226731899686
-          ],
-          [
-            0.0259521985077907,
-            0.9984976631104898,
-            -0.04825867958723081,
-            -0.39725977482883706
-          ],
-          [
-            -0.9995989443275429,
-            0.02646755249356087,
-            0.010070708230420056,
-            0.07400907279096626
+            -0.00466902298811491,
+            -0.9905678995012656,
+            0.1369431878626605,
+            -0.07744117287525869
           ],
           [
             0.0,
@@ -539,55 +482,57 @@
         "quality": {
           "solver_converged": true,
           "independent_validation_passed": false,
-          "sample_count": 9,
-          "saved_sample_count": 29,
-          "validation_count": 0,
-          "fit_observation_indices": [
-            2,
-            5,
-            9,
-            22,
-            24,
-            25,
-            26,
-            27,
-            28
+          "sample_count": 1,
+          "validation_count": 2,
+          "fit_reprojection_rms_px": 1.525147732766856,
+          "fit_depth_rms_m": 0.0011389362357752436,
+          "estimated_cube_edge_m": 0.055592760870631246,
+          "check_cube_center_disagreements_m": [
+            0.001497104156215529,
+            0.003311716863312056
           ],
-          "final_cost_per_obs": 0.0762731006100233,
-          "fit_reprojection_rms_px": 0.5523520112037659,
-          "all_saved_images_reprojection_rms_px": 1.5369142293930054,
-          "normal_initializer_passed": false,
-          "weakly_constrained_translation": true,
-          "diagnostic_note": "Nearly single-axis fit poses: coupled 0.1 m camera/board shifts retain approximately the same training reprojection RMS. Operator explicitly selected this exact result as pipeline default after reviewing the limitation."
+          "check_cube_rotation_disagreements_deg": [
+            2.404181583720101,
+            0.7128284670079172
+          ],
+          "check_cube_displacement_m": 0.11842137396879908
         },
         "provenance": {
           "solver_result": {
-            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/right_result.yaml",
-            "sha256": "a60d1d65ebf2a869e34dd0a742c0b8c79c9e28d151b989fc4cb0cfbe36d47a8f"
+            "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/candidate_extrinsics.json",
+            "sha256": "255c95ad57714e8cc6589a1e28745320c8049d66704d383c27b3f1cf7ecdf158"
           },
-          "app_config": {
-            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/right_config.yaml",
-            "sha256": "1c6116c49638ff464d983e2001ce4d4c37d32af22a3cff940b5c1dde09f8d97f"
+          "fit_report": {
+            "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/cube_fit_diagnostics.json",
+            "sha256": "611e05766b477c253c4e02716df38bb679ec9cec236f88644b4e746a9b9bf129"
           },
-          "app_manifest": {
-            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/right_manifest.json",
-            "sha256": "4738394e79b22cc6310c1d708ff64c72a7de6fe9ec98bcc0c24070ab8ec3e6d2"
+          "validation_report": {
+            "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/new_position_validation.json",
+            "sha256": "e58ac0fb82f2ea3a4badd0fb8ccad1de40d9e10a3360b7aefe05d18fb2b499ca"
           },
-          "feasibility": {
-            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/right_feasibility.json",
-            "sha256": "e72ee6c47add10c77df80852e7c41c952b2f78ece1ba68ca75ae36fdf8e17151"
-          },
-          "board_config": {
-            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/board.yaml",
-            "sha256": "fc607989f3002e97157231e46ab0185049950e4ed742f257137b00099d3d405f"
-          },
-          "camera_serial_mapping": {
-            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/camera_serials.yaml",
-            "sha256": "d885cf7f8389b6e20ce4140514199bb2b205f6718610d95357b6ac661b6a3f38"
+          "operator_selection": {
+            "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/operator_selection.json",
+            "sha256": "81de07f1483e1a2e959022269c6c393488fb055efe6dc5399c8a1f86c28834da"
           },
           "previous_calibration": {
-            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/previous_calibration.json",
-            "sha256": "ff0d0fe2e51c82618ba8004b3e2a58ee20b67086cdcb57c194265a5013aaca27"
+            "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/previous_calibration.json",
+            "sha256": "b5ad7d15b38feb76e243c400344ff5a86b5035ad14a6994b64f7e13f3a400a1e"
+          },
+          "capture_manifest": {
+            "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/capture_manifest.json",
+            "sha256": "8665a6c7c2041878fe152ae0ddbce4f20086c097ee5c9691ebc9e4938a3b1aae"
+          },
+          "fit_implementation": {
+            "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/fit_cube.py.txt",
+            "sha256": "49c3e7f7f0b81b3c73f1845e7643a759dc3e9fae5d43435888ab33c30525eac3"
+          },
+          "derivation_implementation": {
+            "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/solve_candidate.py.txt",
+            "sha256": "c0f480c41b35a6554afba7e913125294b8b84edb004f12b146baa82aadcb1f35"
+          },
+          "validation_implementation": {
+            "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/evaluate_capture_03.py.txt",
+            "sha256": "164297d8c7f889c5cbd7e727c7211566fff8cd16d7975c1e64985b13ab0ef1f1"
           }
         }
       }

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "method": "rgbd_cube_reference_v1",
+  "operator_confirmed": true,
+  "recorded_at_utc": "2026-11-30T01:44:08.079636+00:00",
+  "basis": "The operator reviewed the cube alignment and the approximately 118 mm new-position check, then explicitly requested replacing the active D405 extrinsics with this same candidate. This selects a pending result; it does not assert full independent calibration validation.",
+  "operator_request": "okay \u8907\u5beb\u6210\u6b63\u5f0f\u5916\u9910",
+  "solver_result_sha256": "255c95ad57714e8cc6589a1e28745320c8049d66704d383c27b3f1cf7ecdf158",
+  "fit_report_sha256": "611e05766b477c253c4e02716df38bb679ec9cec236f88644b4e746a9b9bf129",
+  "validation_report_sha256": "e58ac0fb82f2ea3a4badd0fb8ccad1de40d9e10a3360b7aefe05d18fb2b499ca",
+  "fit_observation_ids": [
+    "capture_02"
+  ],
+  "validation_observation_ids": [
+    "capture_01",
+    "capture_03"
+  ],
+  "independent_validation_passed": false
+}

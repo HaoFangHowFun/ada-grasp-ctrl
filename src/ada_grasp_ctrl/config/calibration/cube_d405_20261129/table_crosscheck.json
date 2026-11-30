@@ -1,0 +1,75 @@
+{
+  "status": "diagnostic_only",
+  "note": "Local RGB ROIs manually selected on table; reference plane remains independently unverified.",
+  "cameras": {
+    "fixed": {
+      "rgb_table_roi_xyxy": [
+        280,
+        325,
+        450,
+        400
+      ],
+      "points": 12782,
+      "original": {
+        "median_signed_height_mm": 1.4895753307887922,
+        "p10_p90_signed_height_mm": [
+          -0.23714129702213088,
+          2.8016503815507323
+        ]
+      },
+      "candidate": {
+        "median_signed_height_mm": 1.4895753307887922,
+        "p10_p90_signed_height_mm": [
+          -0.23714129702213088,
+          2.8016503815507323
+        ]
+      }
+    },
+    "wrist_left": {
+      "rgb_table_roi_xyxy": [
+        70,
+        400,
+        340,
+        450
+      ],
+      "points": 5610,
+      "original": {
+        "median_signed_height_mm": 3.385130216677301,
+        "p10_p90_signed_height_mm": [
+          -8.146705890943863,
+          4.252164834757299
+        ]
+      },
+      "candidate": {
+        "median_signed_height_mm": 4.239501707155785,
+        "p10_p90_signed_height_mm": [
+          -7.0876689973381675,
+          5.242884001206244
+        ]
+      }
+    },
+    "wrist_right": {
+      "rgb_table_roi_xyxy": [
+        300,
+        395,
+        600,
+        450
+      ],
+      "points": 11099,
+      "original": {
+        "median_signed_height_mm": -5.6116976621272405,
+        "p10_p90_signed_height_mm": [
+          -19.165500008829422,
+          -5.077690173284954
+        ]
+      },
+      "candidate": {
+        "median_signed_height_mm": 4.353277579544762,
+        "p10_p90_signed_height_mm": [
+          -8.612708724626284,
+          4.838064456238761
+        ]
+      }
+    }
+  }
+}

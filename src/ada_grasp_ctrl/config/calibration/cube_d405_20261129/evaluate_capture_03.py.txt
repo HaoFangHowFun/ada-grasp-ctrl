@@ -1,0 +1,65 @@
+"""Evaluate a new cube position using frozen extrinsics; never refit cameras."""
+from pathlib import Path
+import hashlib
+import json
+import cv2
+import numpy as np
+from scipy.spatial.transform import Rotation
+from ada_grasp_ctrl.experiments.multi_camera import load_config
+from ada_grasp_ctrl.experiments.multi_camera_calibration import load_cameras
+from fit_cube import fit
+
+root=Path(__file__).resolve().parent
+out=root/'capture_03'
+blob=(out/'candidate_extrinsics_frozen.json').read_bytes()
+assert blob==(root/'candidate_extrinsics.json').read_bytes()
+candidate=json.loads(blob)
+cameras=load_cameras(root/'calibration_original.json',load_config(Path('src/ada_grasp_ctrl/config/experiments/multi_camera.yaml')))
+annotations={
+ 'fixed':dict(A=[318,318],B=[371,322],C=[370,367],D=[315,363],d=[313,390],c=[364,394]),
+ 'wrist_left':dict(B=[300,263],A=[377,261],D=[401,268],b=[299,348],a=[378,352],d=[402,341]),
+ 'wrist_right':dict(C=[309,258],B=[351,253],A=[411,259],c=[308,331],b=[351,338],a=[411,333])}
+# Only object poses are estimated here, for diagnostics. Camera matrices are frozen.
+fits={role:fit('capture_03',role,annotation) for role,annotation in annotations.items()}
+meta=json.loads((out/'capture/cameras.json').read_text())
+arrays={};matrices={}
+for role in annotations:
+ raw=np.load(out/f'capture/{role}.npz');T=raw['T_color_source']
+ color=raw['points_source_m']@T[:3,:3].T+T[:3,3]
+ info=meta[role]['color_info'];K=np.array(info['k']).reshape(3,3)
+ uv=cv2.projectPoints(color,np.zeros(3),np.zeros(3),K,np.array(info['d']))[0][:,0]
+ ij=np.rint(uv).astype(int)
+ valid=(ij[:,0]>=0)&(ij[:,0]<640)&(ij[:,1]>=0)&(ij[:,1]<480)&(color[:,2]>0)
+ rgb=np.full((len(color),3),128,np.uint8);rgb[valid]=raw['rgb'][ij[valid,1],ij[valid,0]]
+ mask=np.zeros((480,640),np.uint8)
+ poly=cv2.convexHull(np.array(list(annotations[role].values()),np.int32))
+ cv2.fillConvexPoly(mask,poly,255);mask=cv2.erode(mask,np.ones((3,3),np.uint8))
+ cube=np.zeros(len(color),bool);cube[valid]=mask[ij[valid,1],ij[valid,0]]>0
+ cube &= abs(color[:,2]-np.median(color[cube,2]))<.06
+ old=cameras[role]['matrix']
+ if cameras[role]['calibrated_optical_frame'].endswith('depth_optical_frame'):
+  old=old@np.linalg.inv(T)
+ new=old if role=='fixed' else np.array(candidate['cameras'][role]['T_world_color'])
+ matrices[role]={'original':old,'candidate':new}
+ for mode,M in matrices[role].items():arrays[role+'_'+mode]=color@M[:3,:3].T+M[:3,3]
+ arrays[role+'_rgb']=rgb;arrays[role+'_cube']=cube
+np.savez_compressed(out/'preview_clouds.npz',**arrays)
+reference=matrices['fixed']['candidate']@np.array(fits['fixed']['T_color_cube'])
+previous=json.loads((root/'cube_fit_diagnostics.json').read_text())['fits']['capture_02']
+previous_reference=matrices['fixed']['candidate']@np.array(previous['fixed']['T_color_cube'])
+report={'status':'fixed_extrinsics_new_position_crosscheck','calibration_refit':False,
+ 'candidate_sha256':hashlib.sha256(blob).hexdigest(),'independently_verified':False,
+ 'cube_displacement_from_fit_pose_mm':float(np.linalg.norm(reference[:3,3]-previous_reference[:3,3])*1000),
+ 'fits':fits,'cameras':{},'notes':['Only object poses fitted for measuring disagreement; no camera alignment optimization.',
+ 'Approximate manual corner annotations; cube-model errors are not certified calibration accuracy.']}
+for role in ['wrist_left','wrist_right']:
+ report['cameras'][role]={}
+ for mode,M in matrices[role].items():
+  measured=M@np.array(fits[role]['T_color_cube'])
+  report['cameras'][role][mode]={
+   'cube_center_disagreement_mm':float(np.linalg.norm(measured[:3,3]-reference[:3,3])*1000),
+   'cube_rotation_disagreement_deg':float(np.rad2deg(Rotation.from_matrix(reference[:3,:3].T@measured[:3,:3]).magnitude()))}
+assert (root/'candidate_extrinsics.json').read_bytes()==blob
+assert (root/'calibration_original.json').read_bytes()==Path('src/ada_grasp_ctrl/config/calibration/dual_system_calibration.json').read_bytes()
+(out/'validation_report.json').write_text(json.dumps(report,indent=2)+'\n')
+print(json.dumps({k:v for k,v in report.items() if k!='fits'},indent=2))

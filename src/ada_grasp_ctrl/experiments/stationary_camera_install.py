@@ -32,7 +32,73 @@ def pose_matrix(pose: dict) -> np.ndarray:
     return rigid(matrix)
 
 
-def pending_entry_allowed(role: str, entry: dict, config: dict) -> bool:
+def require_selected_cube_result(role: str, entry: dict, reference_matrix: np.ndarray | None) -> None:
+    """Check an explicitly selected RGB-D cube result without claiming validation.
+
+    Args:
+        role: Stationary camera role with an exact entry digest already checked.
+        entry: Pending entry whose provenance files have already been hash checked.
+        reference_matrix: Current D415 optical-to-base matrix; must match the fit reference.
+
+    Raises:
+        ValueError: If selection, fit/check separation, convergence or geometry differs.
+    """
+
+    def read(name: str) -> dict:
+        return json.loads(resolve_from_root(entry["provenance"][name]["path"]).read_text())
+
+    try:
+        result, selection = read("solver_result"), read("operator_selection")
+        fits, check = read("fit_report"), read("validation_report")
+        fit_ids = selection["fit_observation_ids"]
+        check_ids = selection["validation_observation_ids"]
+        quality = entry["quality"]
+        if (
+            selection.get("schema_version") != 1
+            or selection.get("method") != "rgbd_cube_reference_v1"
+            or selection.get("operator_confirmed") is not True
+            or not selection.get("basis")
+            or selection.get("solver_result_sha256") != entry["provenance"]["solver_result"]["sha256"]
+            or selection.get("fit_report_sha256") != entry["provenance"]["fit_report"]["sha256"]
+            or selection.get("validation_report_sha256") != entry["provenance"]["validation_report"]["sha256"]
+            or fit_ids != [result["fit_capture"]]
+            or len(check_ids) < 2
+            or len(set(check_ids)) != len(check_ids)
+            or set(fit_ids) & set(check_ids)
+            or check_ids != [result["check_capture"], check["observation_id"]]
+            or quality.get("sample_count") != len(fit_ids)
+            or quality.get("validation_count") != len(check_ids)
+            or check.get("calibration_refit") is not False
+            or check.get("candidate_sha256") != selection["solver_result_sha256"]
+        ):
+            raise ValueError("Cube operator selection or separated fit/check evidence differs")
+        if (
+            result.get("reference_frame") != "left_base_link"
+            or result.get("transform_direction") != "color_optical_to_reference"
+            or result.get("unit") != "m"
+            or result["cameras"][role]["calibrated_optical_frame"] != entry["calibrated_optical_frame"]
+            or entry["calibrated_optical_frame"] != role + "_color_optical_frame"
+        ):
+            raise ValueError("Cube result frame/direction/units differ")
+        fit = fits["fits"][fit_ids[0]]
+        observations = (fit, fits["fits"][result["check_capture"]], check["fits"])
+        if any(
+            observation[camera].get("success") is not True for observation in observations for camera in ("fixed", role)
+        ):
+            raise ValueError("Cube pose solver did not converge")
+        previous = read("previous_calibration")
+        reference = rigid(previous["authoritative"]["camera"]["T_leftbase_color_optical"]["matrix_4x4"])
+        if reference_matrix is None or not np.array_equal(reference, reference_matrix):
+            raise ValueError("Cube D415 reference changed since fitting")
+        derived = reference @ rigid(fit["fixed"]["T_color_cube"]) @ np.linalg.inv(rigid(fit[role]["T_color_cube"]))
+        for matrix in (result["cameras"][role]["T_world_color"], derived):
+            if not np.allclose(rigid(matrix), entry["T_leftbase_optical"], rtol=0, atol=1e-12):
+                raise ValueError("Cube transform differs from selected converged result")
+    except (KeyError, TypeError, IndexError) as error:
+        raise ValueError(f"{role}: incomplete selected cube evidence") from error
+
+
+def pending_entry_allowed(role: str, entry: dict, config: dict, reference_matrix: np.ndarray | None = None) -> bool:
     """Allow only explicitly pinned converged results; never label them validated.
 
     Returns:
@@ -49,12 +115,16 @@ def pending_entry_allowed(role: str, entry: dict, config: dict) -> bool:
         entry.get("status") != "pending_independent_validation"
         or quality.get("independent_validation_passed") is not False
         or quality.get("solver_converged") is not True
-        or quality.get("sample_count", 0) < 3
     ):
         raise ValueError(f"{role}: selected pending entry is not a converged measured result")
     for name, source in entry["provenance"].items():
         if file_hash(resolve_from_root(source["path"])) != source["sha256"]:
             raise ValueError(f"{role}: changed calibration source: {name}")
+    if entry.get("calibration_method") == "rgbd_cube_reference_v1":
+        require_selected_cube_result(role, entry, reference_matrix)
+        return True
+    if quality.get("sample_count", 0) < 3:
+        raise ValueError(f"{role}: selected pending app result requires at least three fit observations")
     result = yaml.safe_load(resolve_from_root(entry["provenance"]["solver_result"]["path"]).read_text())
     if result.get("converged") is not True or not np.allclose(
         pose_matrix(result["camera_mount_to_camera"]), entry["T_leftbase_optical"], rtol=0, atol=1e-12

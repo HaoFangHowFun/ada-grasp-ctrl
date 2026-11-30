@@ -1,0 +1,105 @@
+"""Offline exploratory cube fit from explicit corners and RGB-D; no active writes."""
+from pathlib import Path
+import json
+import cv2
+import numpy as np
+from scipy.optimize import least_squares
+from scipy.spatial.transform import Rotation
+
+ROOT = Path(__file__).resolve().parent
+# Right-handed cube axes: +X red, +Y white, +Z green.
+VERTICES = dict(A=[-.5,.5,.5], B=[.5,.5,.5], C=[.5,-.5,.5], D=[-.5,-.5,.5],
+                a=[-.5,.5,-.5], b=[.5,.5,-.5], c=[.5,-.5,-.5], d=[-.5,-.5,-.5])
+FACES = dict(green=('ABCD',2,1), yellow=('DCcd',1,-1), orange=('DAad',0,-1),
+             white=('BAab',1,1), red=('CBbc',0,1))
+ANNOTATIONS = {
+ 'capture_01':{
+  'fixed': dict(A=[336,252],B=[371,232],C=[403,261],D=[365,283],a=[335,282],d=[364,310],c=[399,289]),
+  'wrist_left':dict(B=[148,237],A=[282,241],a=[278,375],b=[138,381]),
+  'wrist_right':dict(C=[408,236],B=[549,232],b=[556,374],c=[408,363])},
+ 'capture_02':{
+  'fixed':dict(A=[354,240],B=[401,243],C=[400,281],D=[352,277],d=[349,305],c=[396,310]),
+  'wrist_left':dict(B=[121,245],A=[210,239],D=[284,253],b=[114,367],a=[208,379],d=[282,359]),
+  'wrist_right':dict(C=[370,244],B=[461,229],A=[540,241],c=[371,355],b=[464,375],a=[547,361])}}
+
+
+def fit(capture,role,annotation):
+    """Fit RGB corners and robust depth face samples; independently estimate scale."""
+    meta=json.loads((ROOT/capture/'capture/cameras.json').read_text())[role]
+    raw=np.load(ROOT/capture/f'capture/{role}.npz')
+    K=np.array(meta['color_info']['k']).reshape(3,3); dist=np.array(meta['color_info']['d'])
+    T=raw['T_color_source']; pts=raw['points_source_m']@T[:3,:3].T+T[:3,3]
+    uv=cv2.projectPoints(pts,np.zeros(3),np.zeros(3),K,dist)[0][:,0]
+    ij=np.rint(uv).astype(int)
+    valid=(ij[:,0]>=0)&(ij[:,0]<640)&(ij[:,1]>=0)&(ij[:,1]<480)&(pts[:,2]>0)
+    unit=np.array([VERTICES[k] for k in annotation],float)
+    pixels=np.array(list(annotation.values()),float)
+    ok,rvec,tvec=cv2.solvePnP(unit*.06,pixels,K,dist,flags=cv2.SOLVEPNP_ITERATIVE)
+    if not ok: raise RuntimeError('PnP failed')
+    rng=np.random.default_rng(10)
+    surfaces=[]; face_report={}
+    for name,(keys,axis,sign) in FACES.items():
+        if not all(k in annotation for k in keys): continue
+        poly=np.array([annotation[k] for k in keys],np.int32)
+        mask=np.zeros((480,640),np.uint8);cv2.fillConvexPoly(mask,poly,255)
+        mask=cv2.erode(mask,np.ones((7,7),np.uint8))
+        ids=np.flatnonzero(valid); ids=ids[mask[ij[ids,1],ij[ids,0]]>0]
+        p=pts[ids]
+        if len(p)<40: continue
+        best=np.zeros(len(p),bool)
+        for _ in range(200):
+            s=p[rng.choice(len(p),3,replace=False)]
+            n=np.cross(s[1]-s[0],s[2]-s[0]); norm=np.linalg.norm(n)
+            if norm<1e-10: continue
+            n/=norm; good=np.abs((p-s[0])@n)<.003
+            if good.sum()>best.sum(): best=good
+        q=p[best]
+        center=q.mean(axis=0); _,_,vh=np.linalg.svd(q-center,full_matrices=False)
+        n=vh[-1]
+        face_report[name]=dict(points=len(p),inlier_fraction=float(best.mean()),
+            plane_rms_mm=float(np.sqrt(np.mean(((q-center)@n)**2))*1000))
+        # A modest sample count keeps RGB corner and depth information balanced.
+        q=q[rng.choice(len(q),min(40,len(q)),replace=False)]
+        surfaces.append((axis,sign,q))
+    initial=np.r_[rvec.ravel(),tvec.ravel(),.06]
+    def residual(x,include_depth=True):
+        R=cv2.Rodrigues(x[:3])[0]; t=x[3:6]; edge=x[6]
+        prediction=cv2.projectPoints(unit*edge,x[:3],t,K,dist)[0][:,0]
+        result=[((prediction-pixels)/1.0).ravel()]
+        if include_depth:
+            for axis,sign,p in surfaces:
+                result.append(((p-t)@R[:,axis]-sign*edge/2)/.002)
+        return np.concatenate(result)
+    lower=np.r_[[-np.inf]*6,.04];upper=np.r_[[np.inf]*6,.08]
+    opt=least_squares(residual,initial,bounds=(lower,upper),loss='soft_l1',max_nfev=500)
+    if not opt.success or not np.isfinite(opt.x).all(): raise RuntimeError(opt.message)
+    R=cv2.Rodrigues(opt.x[:3])[0]; Tcube=np.eye(4);Tcube[:3,:3]=R;Tcube[:3,3]=opt.x[3:6]
+    predicted=cv2.projectPoints(unit*opt.x[6],opt.x[:3],opt.x[3:6],K,dist)[0][:,0]
+    depth_errors=np.concatenate([(p-opt.x[3:6])@R[:,axis]-sign*opt.x[6]/2 for axis,sign,p in surfaces])
+    result=dict(T_color_cube=Tcube.tolist(),edge_mm=float(opt.x[6]*1000),
+        reprojection_rms_px=float(np.sqrt(np.mean(np.sum((predicted-pixels)**2,axis=1)))),
+        depth_rms_mm=float(np.sqrt(np.mean(depth_errors**2))*1000),faces=face_report,
+        annotation_px=annotation,success=bool(opt.success))
+    im=raw['rgb'][:,:,::-1].copy()
+    for k,point,pr in zip(annotation,pixels,predicted):
+        xy=tuple(np.rint(point).astype(int));cv2.circle(im,xy,2,(0,255,255),-1)
+        cv2.circle(im,tuple(np.rint(pr).astype(int)),2,(255,0,255),1)
+        cv2.putText(im,k,xy,cv2.FONT_HERSHEY_SIMPLEX,.35,(255,255,255),1)
+    cv2.imwrite(str(ROOT/capture/f'{role}_fit.png'),im)
+    return result
+
+
+def main():
+    results={}
+    for capture,annotations in ANNOTATIONS.items():
+        results[capture]={}
+        for role,annotation in annotations.items():
+            result=fit(capture,role,annotation)
+            results[capture][role]=result
+            print(capture,role,{k:result[k] for k in ['edge_mm','reprojection_rms_px','depth_rms_mm']},flush=True)
+    report=dict(status='diagnostic_only',independently_verified=False,nominal_user_edge_mm=60,
+        corner_source='Manual approximate silhouette corners, estimated uncertainty about 1 pixel',
+        opposite_faces_confirmed_by_user=['white/yellow','red/orange'],fits=results)
+    (ROOT/'cube_fit_diagnostics.json').write_text(json.dumps(report,indent=2)+'\n')
+
+if __name__=='__main__': main()

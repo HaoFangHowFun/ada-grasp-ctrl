@@ -1,0 +1,256 @@
+{
+  "status": "fixed_extrinsics_new_position_crosscheck",
+  "calibration_refit": false,
+  "candidate_sha256": "255c95ad57714e8cc6589a1e28745320c8049d66704d383c27b3f1cf7ecdf158",
+  "independently_verified": false,
+  "cube_displacement_from_fit_pose_mm": 118.42137396879907,
+  "fits": {
+    "fixed": {
+      "T_color_cube": [
+        [
+          0.9957389467794617,
+          0.08978243427617602,
+          0.021049094089111396,
+          0.025008272926673503
+        ],
+        [
+          0.08112802911009961,
+          -0.7443580285747645,
+          -0.6628343444549329,
+          0.12410676007916878
+        ],
+        [
+          -0.043842818787561556,
+          0.6617176435548127,
+          -0.7484701513414058,
+          0.6409139286967085
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "edge_mm": 55.46650276206224,
+      "reprojection_rms_px": 1.8279032682859169,
+      "depth_rms_mm": 1.1538671078065696,
+      "faces": {
+        "green": {
+          "points": 1931,
+          "inlier_fraction": 0.9968928016571724,
+          "plane_rms_mm": 0.7842796154262011
+        },
+        "yellow": {
+          "points": 1075,
+          "inlier_fraction": 1.0,
+          "plane_rms_mm": 0.9754792964565001
+        }
+      },
+      "annotation_px": {
+        "A": [
+          318,
+          318
+        ],
+        "B": [
+          371,
+          322
+        ],
+        "C": [
+          370,
+          367
+        ],
+        "D": [
+          315,
+          363
+        ],
+        "d": [
+          313,
+          390
+        ],
+        "c": [
+          364,
+          394
+        ]
+      },
+      "success": true
+    },
+    "wrist_left": {
+      "T_color_cube": [
+        [
+          -0.8861452747959283,
+          -0.4633746373425065,
+          0.005522447333330571,
+          0.026110657561582807
+        ],
+        [
+          0.06653841700246621,
+          -0.13902177739126043,
+          -0.9880514078092196,
+          0.0518101592922106
+        ],
+        [
+          0.45860570321317934,
+          -0.8751896313820654,
+          0.15402570597685916,
+          0.282751123494672
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "edge_mm": 56.0994814358902,
+      "reprojection_rms_px": 1.181641289143005,
+      "depth_rms_mm": 0.919830194353079,
+      "faces": {
+        "orange": {
+          "points": 1391,
+          "inlier_fraction": 1.0,
+          "plane_rms_mm": 0.7936144361589029
+        },
+        "white": {
+          "points": 4412,
+          "inlier_fraction": 0.9038984587488668,
+          "plane_rms_mm": 1.3101493708680207
+        }
+      },
+      "annotation_px": {
+        "B": [
+          300,
+          263
+        ],
+        "A": [
+          377,
+          261
+        ],
+        "D": [
+          401,
+          268
+        ],
+        "b": [
+          299,
+          348
+        ],
+        "a": [
+          378,
+          352
+        ],
+        "d": [
+          402,
+          341
+        ]
+      },
+      "success": true
+    },
+    "wrist_right": {
+      "T_color_cube": [
+        [
+          -0.8471954354098545,
+          0.5310430163939088,
+          0.015912540965092425,
+          0.03195260509318539
+        ],
+        [
+          -0.08669621973327607,
+          -0.10863630310566019,
+          -0.9902938549397822,
+          0.049764329038467295
+        ],
+        [
+          -0.5241599562201089,
+          -0.8403519907674364,
+          0.1380756021480245,
+          0.30297424375784543
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "edge_mm": 56.072827463251144,
+      "reprojection_rms_px": 0.985559830775545,
+      "depth_rms_mm": 1.4358404297050031,
+      "faces": {
+        "white": {
+          "points": 2891,
+          "inlier_fraction": 0.9128329297820823,
+          "plane_rms_mm": 1.298711189414023
+        },
+        "red": {
+          "points": 2769,
+          "inlier_fraction": 0.9447453954496208,
+          "plane_rms_mm": 1.3026048702662743
+        }
+      },
+      "annotation_px": {
+        "C": [
+          309,
+          258
+        ],
+        "B": [
+          351,
+          253
+        ],
+        "A": [
+          411,
+          259
+        ],
+        "c": [
+          308,
+          331
+        ],
+        "b": [
+          351,
+          338
+        ],
+        "a": [
+          411,
+          333
+        ]
+      },
+      "success": true
+    }
+  },
+  "cameras": {
+    "wrist_left": {
+      "original": {
+        "cube_center_disagreement_mm": 13.522883027688227,
+        "cube_rotation_disagreement_deg": 4.030987726088817
+      },
+      "candidate": {
+        "cube_center_disagreement_mm": 3.580519870532517,
+        "cube_rotation_disagreement_deg": 2.1780668472045717
+      }
+    },
+    "wrist_right": {
+      "original": {
+        "cube_center_disagreement_mm": 69.64610799070475,
+        "cube_rotation_disagreement_deg": 1.4603797363204478
+      },
+      "candidate": {
+        "cube_center_disagreement_mm": 3.311716863312056,
+        "cube_rotation_disagreement_deg": 0.7128284670079172
+      }
+    }
+  },
+  "notes": [
+    "Only object poses fitted for measuring disagreement; no camera alignment optimization.",
+    "Approximate manual corner annotations; cube-model errors are not certified calibration accuracy."
+  ],
+  "input_sha256": {
+    "capture/cameras.json": "de7d2d124c231c1332f08773f6de312981116fd6d40d856a3cef9c0c474bf3b0",
+    "capture/fixed.npz": "ed1992c672337c8022c10c9c872daf45bebe6a39b200477c3e9fb390b4446316",
+    "capture/wrist_left.npz": "d196aa19ab29c0e1db119ef1227ecbfef4f5cb9d6b2613bbfd64707f9800ded3",
+    "capture/wrist_right.npz": "b846cc053bfa8b491cd6c62224c1d1b8be17df8427abefdd0b60f2409ca6fc3c"
+  },
+  "observation_id": "capture_03",
+  "source_report": {
+    "path": "output/cube_alignment_20261129_171950/capture_03/validation_report.json",
+    "sha256": "11368ca427fd22eab2de314767b48c07afbc50083ab0bcddda5a496785203b62"
+  }
+}

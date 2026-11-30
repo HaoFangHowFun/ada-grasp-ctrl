@@ -1,0 +1,35 @@
+{
+  "focused_tests": {
+    "stationary_install": {
+      "run": 11,
+      "passed": 11
+    },
+    "multi_camera_conda": {
+      "run": 19,
+      "passed": 17,
+      "skipped": 2
+    },
+    "multi_camera_system": {
+      "run": 19,
+      "passed": 17,
+      "skipped": 2
+    },
+    "unified_calibration": {
+      "run": 10,
+      "passed": 10
+    }
+  },
+  "full_suite": {
+    "run": 809,
+    "passed": 717,
+    "failures": 2,
+    "skipped": 90,
+    "known_failure_names": [
+      "test_one_viewer_target_planning_packet_preview_and_readonly_execution_gate",
+      "test_real_calibrated_model_selection_and_complete_plan_without_physics"
+    ]
+  },
+  "passive_observation": "All three streams captured and formal transforms loaded; ROI extraction stopped because the cube had been removed from the prior ROI.",
+  "robot_commands_sent": false,
+  "active_master_sha256": "14d281b8b1393b4b019b2231418be2a9feefd9f85be692d4bef865339b80319a"
+}

@@ -1,0 +1,98 @@
+{
+  "status": "candidate_only_not_accepted",
+  "fit_capture": "capture_02",
+  "check_capture": "capture_01",
+  "reference_frame": "left_base_link",
+  "transform_direction": "color_optical_to_reference",
+  "unit": "m",
+  "independently_verified": false,
+  "ego_transform_changed": false,
+  "cameras": {
+    "wrist_left": {
+      "T_world_color": [
+        [
+          -0.4517547284578539,
+          -0.12704130720033135,
+          -0.883050492090233,
+          0.6994738464016591
+        ],
+        [
+          0.8916006393997732,
+          -0.0987734069810933,
+          -0.4419186733950762,
+          -0.35464527621263625
+        ],
+        [
+          -0.031079979695736355,
+          -0.9869672336699833,
+          0.15789146437959944,
+          -0.08189137502854787
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "calibrated_optical_frame": "wrist_left_color_optical_frame",
+      "camera_origin_change_mm": 1.92463526978748,
+      "rotation_change_deg": 2.5896948398225605,
+      "check_cube_center_error_before_mm": 6.106715966579106,
+      "check_cube_center_error_after_mm": 2.1301326030836396,
+      "check_cube_rotation_error_before_deg": 1.535527701265123,
+      "check_cube_rotation_error_after_deg": 1.5379055147705722,
+      "two_pose_camera_origin_difference_mm": 4.503537431723463,
+      "two_pose_camera_rotation_difference_deg": 1.537905514770573
+    },
+    "wrist_right": {
+      "T_world_color": [
+        [
+          0.5219394827783577,
+          -0.11922495626821937,
+          -0.8446091321551659,
+          0.677159525858088
+        ],
+        [
+          0.8529697395226854,
+          0.0675325571890522,
+          0.517573161184108,
+          -0.6487881976008905
+        ],
+        [
+          -0.00466902298811491,
+          -0.9905678995012656,
+          0.1369431878626605,
+          -0.07744117287525869
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "calibrated_optical_frame": "wrist_right_color_optical_frame",
+      "camera_origin_change_mm": 66.9140087870044,
+      "rotation_change_deg": 0.7577817103901927,
+      "check_cube_center_error_before_mm": 69.04069928167264,
+      "check_cube_center_error_after_mm": 1.497104156215529,
+      "check_cube_rotation_error_before_deg": 2.970475933519503,
+      "check_cube_rotation_error_after_deg": 2.404181583720101,
+      "two_pose_camera_origin_difference_mm": 7.556860873120347,
+      "two_pose_camera_rotation_difference_deg": 2.4041815837200984
+    }
+  },
+  "input_sha256": {
+    "calibration_original.json": "b5ad7d15b38feb76e243c400344ff5a86b5035ad14a6994b64f7e13f3a400a1e",
+    "cube_fit_diagnostics.json": "611e05766b477c253c4e02716df38bb679ec9cec236f88644b4e746a9b9bf129",
+    "capture_01/capture/cameras.json": "f351a33aca5dbb4e263a4d5fdbeb9562bf88bb1778fef00a8e57eacfc9f4acf8",
+    "capture_01/capture/fixed.npz": "5a44eb5a06ac9ff5c0c76a6b7c2dba0e2b9a3f5eb470fba885356e05a7a6481a",
+    "capture_01/capture/wrist_left.npz": "873e49633bfd3a2a60368090155f6fcd81f3dc71bd2b9e88418a9710738978b3",
+    "capture_01/capture/wrist_right.npz": "c779fa50f2cd65b6aa0bb6e13e12a23851be9b498bbc1b8ec80de929f37fa3e4",
+    "capture_02/capture/cameras.json": "e3f0995472c36d2d85ba1a58cf8f4ad2b24d040dad41cc54cee93299c3c4d2af",
+    "capture_02/capture/fixed.npz": "691bdce38d70b9f724fb2202ec5518fc3817410a6d9f2d0939561d2f5153f425",
+    "capture_02/capture/wrist_left.npz": "8fe5fcbe9101525e549a6ad3295f7583c55627762d4ab35c2f6fafa9f8a4353d",
+    "capture_02/capture/wrist_right.npz": "617933b84985e869e86d2e012d6f780dacb0d18a7e3653077d1edea06fdc1497"
+  }
+}

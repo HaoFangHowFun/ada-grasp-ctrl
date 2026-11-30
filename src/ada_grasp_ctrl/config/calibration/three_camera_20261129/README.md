@@ -1,5 +1,7 @@
 # Three stationary camera defaults — 2026-11-29
 
+Historical snapshot: the D405 entries were subsequently replaced by the operator-selected cube result in `../cube_d405_20261129/`. The D415 and table records here remain unchanged.
+
 The operator explicitly selected the new D415, left D405, and diagnostic right D405 results as pipeline defaults after reviewing the right-camera limitation. The active master JSON stores optical-to-left-base matrices; the three matrix YAMLs here are readable exports of the same values. Robot base and hand-mount geometry is unchanged.
 
 All three results remain pending independent validation. The right D405 has nearly single-axis fit poses and weakly constrained translation: coupled 10 cm shifts leave the training reprojection error almost unchanged. The existing exact-entry pending policy selects only these two D405 entries; no validation threshold or loader was weakened. See right_feasibility.json. The physically implausible earlier right result was not installed.

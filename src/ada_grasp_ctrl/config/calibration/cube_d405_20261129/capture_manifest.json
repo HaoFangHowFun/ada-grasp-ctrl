@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "captures": {
+    "capture_01": {
+      "capture/cameras.json": {
+        "path": "output/cube_alignment_20261129_171950/capture_01/capture/cameras.json",
+        "sha256": "f351a33aca5dbb4e263a4d5fdbeb9562bf88bb1778fef00a8e57eacfc9f4acf8"
+      },
+      "capture/fixed.npz": {
+        "path": "output/cube_alignment_20261129_171950/capture_01/capture/fixed.npz",
+        "sha256": "5a44eb5a06ac9ff5c0c76a6b7c2dba0e2b9a3f5eb470fba885356e05a7a6481a"
+      },
+      "capture/wrist_left.npz": {
+        "path": "output/cube_alignment_20261129_171950/capture_01/capture/wrist_left.npz",
+        "sha256": "873e49633bfd3a2a60368090155f6fcd81f3dc71bd2b9e88418a9710738978b3"
+      },
+      "capture/wrist_right.npz": {
+        "path": "output/cube_alignment_20261129_171950/capture_01/capture/wrist_right.npz",
+        "sha256": "c779fa50f2cd65b6aa0bb6e13e12a23851be9b498bbc1b8ec80de929f37fa3e4"
+      },
+      "capture_report": {
+        "path": "output/cube_alignment_20261129_171950/capture_01/run_report.json",
+        "sha256": "2fdc953391c896d6bd77bbd6bdeffc6f5cfd6bc198e9914978bc1366d0496585"
+      }
+    },
+    "capture_02": {
+      "capture/cameras.json": {
+        "path": "output/cube_alignment_20261129_171950/capture_02/capture/cameras.json",
+        "sha256": "e3f0995472c36d2d85ba1a58cf8f4ad2b24d040dad41cc54cee93299c3c4d2af"
+      },
+      "capture/fixed.npz": {
+        "path": "output/cube_alignment_20261129_171950/capture_02/capture/fixed.npz",
+        "sha256": "691bdce38d70b9f724fb2202ec5518fc3817410a6d9f2d0939561d2f5153f425"
+      },
+      "capture/wrist_left.npz": {
+        "path": "output/cube_alignment_20261129_171950/capture_02/capture/wrist_left.npz",
+        "sha256": "8fe5fcbe9101525e549a6ad3295f7583c55627762d4ab35c2f6fafa9f8a4353d"
+      },
+      "capture/wrist_right.npz": {
+        "path": "output/cube_alignment_20261129_171950/capture_02/capture/wrist_right.npz",
+        "sha256": "617933b84985e869e86d2e012d6f780dacb0d18a7e3653077d1edea06fdc1497"
+      },
+      "capture_report": {
+        "path": "output/cube_alignment_20261129_171950/capture_02/run_report.json",
+        "sha256": "f249b0e30ded24d1d526a9a48372e9fc15083b9faee191fb75f182daa1c392e4"
+      }
+    },
+    "capture_03": {
+      "capture/cameras.json": {
+        "path": "output/cube_alignment_20261129_171950/capture_03/capture/cameras.json",
+        "sha256": "de7d2d124c231c1332f08773f6de312981116fd6d40d856a3cef9c0c474bf3b0"
+      },
+      "capture/fixed.npz": {
+        "path": "output/cube_alignment_20261129_171950/capture_03/capture/fixed.npz",
+        "sha256": "ed1992c672337c8022c10c9c872daf45bebe6a39b200477c3e9fb390b4446316"
+      },
+      "capture/wrist_left.npz": {
+        "path": "output/cube_alignment_20261129_171950/capture_03/capture/wrist_left.npz",
+        "sha256": "d196aa19ab29c0e1db119ef1227ecbfef4f5cb9d6b2613bbfd64707f9800ded3"
+      },
+      "capture/wrist_right.npz": {
+        "path": "output/cube_alignment_20261129_171950/capture_03/capture/wrist_right.npz",
+        "sha256": "b846cc053bfa8b491cd6c62224c1d1b8be17df8427abefdd0b60f2409ca6fc3c"
+      },
+      "capture_report": {
+        "path": "output/cube_alignment_20261129_171950/capture_03/run_report.json",
+        "sha256": "ead05216da104f46696586ae469079b76fb79d73916716d2421d248b5ccf2dcc"
+      }
+    }
+  }
+}

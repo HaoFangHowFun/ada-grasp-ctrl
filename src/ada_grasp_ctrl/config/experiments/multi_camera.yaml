@@ -29,9 +29,9 @@ cameras:
     min_depth_m: 0.07
     max_depth_m: 0.5
 
-# Operator selected the 2026-11-29 results before independent validation.
-# Right D405 translation is weakly constrained; see three_camera_20261129/right_feasibility.json.
+# Operator selected the cube RGB-D result after a separate-position check.
+# Full independent validation remains pending; see cube_d405_20261129/README.md.
 # Exact entry hashes prevent this policy from accepting a different result.
 accepted_pending_calibrations:
-  wrist_left: 90ba858bf9393f88303c6ca0fc3566455917737197554fc27cd763638c6929a0
-  wrist_right: ab15d87feab6e25a52ce93a6d7643ac0d7915d9bec8c6f913e3c7daae2d7dc0a
+  wrist_left: 0516c952653deea287fccadc41f35f2fe2fb0764c3772058b9e78a83c8366db9
+  wrist_right: 5b2ca40326222dbaa84e87b1901d6d0aec8f09d6fd1cda689cfd506d33c2e0ef

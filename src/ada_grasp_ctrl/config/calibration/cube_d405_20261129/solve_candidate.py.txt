@@ -1,0 +1,49 @@
+"""Derive diagnostic D405 transforms from pose 02; check on pose 01."""
+from pathlib import Path
+import hashlib
+import json
+import numpy as np
+from scipy.spatial.transform import Rotation
+from ada_grasp_ctrl.experiments.multi_camera import load_config
+from ada_grasp_ctrl.experiments.multi_camera_calibration import load_cameras
+
+r=Path(__file__).resolve().parent
+fits=json.loads((r/'cube_fit_diagnostics.json').read_text())['fits']
+cameras=load_cameras(r/'calibration_original.json',load_config(Path('src/ada_grasp_ctrl/config/experiments/multi_camera.yaml')))
+W=cameras['fixed']['matrix']
+report={'status':'candidate_only_not_accepted','fit_capture':'capture_02','check_capture':'capture_01',
+        'reference_frame':'left_base_link','transform_direction':'color_optical_to_reference','unit':'m',
+        'independently_verified':False,'ego_transform_changed':False,'cameras':{}}
+
+def angle(A,B):
+    return float(np.rad2deg(Rotation.from_matrix(A[:3,:3].T@B[:3,:3]).magnitude()))
+
+for role in ['wrist_left','wrist_right']:
+    fitted={}
+    for cap in ['capture_01','capture_02']:
+        fitted[cap]=W@np.array(fits[cap]['fixed']['T_color_cube'])@np.linalg.inv(fits[cap][role]['T_color_cube'])
+    new=fitted['capture_02'];old=cameras[role]['matrix']
+    if cameras[role]['calibrated_optical_frame'].endswith('depth_optical_frame'):
+        raw=np.load(r/f'capture_02/capture/{role}.npz');old=old@np.linalg.inv(raw['T_color_source'])
+    assert np.isfinite(new).all() and np.allclose(new[3],[0,0,0,1])
+    assert np.allclose(new[:3,:3].T@new[:3,:3],np.eye(3),atol=1e-8)
+    assert abs(np.linalg.det(new[:3,:3])-1)<1e-8
+    fixed1=W@np.array(fits['capture_01']['fixed']['T_color_cube'])
+    pred1=new@np.array(fits['capture_01'][role]['T_color_cube'])
+    old1=old@np.array(fits['capture_01'][role]['T_color_cube'])
+    report['cameras'][role]={
+        'T_world_color':new.tolist(),'calibrated_optical_frame':role+'_color_optical_frame',
+        'camera_origin_change_mm':float(np.linalg.norm(new[:3,3]-old[:3,3])*1000),
+        'rotation_change_deg':angle(old,new),
+        'check_cube_center_error_before_mm':float(np.linalg.norm(old1[:3,3]-fixed1[:3,3])*1000),
+        'check_cube_center_error_after_mm':float(np.linalg.norm(pred1[:3,3]-fixed1[:3,3])*1000),
+        'check_cube_rotation_error_before_deg':angle(old1,fixed1),
+        'check_cube_rotation_error_after_deg':angle(pred1,fixed1),
+        'two_pose_camera_origin_difference_mm':float(np.linalg.norm(new[:3,3]-fitted['capture_01'][:3,3])*1000),
+        'two_pose_camera_rotation_difference_deg':angle(new,fitted['capture_01'])}
+files=[r/'calibration_original.json',r/'cube_fit_diagnostics.json']
+for cap in ['capture_01','capture_02']:
+    files.extend(sorted((r/cap/'capture').glob('*')))
+report['input_sha256']={str(p.relative_to(r)):hashlib.sha256(p.read_bytes()).hexdigest() for p in files if p.is_file()}
+(r/'candidate_extrinsics.json').write_text(json.dumps(report,indent=2)+'\n')
+print('Candidate transforms checked; active calibration untouched.')

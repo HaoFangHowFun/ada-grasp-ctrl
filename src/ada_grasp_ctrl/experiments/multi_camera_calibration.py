@@ -47,7 +47,7 @@ def load_cameras(path: Path, config: dict) -> dict:
         quality = entry.get("quality", {})
         from .stationary_camera_install import pending_entry_allowed
 
-        if pending_entry_allowed(role, entry, config):
+        if pending_entry_allowed(role, entry, config, calibration["camera"]):
             if entry.get("mounting") != "stationary":
                 raise ValueError(f"{role}: calibration must describe a stationary camera")
             cameras[role] = dict(

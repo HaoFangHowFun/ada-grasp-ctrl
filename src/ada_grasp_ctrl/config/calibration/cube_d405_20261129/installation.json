@@ -1,0 +1,30 @@
+{
+  "status": "installed_operator_selected_pending_cube_calibration",
+  "recorded_at_utc": "2026-11-30T01:44:08.117952+00:00",
+  "active_master": {
+    "path": "src/ada_grasp_ctrl/config/calibration/dual_system_calibration.json",
+    "sha256": "14d281b8b1393b4b019b2231418be2a9feefd9f85be692d4bef865339b80319a"
+  },
+  "active_config": {
+    "path": "src/ada_grasp_ctrl/config/experiments/multi_camera.yaml",
+    "sha256": "13a863642385763da49d8c4d4e5f4fbcb87c48df74588fb958458ad79f3b3185"
+  },
+  "previous_master": {
+    "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/previous_calibration.json",
+    "sha256": "b5ad7d15b38feb76e243c400344ff5a86b5035ad14a6994b64f7e13f3a400a1e"
+  },
+  "previous_config": {
+    "path": "src/ada_grasp_ctrl/config/calibration/cube_d405_20261129/previous_multi_camera.yaml",
+    "sha256": "0a79eb84a6346851d377e1992fc251fa0095ade2746dbb3452a7c2479d542ca2"
+  },
+  "candidate_sha256": "255c95ad57714e8cc6589a1e28745320c8049d66704d383c27b3f1cf7ecdf158",
+  "ego_and_all_non_d405_fields_unchanged": true,
+  "table_files_changed": false,
+  "table_compatibility_verified": true,
+  "independent_validation_passed": false,
+  "robot_commands_sent": false,
+  "accepted_pending_calibrations": {
+    "wrist_left": "0516c952653deea287fccadc41f35f2fe2fb0764c3772058b9e78a83c8366db9",
+    "wrist_right": "5b2ca40326222dbaa84e87b1901d6d0aec8f09d6fd1cda689cfd506d33c2e0ef"
+  }
+}

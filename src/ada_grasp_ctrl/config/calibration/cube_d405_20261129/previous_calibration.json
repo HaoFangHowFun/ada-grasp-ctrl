@@ -1,0 +1,721 @@
+{
+  "schema_version": 1,
+  "calibration_id": "dual_crx_sharpa_three_camera_20261129_operator_selected_v1",
+  "status": "configuration_pending_physical_validation",
+  "conventions": {
+    "world_frame": "leftbase",
+    "world_frame_definition": "FANUC left CRX base_link; verify URDF and ROS frame aliases at deployment",
+    "transform": "T_A_B maps a point expressed in B into frame A",
+    "length_unit": "m",
+    "angle_unit": "rad",
+    "rotation_order": "fixed-axis URDF roll-pitch-yaw (Rz(yaw) @ Ry(pitch) @ Rx(roll))",
+    "camera_frame": "D415 color optical frame (x right, y down, z forward)"
+  },
+  "authoritative": {
+    "dual_crx": {
+      "T_leftbase_rightbase": {
+        "xyz_m": [
+          0.03340744,
+          -0.99546257,
+          0.0109306
+        ],
+        "rpy_rad": [
+          0.01335405,
+          -0.02065696,
+          -1.54875984
+        ],
+        "matrix_4x4": [
+          [
+            0.02203000228,
+            0.999661986348,
+            -0.01380550795,
+            0.03340744
+          ],
+          [
+            -0.999543910838,
+            0.022308497917,
+            0.020354390859,
+            -0.99546257
+          ],
+          [
+            0.020655490943,
+            0.01335080413,
+            0.999697507611,
+            0.0109306
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "source": "operator-confirmed current dual_crx.urdf.xacro right_xyz/right_rpy"
+      }
+    },
+    "camera": {
+      "device": "Intel RealSense D415",
+      "serial": "347322060270",
+      "calibrated_resolution_wh": [
+        640,
+        480
+      ],
+      "T_leftbase_color_optical": {
+        "matrix_4x4": [
+          [
+            0.10346475249568003,
+            -0.7432753611325007,
+            0.6609362923341089,
+            0.09998506670379287
+          ],
+          [
+            -0.9941254194651827,
+            -0.09850726135990924,
+            0.04484383828961591,
+            -0.45485962471288216
+          ],
+          [
+            0.0317757039919237,
+            -0.661693325486,
+            -0.7491009595796128,
+            0.4740714180522582
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "source": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/ego_result.yaml",
+        "method": "ROS-Industrial 1.2.0 static-camera hand-eye; board attached to right_ee_mount; 21 saved observations",
+        "residual_px_at_calibration": 0.44894734025001526
+      },
+      "color_intrinsics_at_calibrated_resolution": {
+        "K": [
+          [
+            604.843505859375,
+            0.0,
+            318.17645263671875
+          ],
+          [
+            0.0,
+            603.6815185546875,
+            240.41650390625
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "dist": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "model": "plumb_bob"
+      },
+      "stereo_baseline_m": 0.0549679659307003,
+      "T_color_from_ir_left": [
+        [
+          0.9999997615814209,
+          -0.0002205386699642986,
+          0.0006982331979088485,
+          0.015008167363703251
+        ],
+        [
+          0.00022557750344276428,
+          0.9999738931655884,
+          -0.007224715780466795,
+          1.5383370737254154e-06
+        ],
+        [
+          -0.0006966216606087983,
+          0.007224871311336756,
+          0.9999736547470093,
+          -0.0003754052158910781
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "historical_intrinsics_before_20261129": {
+        "calibrated_resolution_wh": [
+          1280,
+          720
+        ],
+        "color_intrinsics_at_calibrated_resolution": {
+          "K": [
+            [
+              907.2652587890625,
+              0.0,
+              637.2646484375
+            ],
+            [
+              0.0,
+              905.5222778320312,
+              360.624755859375
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "dist": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "model": "inverse_brown_conrady, all coefficients 0"
+        },
+        "ir_left_intrinsics_at_calibrated_resolution": {
+          "K": [
+            [
+              908.2506713867188,
+              0.0,
+              635.8665161132812
+            ],
+            [
+              0.0,
+              908.2506713867188,
+              357.0548095703125
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "dist": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "note": "IR streams are rectified by the device"
+        }
+      },
+      "status": "pending_independent_validation",
+      "reference_frame": "left_base_link",
+      "calibrated_optical_frame": "fixed_color_optical_frame",
+      "target_mount_frame": "right_ee_mount",
+      "T_target_mount_board": [
+        [
+          -0.0032381355489212726,
+          0.010998651221729272,
+          0.9999342699145127,
+          0.011252415188985954
+        ],
+        [
+          0.024010662298664665,
+          0.9996520844291803,
+          -0.010917792468001026,
+          -0.3336931137960849
+        ],
+        [
+          -0.99970645820368,
+          0.023973730783872788,
+          -0.003501093851369097,
+          0.09188623743044409
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "quality": {
+        "solver_converged": true,
+        "independent_validation_passed": false,
+        "sample_count": 21,
+        "validation_count": 0,
+        "fit_reprojection_rms_px": 0.44894734025001526
+      },
+      "provenance": {
+        "solver_result": {
+          "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/ego_result.yaml",
+          "sha256": "86f08230768a091ba513334f5525b4c7e02f09cffe36e0a049ca5b8e1037932c"
+        },
+        "app_config": {
+          "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/ego_config.yaml",
+          "sha256": "264f1fcde847229361d233211093b859bf5d0cf35755d433d1fb44405762804d"
+        },
+        "app_manifest": {
+          "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/ego_manifest.json",
+          "sha256": "ab8cc92850dd43708f8a30f5cdebfedc3d50d371ad62ebfb2c086e12354aee25"
+        },
+        "camera_info_record": {
+          "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/ego_camera_info_record.yaml",
+          "sha256": "58476f57bab32048f87d75abb56d52d2c0f0783ebcae9d0cbf9f28fb8977a247"
+        },
+        "board_config": {
+          "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/board.yaml",
+          "sha256": "fc607989f3002e97157231e46ab0185049950e4ed742f257137b00099d3d405f"
+        },
+        "camera_serial_mapping": {
+          "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/camera_serials.yaml",
+          "sha256": "d885cf7f8389b6e20ce4140514199bb2b205f6718610d95357b6ac661b6a3f38"
+        }
+      }
+    },
+    "hand_mounts": {
+      "frame_from": "FANUC ee_mount/flange",
+      "frame_to": "Sharpa hand mount; confirm exact URDF child link name on deployment",
+      "left": {
+        "xyz_m": [
+          -0.00149,
+          0.0016,
+          0.00239
+        ],
+        "rpy_rad": [
+          2.24123,
+          1.50697,
+          2.24087
+        ],
+        "matrix_4x4": [
+          [
+            -0.039612032,
+            0.00135086,
+            0.999214222,
+            -0.00149
+          ],
+          [
+            0.049991579,
+            0.99874944,
+            0.000631593,
+            0.0016
+          ],
+          [
+            -0.997963791,
+            0.049977315,
+            -0.039630027,
+            0.00239
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "fit_mean_rms_mm": 2.7
+      },
+      "right": {
+        "xyz_m": [
+          0.00396,
+          0.00068,
+          -0.00192
+        ],
+        "rpy_rad": [
+          0.34037,
+          -1.53028,
+          2.78902
+        ],
+        "matrix_4x4": [
+          [
+            -0.038013662,
+            -0.012459469,
+            0.999199541,
+            0.00396
+          ],
+          [
+            0.013987001,
+            -0.999830943,
+            -0.011935219,
+            0.00068
+          ],
+          [
+            0.999179326,
+            0.013522104,
+            0.038181506,
+            -0.00192
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "fit_mean_rms_mm": 2.75
+      }
+    },
+    "stationary_cameras": {
+      "wrist_left": {
+        "serial": "260522275388",
+        "calibrated_optical_frame": "wrist_left_color_optical_frame",
+        "reference_frame": "left_base_link",
+        "transform_direction": "optical_to_leftbase",
+        "unit": "m",
+        "mounting": "stationary",
+        "status": "pending_independent_validation",
+        "T_leftbase_optical": [
+          [
+            -0.41356406727292366,
+            -0.14055215797342602,
+            -0.8995609224225396,
+            0.6999906874130091
+          ],
+          [
+            0.9103234414208884,
+            -0.08186009834411906,
+            -0.4057217720294561,
+            -0.3561685751386207
+          ],
+          [
+            -0.01661307498049308,
+            -0.9866833408891145,
+            0.16180231936405692,
+            -0.08294809479877613
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "target_mount_frame": "right_ee_mount",
+        "T_target_mount_board": [
+          [
+            0.005825980994512647,
+            0.040831170777967433,
+            0.9991490746822278,
+            0.005338516283766287
+          ],
+          [
+            0.024609568253481005,
+            0.9988575583536552,
+            -0.04096275466996398,
+            -0.3318768250432075
+          ],
+          [
+            -0.9996801623998692,
+            0.024827275578984773,
+            0.0048144876670637715,
+            0.08847438882414814
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "quality": {
+          "solver_converged": true,
+          "independent_validation_passed": false,
+          "sample_count": 16,
+          "validation_count": 0,
+          "final_cost_per_obs": 0.029389016130030973,
+          "saved_sample_count": 21,
+          "fit_observation_indices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            18,
+            19,
+            20
+          ],
+          "all_saved_images_reprojection_rms_px": 0.34670553
+        },
+        "provenance": {
+          "solver_result": {
+            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/left_result.yaml",
+            "sha256": "a2e55f5eddca10319dbf7f5d80c9089dd5a95e6ca1e8ec0d6070b224e1a48fa2"
+          },
+          "board_config": {
+            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/board.yaml",
+            "sha256": "fc607989f3002e97157231e46ab0185049950e4ed742f257137b00099d3d405f"
+          },
+          "session": {
+            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/left_session.json",
+            "sha256": "b47a638ef24bb6b5e5352b459b54f0ba8e145640aeb06c014c250e84d2d00242"
+          },
+          "app_config": {
+            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/left_config.yaml",
+            "sha256": "7c9835a7fb2ab3823e9a3e991b476834208c11db3331d4ea01d96922d172fb74"
+          },
+          "app_manifest": {
+            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/left_manifest.json",
+            "sha256": "b733f38f3ea7c288803bb2d0258d011311c6ee4423f302edd53419cd581cdf41"
+          },
+          "camera_context": {
+            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/left_context.json",
+            "sha256": "d93954dc39e13fab2e96414b267a4dcaba1b1356975f34576765728aea169e15"
+          },
+          "camera_serial_mapping": {
+            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/camera_serials.yaml",
+            "sha256": "d885cf7f8389b6e20ce4140514199bb2b205f6718610d95357b6ac661b6a3f38"
+          },
+          "previous_calibration": {
+            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/previous_calibration.json",
+            "sha256": "ff0d0fe2e51c82618ba8004b3e2a58ee20b67086cdcb57c194265a5013aaca27"
+          }
+        }
+      },
+      "wrist_right": {
+        "reference_frame": "left_base_link",
+        "transform_direction": "optical_to_leftbase",
+        "unit": "m",
+        "mounting": "stationary",
+        "status": "pending_independent_validation",
+        "target_mount_frame": "right_ee_mount",
+        "serial": "260522273536",
+        "calibrated_optical_frame": "wrist_right_color_optical_frame",
+        "T_leftbase_optical": [
+          [
+            0.5266573289537138,
+            -0.12713446623630775,
+            -0.8405170345413285,
+            0.68001037487225
+          ],
+          [
+            0.8499206361901037,
+            0.059745687167228945,
+            0.5235125261568486,
+            -0.5829024277766325
+          ],
+          [
+            -0.016339217776538906,
+            -0.9900844814255624,
+            0.1395197104452489,
+            -0.08877354096452632
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "T_target_mount_board": [
+          [
+            0.011332867769187016,
+            0.04797796815092716,
+            0.9987841011350925,
+            0.015624226731899686
+          ],
+          [
+            0.0259521985077907,
+            0.9984976631104898,
+            -0.04825867958723081,
+            -0.39725977482883706
+          ],
+          [
+            -0.9995989443275429,
+            0.02646755249356087,
+            0.010070708230420056,
+            0.07400907279096626
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "quality": {
+          "solver_converged": true,
+          "independent_validation_passed": false,
+          "sample_count": 9,
+          "saved_sample_count": 29,
+          "validation_count": 0,
+          "fit_observation_indices": [
+            2,
+            5,
+            9,
+            22,
+            24,
+            25,
+            26,
+            27,
+            28
+          ],
+          "final_cost_per_obs": 0.0762731006100233,
+          "fit_reprojection_rms_px": 0.5523520112037659,
+          "all_saved_images_reprojection_rms_px": 1.5369142293930054,
+          "normal_initializer_passed": false,
+          "weakly_constrained_translation": true,
+          "diagnostic_note": "Nearly single-axis fit poses: coupled 0.1 m camera/board shifts retain approximately the same training reprojection RMS. Operator explicitly selected this exact result as pipeline default after reviewing the limitation."
+        },
+        "provenance": {
+          "solver_result": {
+            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/right_result.yaml",
+            "sha256": "a60d1d65ebf2a869e34dd0a742c0b8c79c9e28d151b989fc4cb0cfbe36d47a8f"
+          },
+          "app_config": {
+            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/right_config.yaml",
+            "sha256": "1c6116c49638ff464d983e2001ce4d4c37d32af22a3cff940b5c1dde09f8d97f"
+          },
+          "app_manifest": {
+            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/right_manifest.json",
+            "sha256": "4738394e79b22cc6310c1d708ff64c72a7de6fe9ec98bcc0c24070ab8ec3e6d2"
+          },
+          "feasibility": {
+            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/right_feasibility.json",
+            "sha256": "e72ee6c47add10c77df80852e7c41c952b2f78ece1ba68ca75ae36fdf8e17151"
+          },
+          "board_config": {
+            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/board.yaml",
+            "sha256": "fc607989f3002e97157231e46ab0185049950e4ed742f257137b00099d3d405f"
+          },
+          "camera_serial_mapping": {
+            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/camera_serials.yaml",
+            "sha256": "d885cf7f8389b6e20ce4140514199bb2b205f6718610d95357b6ac661b6a3f38"
+          },
+          "previous_calibration": {
+            "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/previous_calibration.json",
+            "sha256": "ff0d0fe2e51c82618ba8004b3e2a58ee20b67086cdcb57c194265a5013aaca27"
+          }
+        }
+      }
+    }
+  },
+  "derived": {
+    "T_rightbase_color_optical": {
+      "matrix_4x4": [
+        [
+          0.9966076811351596,
+          0.0684203748736176,
+          -0.04573600555966455,
+          -0.5293232759022548
+        ],
+        [
+          0.08167656634803301,
+          -0.7540558109310485,
+          0.6517121853323865,
+          0.08479846458217419
+        ],
+        [
+          0.010102891269106646,
+          -0.6532369296842251,
+          -0.757086154466407,
+          0.47308522717301416
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "formula": "inverse(T_leftbase_rightbase) @ T_leftbase_color_optical",
+      "read_only_derived_value": true
+    }
+  },
+  "non_authoritative_measurements": {
+    "T_leftbase_rightbase_20261117": {
+      "matrix_4x4": [
+        [
+          0.027153826,
+          0.999546847,
+          -0.012991178,
+          0.033414915
+        ],
+        [
+          -0.999631256,
+          0.027149611,
+          -0.000500728,
+          -0.998481655
+        ],
+        [
+          -0.000147796,
+          0.012999984,
+          0.999915486,
+          0.002237088
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "reason": "Original calibration-file result differs from operator-confirmed deployed Xacro; diagnostic only",
+      "difference_from_authoritative": {
+        "translation_m": 0.00920283,
+        "rotation_deg": 1.227717
+      }
+    },
+    "T_rightbase_color_optical_20261117": {
+      "matrix_4x4": [
+        [
+          0.999659049,
+          0.023292459,
+          -0.011800321,
+          -0.518661223
+        ],
+        [
+          0.025391376,
+          -0.761800533,
+          0.647313854,
+          0.096557367
+        ],
+        [
+          0.006088041,
+          -0.647392778,
+          -0.762132224,
+          0.471023639
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "reason": "Measured relative to historical right-base estimate; never use for active frame conversion",
+      "difference_from_derived": {
+        "translation_m": 0.012723763,
+        "rotation_deg": 1.227717
+      }
+    }
+  },
+  "provenance": {
+    "camera_hand_measurement_date": "2026-11-17",
+    "camera_hand_measurement_id": "20261117T004106Z",
+    "camera_source_filename": "camera_hand_calibration_20261117.json",
+    "prior_ada_camera_file": "camera_extrinsics_20261107_640x480.json",
+    "right_base_override": "operator-confirmed latest right_xyz/right_rpy (current dual_crx.urdf.xacro)",
+    "prior_table_plane": "output/fixed_camera/table_recalibration_20261110_213933/fit/table_plane.json",
+    "notes": [
+      "Do not reuse the old table plane or calibration acceptance with a new camera transform without explicit revalidation",
+      "Do not use raw 1280x720 intrinsics for 640x480 captures; use live matching CameraInfo or validated intrinsics",
+      "Generated URDF, robot snapshots, TF and pipeline run artifacts must record this calibration file's SHA256 and reject stale outputs",
+      "This calibration does not authorize robot motion"
+    ],
+    "camera_recalibration_20261129": {
+      "source_directory": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129",
+      "operator_selected_pending_results": true,
+      "independent_validation_passed": false,
+      "right_d405_translation_uncertainty_acknowledged": true,
+      "previous_calibration": {
+        "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/previous_calibration.json",
+        "sha256": "ff0d0fe2e51c82618ba8004b3e2a58ee20b67086cdcb57c194265a5013aaca27"
+      },
+      "note": "Three camera defaults selected explicitly by the operator after review. Historical provenance fields describe previous calibrations. Existing table calibrations must be regenerated using the new D415 transform."
+    }
+  }
+}
