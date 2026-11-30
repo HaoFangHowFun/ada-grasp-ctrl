@@ -619,6 +619,26 @@ class MuJoCoPlanningTests(unittest.TestCase):
                 # The virtual margin is planning-only; physical support has its own 2 mm cap.
                 self.assertFalse(checker.observe(checker.data).forbidden)
             normal = np.array([0.2, -0.1, 1.0])
+            for gap in (0.099, 0.10, 0.11):
+                pose = checker.clearance_pose(sim.data, plane, gap)
+                checker.configure(
+                    q,
+                    "carry",
+                    pose,
+                    attachment=np.linalg.solve(wrist, pose),
+                    table_plane=plane,
+                    table_clearance=0.005,
+                    object_table_clearance=0.10,
+                )
+                violations = [
+                    row for row in checker.query(q).forbidden if row["category"] == "planning_table_clearance"
+                ]
+                object_violations = [row for row in violations if row["body"] == "object"]
+                self.assertEqual(bool(object_violations), gap < 0.10)
+                self.assertTrue(all(row["required_clearance_m"] == 0.10 for row in object_violations))
+                self.assertTrue(
+                    all(row["required_clearance_m"] == 0.005 for row in violations if row["body"] != "object")
+                )
             normal /= np.linalg.norm(normal)
             for body in ("left_J6_link", "left_thumb_elastomer", "right_J6_link"):
                 geom = next(

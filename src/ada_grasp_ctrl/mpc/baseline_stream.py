@@ -48,6 +48,7 @@ class BaselineStream:
         self.velocity = (0.0,) * 28
         self.target: MPCProposal | None = None
         self.last_tick: float | None = None
+        self.previous_dt: float | None = None
         self.last_source: float | None = None
         self.fault: str | None = None
         self.running = False
@@ -120,9 +121,17 @@ class BaselineStream:
                 from ada_grasp_ctrl.ros_execution.trajectory import check_step
 
                 command = self.target.positions_rad
-                velocities = check_step(command, self.q, self.velocity, dt, (self.speed, self.acceleration, self.step))
+                velocities = check_step(
+                    command,
+                    self.q,
+                    self.velocity,
+                    dt,
+                    (self.speed, self.acceleration, self.step),
+                    previous_dt=self.previous_dt,
+                )
                 self.check_limits(command)
                 self.q, self.velocity, self.last_tick = command, tuple(velocities), now
+                self.previous_dt = dt
                 return command
             output, velocities = [], []
             for q, target, old_v, speed, accel, step in zip(

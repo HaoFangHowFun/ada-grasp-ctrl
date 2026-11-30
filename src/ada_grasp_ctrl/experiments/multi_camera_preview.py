@@ -8,8 +8,8 @@ from .fixed_camera_geometry import file_hash
 from .fixed_camera import read_json
 
 
-def add_layers(server: object, root: Path) -> None:
-    """Add source/seed/fused toggles without starting another server or stream."""
+def add_layers(server: object, root: Path, *, fused_visible: bool = True) -> None:
+    """Add diagnostic layers; avoid duplicating an owning viewer's object cloud."""
     info = read_json(root / "object/object.json")
     evidence = info["multi_camera"]
     for name in ("fused", "cameras"):
@@ -32,9 +32,9 @@ def add_layers(server: object, root: Path) -> None:
                 points=points,
                 colors=np.tile(color, (len(points), 1)),
                 point_size=0.002,
-                visible=name == "Fused object",
+                visible=fused_visible and name == "Fused object",
             )
-            checkbox = server.gui.add_checkbox(name, initial_value=name == "Fused object")
+            checkbox = server.gui.add_checkbox(name, initial_value=fused_visible and name == "Fused object")
             checkbox.on_update(
                 lambda event, handle=handle, checkbox=checkbox: setattr(handle, "visible", checkbox.value)
             )

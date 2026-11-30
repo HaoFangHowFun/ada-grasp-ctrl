@@ -74,9 +74,11 @@ def add_measured_table(server: object, model: mujoco.MjModel, plane: dict) -> No
 
     The viewer hides geometry group 3. Keep the collision plane and its physics
     unchanged; the finite patch depicts observed support, not full table bounds.
+    The placement collision scene's assumed table box is hidden here as well.
     """
     for index in range(model.ngeom):
-        if model.geom(index).name.startswith("calibration_table_surface"):
+        name = model.geom(index).name
+        if name.startswith("calibration_table_surface") or name == "simulation_table_surface":
             model.geom_group[index] = 3
     vertices, faces = plane_mesh(plane)
     server.scene.add_mesh_simple(

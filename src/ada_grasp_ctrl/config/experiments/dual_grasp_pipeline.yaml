@@ -3,6 +3,9 @@ base_config: src/ada_grasp_ctrl/config/experiments/grasp_pipeline.yaml
 environment: hardware
 # Shared hardware motion time law; stationary dwell is unchanged.
 speed_scale: 1.0
+# Minimum observed-object clearance above the measured table during hardware carry.
+hardware_placement:
+  clearance_m: 0.10
 robot_snapshot: output/dual_arm/phase1_20261111/commit_snapshot
 # Table refit with the 2026-11-29 D415 extrinsic; operator approved the
 # recorded 11.5 mm regional discrepancy. Independent validation remains pending.

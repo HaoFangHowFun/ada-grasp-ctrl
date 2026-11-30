@@ -70,6 +70,7 @@ class PlanningScene:
         self.measured_hand = None
         self.table_plane = None
         self.table_clearance = 0.0
+        self.object_table_clearance = 0.0
         labels = [sim.body_labels[int(b)] for b in self.model.geom_bodyid]
         active = [g for g in range(self.model.ngeom) if self.model.geom_contype[g] or self.model.geom_conaffinity[g]]
         self.clearance_geoms = [g for g in active if labels[g] in ("object", "left", "right")]
@@ -124,8 +125,9 @@ class PlanningScene:
         measured_hand: np.ndarray | None = None,
         table_plane: np.ndarray | None = None,
         table_clearance: float = 0.0,
+        object_table_clearance: float = 0.0,
     ) -> None:
-        """Freeze all nonsearched joints and the static pose or measured attachment."""
+        """Freeze nonsearched joints and attachment; allow a separate object/table margin."""
         if mode not in ("approach", "pregrasp", "grasp", "squeeze", "carry", "settle", "release", "retreat"):
             raise ValueError("Unknown planning collision mode")
         self.object_path_pose = None
@@ -136,12 +138,13 @@ class PlanningScene:
             raise ValueError("Carry requires measured attachment; other phases require static object")
         self.allowed_pairs = set(allowed_pairs or ())
         self.measured_hand = None if measured_hand is None else self.robot.configuration(measured_hand)
-        if not np.isfinite(table_clearance) or table_clearance < 0:
+        if any(not np.isfinite(value) or value < 0 for value in (table_clearance, object_table_clearance)):
             raise ValueError("Invalid planning table clearance")
-        if table_clearance and (mode != "carry" or table_plane is None):
+        if (table_clearance or object_table_clearance) and (mode != "carry" or table_plane is None):
             raise ValueError("Raised table clearance requires a carry phase and calibrated plane")
         self.table_plane = None if table_plane is None else self.valid_plane(table_plane)
         self.table_clearance = table_clearance
+        self.object_table_clearance = object_table_clearance
 
     @staticmethod
     def valid_plane(plane: np.ndarray) -> np.ndarray:
@@ -178,13 +181,18 @@ class PlanningScene:
 
         The physical table and live data are never moved. The 2 mm physical
         support tolerance is not subtracted from this positive planning margin.
+        The object can require more clearance without raising the robot margin.
         Unsupported collision geometry fails closed instead of being skipped.
         """
-        if not self.table_clearance:
+        if not (self.table_clearance or self.object_table_clearance):
             return []
         normal, offset = self.table_plane[:3], self.table_plane[3]
         bad = []
         for geom in self.clearance_geoms:
+            is_object = self.sim.body_labels[int(self.model.geom_bodyid[geom])] == "object"
+            required = max(self.table_clearance, self.object_table_clearance if is_object else 0.0)
+            if not required:
+                continue
             if geom not in self.collision_meshes:
                 raise ValueError(
                     f"Raised table clearance requires compiled collision mesh: {self.model.geom(geom).name}"
@@ -193,14 +201,14 @@ class PlanningScene:
             distance = float(
                 np.min(self.collision_meshes[geom] @ local_normal) + data.geom_xpos[geom] @ normal + offset
             )
-            if distance < self.table_clearance - NUMERICAL_EPS:
+            if distance < required - NUMERICAL_EPS:
                 bad.append(
                     dict(
                         category="planning_table_clearance",
                         geom=self.model.geom(geom).name,
                         body=self.model.body(int(self.model.geom_bodyid[geom])).name,
                         distance_m=distance,
-                        required_clearance_m=self.table_clearance,
+                        required_clearance_m=required,
                     )
                 )
         return bad

@@ -57,13 +57,26 @@ def bounds(limits: dict, policy: dict) -> tuple[list, list, list]:
     return speed, acceleration, step
 
 
-def check_step(q: list, previous: list, velocity: list, dt: float, cap: tuple) -> list:
+def check_step(
+    q: list, previous: list, velocity: list, dt: float, cap: tuple, *, previous_dt: float | None = None
+) -> list:
     """Validate an exact command instead of independently clipping joint coordinates."""
     speeds, accelerations, steps = cap
+    # Finite-difference velocities describe interval midpoints. Their separation
+    # is the mean of adjacent intervals, not only the newest interval.
+    acceleration_dt = dt if previous_dt is None else (previous_dt + dt) / 2
     result = [(a - b) / dt for a, b in zip(q, previous)]
-    for v, old, a, b, speed, acceleration, step in zip(result, velocity, q, previous, speeds, accelerations, steps):
-        if abs(v) > speed + 1e-8 or abs(v - old) > acceleration * dt + 1e-8 or abs(a - b) > step + 1e-8:
-            raise ValueError("Reviewed command violates speed/acceleration/step limits")
+    for index, (v, old, a, b, speed, acceleration, step) in enumerate(
+        zip(result, velocity, q, previous, speeds, accelerations, steps)
+    ):
+        if abs(v) > speed + 1e-8 or abs(v - old) > acceleration * acceleration_dt + 1e-8 or abs(a - b) > step + 1e-8:
+            raise ValueError(
+                "Reviewed command violates speed/acceleration/step limits: "
+                f"joint_index={index}, dt={dt:.9f}s, acceleration_dt={acceleration_dt:.9f}s, "
+                f"speed={abs(v):.9f}/{speed:.9f}rad/s, "
+                f"acceleration={abs(v - old) / acceleration_dt:.9f}/{acceleration:.9f}rad/s^2, "
+                f"step={abs(a - b):.9f}/{step:.9f}rad"
+            )
     return result
 
 

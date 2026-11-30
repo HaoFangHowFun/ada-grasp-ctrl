@@ -148,6 +148,50 @@ def winner(sides, target):
 
 
 class NominalPlannerTests(unittest.TestCase):
+    def test_configured_clearance_applies_to_lift_transport_and_preplace(self):
+        with tempfile.TemporaryDirectory() as root:
+            obs, geometry, session = target_fixture(root)
+            target = geometry.resolve(session, [0.02, 0.01], 1)
+            for sides in (["left"], ["right"], ["left", "right"]):
+                scene = NominalScene(sides)
+                with patch.object(scene, "configure", wraps=scene.configure) as configure:
+                    plan = plan_nominal(
+                        scene,
+                        winner(sides, target),
+                        target,
+                        obs.source_pose,
+                        np.zeros(56),
+                        {"hardware_placement": {"clearance_m": 0.10}},
+                    )
+                stages = {s["phase"]: s for s in plan["schedule"]["stages"]}
+                for phase in ("lift", "transport"):
+                    self.assertAlmostEqual(stages[phase]["nominal_object_end"][2][3] - 0.02, 0.10)
+                np.testing.assert_allclose(stages["place"]["nominal_object_end"], plan["target_object_pose"])
+                carry = [call.kwargs for call in configure.call_args_list if call.args[1] == "carry"]
+                self.assertEqual([c["object_table_clearance"] for c in carry], [0.0, 0.10, 0.0])
+                self.assertEqual([c["table_clearance"] for c in carry], [0.0, 0.005, 0.0])
+                self.assertEqual(plan["clearance_settings"]["transport_object_min_m"], 0.10)
+                for side in set(("left", "right")) - set(sides):
+                    for stage in stages.values():
+                        np.testing.assert_array_equal(np.array(stage["fixed_q56"])[side_slice(side)], 0)
+
+    def test_invalid_clearance_is_rejected_before_path_search(self):
+        with tempfile.TemporaryDirectory() as root:
+            obs, geometry, session = target_fixture(root)
+            target = geometry.resolve(session, [0.02, 0], 1)
+            for value in (-0.1, 0, 0.01, True, "0.1", float("nan"), float("inf")):
+                scene = NominalScene(["left"])
+                with self.subTest(value=value), self.assertRaisesRegex(ValueError, "clearance_m"):
+                    plan_nominal(
+                        scene,
+                        winner(["left"], target),
+                        target,
+                        obs.source_pose,
+                        np.zeros(56),
+                        {"hardware_placement": {"clearance_m": value}},
+                    )
+                self.assertEqual(scene.queries, 0)
+
     def test_complete_single_and_paired_schedules(self):
         with tempfile.TemporaryDirectory() as root:
             obs, geometry, session = target_fixture(root)

@@ -164,7 +164,7 @@ class SharedStageStream:
                     self.guards[side] = guard
                 elif list(self.guards[side].q) != self.starts[side]:
                     raise ValueError("Reviewed stage starts differ from last commands")
-            self.path_tick = -1 if self.index == 0 else 0
+            self.reference_elapsed = 0.0
             self.began = self.last_tick = now
             self.duration, self.settled = duration, None
             self.event(
@@ -254,8 +254,16 @@ class SharedStageStream:
             stage = self.schedule["stages"][self.index]
             elapsed = now - self.began
             if self.timed:
-                self.path_tick += 1
-                reference_elapsed = self.path_tick * 0.01
+                # Sample with the same elapsed time used by the output guard.
+                # Stop exactly at each geometric corner; discard overshoot rather
+                # than skipping a waypoint or emitting a catch-up burst.
+                reference_elapsed = self.reference_elapsed + dt
+                boundary = 0.0
+                for ticks in stage["segment_ticks"]:
+                    boundary += ticks * 0.01
+                    if boundary > self.reference_elapsed + 1e-9:
+                        reference_elapsed = min(reference_elapsed, boundary)
+                        break
             else:
                 reference_elapsed = elapsed
             progress = min(1.0, reference_elapsed / self.duration)
@@ -265,8 +273,22 @@ class SharedStageStream:
                 desired = stage_reference(stage, side, self.starts[side], reference_elapsed, self.duration)
                 guard = self.guards[side]
                 previous, velocity = guard.q, guard.velocity
+                acceleration_dt = (guard.previous_dt + dt) / 2 if self.timed and guard.previous_dt is not None else dt
                 guard.accept(MPCProposal(tuple(JOINT_NAMES), tuple(desired), True, now, 0, "linear"), now)
-                bounded = guard.tick(now, self._numeric_feedback(feedback[side], side), reviewed=self.timed)
+                try:
+                    bounded = guard.tick(now, self._numeric_feedback(feedback[side], side), reviewed=self.timed)
+                except ValueError as error:
+                    self.event(
+                        "command_rejected",
+                        side=side,
+                        phase=stage["phase"],
+                        index=self.index,
+                        monotonic_time=now,
+                        command_dt_s=dt,
+                        reference_elapsed_s=reference_elapsed,
+                        reason=str(error),
+                    )
+                    raise ValueError(f"{side}: {error}") from error
                 if bounded is None:
                     raise ValueError("Side cadence differs from common stage cadence")
                 self._limits(side, list(bounded))
@@ -274,7 +296,11 @@ class SharedStageStream:
                     bounded, previous, velocity, guard.speed, guard.acceleration, guard.step
                 ):
                     v = (q - old) / dt
-                    if abs(v) > speed + 1e-8 or abs(v - old_v) > acceleration * dt + 1e-8 or abs(q - old) > step + 1e-8:
+                    if (
+                        abs(v) > speed + 1e-8
+                        or abs(v - old_v) > acceleration * acceleration_dt + 1e-8
+                        or abs(q - old) > step + 1e-8
+                    ):
                         raise ValueError(f"{side}: bounded output violates speed/acceleration/step limits")
                 commands[side], references[side] = list(bounded), desired
                 errors[side] = [t - q for t, q in zip(target, actual[side])]
@@ -288,6 +314,8 @@ class SharedStageStream:
                 stage_end_time=self.began + self.duration,
                 progress=progress,
                 duration_s=self.duration,
+                command_dt_s=dt,
+                reference_elapsed_s=reference_elapsed,
                 arm=dict(
                     joint_names=list(side_names("left")[0] + side_names("right")[0]),
                     positions_rad=sum(arm_positions, []),
@@ -299,6 +327,8 @@ class SharedStageStream:
                 target_error_rad=errors,
             )
             self.last_tick = now
+            if self.timed:
+                self.reference_elapsed = reference_elapsed
             timed_complete = self.timed and stage["completion"] == "timed"
             reached = reference_elapsed >= self.duration and all(
                 (timed_complete or arrival_reached(errors[s], self.configs[s]))

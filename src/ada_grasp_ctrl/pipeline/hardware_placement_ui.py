@@ -247,7 +247,7 @@ class HardwarePlacementApp:
             if config.get("multi_camera"):
                 from ada_grasp_ctrl.experiments.multi_camera_preview import add_layers
 
-                add_layers(self.server, root / "multi_camera")
+                add_layers(self.server, root / "multi_camera", fused_visible=False)
             if config.get("tactile"):
                 from .dual_tactile import DualTactile
                 from ada_grasp_ctrl.contact.force_display import ForceOverlay

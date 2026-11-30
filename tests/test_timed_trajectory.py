@@ -2,9 +2,10 @@
 
 from copy import deepcopy
 import unittest
+from unittest.mock import patch
 
 from shared_executor_fixtures import packet, limits, feedback
-from ada_grasp_ctrl.ros_execution.trajectory import retime, sample, DT, validate_packet
+from ada_grasp_ctrl.ros_execution.trajectory import retime, sample, DT, validate_packet, check_step
 from ada_grasp_ctrl.ros_execution.shared_stream import SharedStageStream
 
 
@@ -172,14 +173,81 @@ class PlacementTimedTests(unittest.TestCase):
 
 
 class CadenceTests(unittest.TestCase):
-    def test_delayed_tick_advances_one_sample_and_never_skips_a_corner(self):
+    def test_delayed_tick_uses_elapsed_time_without_catch_up_publications(self):
         data = timed(("left", "right"))
         stream = SharedStageStream(data, limits())
         measured = {s: [0.0] * 28 for s in ("left", "right")}
         stream.start(feedback(0, measured), 0)
         first = stream.tick(0.01, feedback(0.01, measured))
-        self.assertEqual(first["commands"], measured)
         second = stream.tick(0.035, feedback(0.035, measured))
         for side in stream.arms:
-            self.assertEqual(second["commands"][side], sample(data["schedule"]["stages"][0], side, 1))
+            stage = data["schedule"]["stages"][0]
+            self.assertEqual(first["commands"][side], sample(stage, side, 1))
+            self.assertEqual(second["commands"][side], sample(stage, side, 3.5))
         self.assertIsNone(stream.tick(0.036, feedback(0.036, measured)))
+
+    def test_jitter_preserves_corners_and_completes_with_contact_lag(self):
+        for active in (("left",), ("right",), ("left", "right")):
+            with self.subTest(active=active):
+                data = timed(active)
+                stream = SharedStageStream(data, limits())
+                measured = {s: [0.0] * 28 for s in ("left", "right")}
+                stream.start(feedback(0, measured), 0)
+                seen = {i: [] for i in range(len(data["schedule"]["stages"]))}
+                now = 0.0
+                # Includes the 10.919 -> 10.1 ms transition from the real fault,
+                # alternating intervals, and occasional longer but valid ticks.
+                intervals = (0.010919112, 0.0101, 0.01, 0.011, 0.025, 0.01)
+                for tick in range(20000):
+                    now += intervals[tick % len(intervals)]
+                    frame = stream.tick(now, feedback(now, measured))
+                    self.assertIsNotNone(frame)
+                    seen[frame["index"]].append(frame["commands"])
+                    for side in active:
+                        measured[side] = frame["commands"][side][:6] + [0.0] * 22
+                    if stream.done:
+                        break
+                self.assertTrue(stream.done)
+                for index, stage in enumerate(data["schedule"]["stages"]):
+                    cursor = 0
+                    for waypoint in stage["waypoints_rad"]:
+                        while cursor < len(seen[index]) and any(
+                            max(abs(a - b) for a, b in zip(seen[index][cursor][s], waypoint[s])) > 1e-10 for s in active
+                        ):
+                            cursor += 1
+                        self.assertLess(cursor, len(seen[index]), "A geometric corner was skipped")
+
+    def test_irregular_interval_acceleration_and_real_limit_violation(self):
+        # q(t)=a*t^2/2 has exactly constant acceleration, independently of sampling.
+        cap = ([1.0], [0.3], [0.01])
+        first, second = 0.025, 0.01
+        for acceleration in (0.29, 0.31):
+            previous = acceleration * first**2 / 2
+            current = acceleration * (first + second) ** 2 / 2
+            velocity = previous / first
+            args = ([current], [previous], [velocity], second, cap)
+            if acceleration < 0.3:
+                check_step(*args, previous_dt=first)
+            else:
+                with self.assertRaisesRegex(ValueError, "joint_index=0.*acceleration=0.310000000/0.300000000"):
+                    check_step(*args, previous_dt=first)
+        for q, bounds in ((0.02, ([0.1], [100.0], [0.1])), (0.02, ([100.0], [100.0], [0.01]))):
+            with self.assertRaisesRegex(ValueError, "Reviewed command violates"):
+                check_step([q], [0.0], [q / second], second, bounds, previous_dt=first)
+
+    def test_rejected_command_records_timing_and_latches_whole_stream(self):
+        events = []
+        stream = SharedStageStream(timed(), limits(), lambda kind, **data: events.append(dict(kind=kind, **data)))
+        measured = {s: [0.0] * 28 for s in ("left", "right")}
+        stream.start(feedback(0, measured), 0)
+        with patch("ada_grasp_ctrl.ros_execution.shared_stream.stage_reference", return_value=[0.5] * 28):
+            with self.assertRaisesRegex(ValueError, "left: Reviewed command.*joint_index=0"):
+                stream.tick(0.01, feedback(0.01, measured))
+        rejected = next(row for row in events if row["kind"] == "command_rejected")
+        self.assertEqual(rejected["side"], "left")
+        self.assertEqual(rejected["command_dt_s"], 0.01)
+        self.assertEqual(rejected["reference_elapsed_s"], 0.01)
+        self.assertFalse(any(row["kind"] == "prepared_frame" for row in events))
+        self.assertTrue(all(not guard.running for guard in stream.guards.values()))
+        with self.assertRaises(ValueError):
+            stream.tick(0.02, feedback(0.02, measured))

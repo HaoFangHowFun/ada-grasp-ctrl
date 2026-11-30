@@ -126,7 +126,7 @@ def plan_nominal(
         target: Confirmed revision-bound nominal placement target.
         source_pose: Immutable centroid frame of the original observation.
         initial: Captured canonical 56-joint configuration.
-        config: Existing pipeline settings; no additional tuning parameters.
+        config: Pipeline settings, including optional hardware_placement.clearance_m.
         canceled: Existing owner cancellation callback.
 
     Returns:
@@ -152,6 +152,15 @@ def plan_nominal(
         raise ValueError("Source frame differs from the immutable observation centroid")
     destination = rigid(target["Delta_T"]) @ source
     options, values = settings(config), parameters(config.get("simulation", {}).get("placement", {}))
+    clearance = config.get("hardware_placement", {}).get("clearance_m")
+    if clearance is not None and (
+        isinstance(clearance, bool)
+        or not isinstance(clearance, (int, float))
+        or not np.isfinite(clearance)
+        or clearance < LIFT_CLEARANCE_M
+    ):
+        raise ValueError(f"hardware_placement.clearance_m must be finite and >= {LIFT_CLEARANCE_M} m")
+    lift_clearance = LIFT_CLEARANCE_M if clearance is None else float(clearance)
     endpoints = {p: robot.configuration(selected["stages"][p]["q56"]) for p in ("pregrasp", "grasp", "squeeze")}
     passive = np.ones(56, dtype=bool)
     for side in sides:
@@ -209,8 +218,8 @@ def plan_nominal(
     pairs.update(contacts(scene.query(q).hand))
     plane = np.asarray(target["table_plane_world"])
     scene.query(q)
-    lift = scene.clearance_pose(scene.data, plane, LIFT_CLEARANCE_M, pose=source)
-    preplace = scene.clearance_pose(scene.data, plane, LIFT_CLEARANCE_M, pose=destination)
+    lift = scene.clearance_pose(scene.data, plane, lift_clearance, pose=source)
+    preplace = scene.clearance_pose(scene.data, plane, lift_clearance, pose=destination)
     pose = source
     for phase, goal_pose in (("lift", lift), ("transport", preplace), ("place", destination)):
         margin = TRANSPORT_CLEARANCE_M if phase == "transport" else 0.0
@@ -222,6 +231,7 @@ def plan_nominal(
             allowed_pairs=pairs,
             table_plane=plane if margin else None,
             table_clearance=margin,
+            object_table_clearance=float(clearance) if clearance is not None and phase == "transport" else 0.0,
         )
         if len(sides) == 2:
             path, record = paired_path(scene, q, pose, goal_pose, attachments, options, canceled)
@@ -291,6 +301,11 @@ def plan_nominal(
             attachment_convention="T_object_hand; fixed at planned Squeeze FK",
             nominal_endpoints=endpoints,
             planner_settings=options,
+            clearance_settings=dict(
+                lift_and_preplace_m=lift_clearance,
+                transport_object_min_m=float(clearance) if clearance is not None else TRANSPORT_CLEARANCE_M,
+                transport_robot_min_m=TRANSPORT_CLEARANCE_M,
+            ),
             planning_reports=reports,
             pending_segments=[],
             execution_phases=list(PHASES),
