@@ -7,6 +7,7 @@ from scipy.spatial.transform import Rotation, Slerp
 
 from ada_grasp_ctrl.grasp_selection.multi_arm import SEEDS
 from ada_grasp_ctrl.motion_planning.placement_collision import contacts
+from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
 from ada_grasp_ctrl.robot_environment.kinematics import residual, rigid
 from ada_grasp_ctrl.robot_environment.model import side_slice
 
@@ -37,7 +38,13 @@ def predicted_object(planner: object) -> np.ndarray:
 
 
 def solve_waypoint(
-    robot: object, previous: np.ndarray, poses: dict, canceled: object, *, deadline: float = float("inf")
+    robot: object,
+    previous: np.ndarray,
+    poses: dict,
+    canceled: object,
+    *,
+    deadline: float = float("inf"),
+    propagate_errors: bool = False,
 ) -> tuple[np.ndarray, dict]:
     """Warm-start each arm, retry bounded seeds, and reject discontinuous branches."""
     q, diagnostics = previous.copy(), {}
@@ -65,9 +72,13 @@ def solve_waypoint(
                     q = candidate
                     break
             except (ValueError, RuntimeError) as error:
+                if propagate_errors:
+                    raise
                 attempts.append(dict(seed_index=index, error=str(error)))
         else:
-            raise ValueError(f"{side}: paired carry IK rejected or discontinuous; hold current grasp: {attempts}")
+            raise CandidatePlanningFailure(
+                "carry", f"{side}: paired carry IK rejected or discontinuous; hold current grasp: {attempts}"
+            )
         diagnostics[side] = attempts
     return q, diagnostics
 

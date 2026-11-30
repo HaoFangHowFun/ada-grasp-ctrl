@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from .contracts import validate_grasp_candidate, plan_from_candidate
@@ -61,6 +61,8 @@ def select_hierarchical(
     weights_by_arm: dict[str, object] | None = None,
     max_nfev: int = 200,
     endpoint_gate: object = None,
+    branch_gate: Callable[[str, dict], bool] | None = None,
+    canceled: Callable[[], bool] = lambda: False,
 ) -> dict[str, Any]:
     """Select within the first feasible externally ranked mode; never compare modes by effort.
 
@@ -78,6 +80,9 @@ def select_hierarchical(
         max_nfev: Incumbent per-seed IK evaluation budget.
         endpoint_gate: Optional post-grasp gate forwarded before mode selection.
             Paired candidates pass side="both" and the combined Squeeze configuration.
+        branch_gate: Optional full-motion check of each sorted feasible branch, called
+            with (mode, branch). False tries the next branch; exceptions propagate.
+        canceled: Stop endpoint evaluation and motion retry when the owner cancels.
 
     Returns:
         Schema-1 report with ``SELECTED`` and a data-only plan, or ``NO_FEASIBLE_GRASP``
@@ -126,6 +131,8 @@ def select_hierarchical(
     order += sorted(set(groups) - set(order))
     trace, chosen, chosen_mode = [], None, None
     for mode in order:
+        if canceled():
+            raise InterruptedError("Hierarchical selection canceled")
         rows = sorted(groups.get(mode, []), key=lambda row: row["candidate_id"])
         reasons = []
         if mode not in supported:
@@ -176,7 +183,14 @@ def select_hierarchical(
                 continue
             result = (
                 select_paired_candidates(
-                    robot, sim, candidates, available, current, max_nfev, endpoint_gate=endpoint_gate
+                    robot,
+                    sim,
+                    candidates,
+                    available,
+                    current,
+                    max_nfev,
+                    endpoint_gate=endpoint_gate,
+                    **({"retain_feasible": True, "canceled": canceled} if branch_gate is not None else {}),
                 )
                 if side == "both"
                 else select_candidates(
@@ -188,6 +202,7 @@ def select_hierarchical(
                     weights[side],
                     max_nfev,
                     **({"endpoint_gate": endpoint_gate} if endpoint_gate is not None else {}),
+                    **({"retain_feasible": True, "canceled": canceled} if branch_gate is not None else {}),
                 )
             )
             entry["evaluated_candidate_count"] += len(candidates)
@@ -195,13 +210,27 @@ def select_hierarchical(
                 diagnostics[diagnostic["candidate_id"]] = diagnostic
                 if any("effort" in attempt for attempt in diagnostic["attempts"]):
                     entry["feasible_candidate_count"] += 1
-            if result["selected"] is not None:
+            if branch_gate is not None:
+                winners.extend(result["feasible"])
+            elif result["selected"] is not None:
                 winners.append(result["selected"])
         entry["candidates"] = [diagnostics[row["candidate_id"]] for row in rows]
+        if branch_gate is not None:
+            entry["endpoint_feasible_branch_count"] = len(winners)
         if winners:
-            chosen = min(winners, key=lambda row: (row["effort"], row["candidate_id"], row["seed_index"]))
-            chosen_mode = mode
-            entry.update(status="selected", selected_candidate_id=chosen["candidate_id"], effort=chosen["effort"])
+            for branch in sorted(winners, key=lambda row: (row["effort"], row["candidate_id"], row["seed_index"])):
+                if canceled():
+                    raise InterruptedError("Hierarchical selection canceled")
+                if branch_gate is None or branch_gate(mode, branch):
+                    chosen, chosen_mode = branch, mode
+                    entry.update(
+                        status="selected", selected_candidate_id=chosen["candidate_id"], effort=chosen["effort"]
+                    )
+                    if branch_gate is not None:
+                        entry["selected_seed_index"] = chosen["seed_index"]
+                    break
+            if chosen is None:
+                entry.update(status="no_motion_feasible_branch", reasons=["all_branch_plans_failed"])
         elif not reasons:
             entry["reasons"] = ["no_feasible_candidate"]
 
@@ -224,4 +253,8 @@ def select_hierarchical(
         execution_ready=False,
         hardware_ready=False,
     )
+    if branch_gate is not None:
+        report["endpoint_feasible_branch_count"] = sum(e["endpoint_feasible_branch_count"] for e in trace)
+        if chosen is None and report["endpoint_feasible_branch_count"]:
+            report["status"] = "NO_MOTION_FEASIBLE_GRASP"
     return jsonable(report)

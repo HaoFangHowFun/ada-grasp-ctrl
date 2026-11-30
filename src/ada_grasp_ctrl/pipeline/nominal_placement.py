@@ -5,13 +5,15 @@ Its output is a planning artifact, not an accepted hardware transport packet.
 """
 
 from copy import deepcopy
+from contextlib import contextmanager
 import time
-from typing import Callable
+from typing import Callable, Iterator
 
 import numpy as np
 
 from ada_grasp_ctrl.grasp_selection.types import jsonable
 from ada_grasp_ctrl.motion_planning.placement_collision import PlanningScene, contacts
+from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
 from ada_grasp_ctrl.motion_planning.corner_blend import smooth_checked_path
 from ada_grasp_ctrl.placement.target import digest
 from ada_grasp_ctrl.robot_environment.kinematics import residual, rigid
@@ -22,6 +24,7 @@ from .placement_schedule import parameters, planned_stage
 from .rrt_placement import LIFT_CLEARANCE_M, TRANSPORT_CLEARANCE_M, arm_path, settings, transition
 
 PHASES = (
+    "hand_preshape",
     "approach",
     "pregrasp",
     "grasp",
@@ -39,6 +42,17 @@ TRANSPORT_BLOCKER = (
     "the resulting path is not the collision-checked nominal path. Shared packets also restrict phases "
     "and waypoints to the legacy grasp cycle. Nominal placement artifacts are not executable packets."
 )
+
+
+@contextmanager
+def planning_stage(phase: str) -> Iterator[None]:
+    """Attribute only explicit search failures and deadlines to a retryable stage."""
+    try:
+        yield
+    except CandidatePlanningFailure as error:
+        raise CandidatePlanningFailure(phase, error.reason) from error
+    except TimeoutError as error:
+        raise CandidatePlanningFailure(phase, str(error)) from error
 
 
 def paired_path(
@@ -64,6 +78,7 @@ def paired_path(
             {s: target @ attachments[s] for s in scene.sides},
             canceled,
             deadline=deadline,
+            propagate_errors=True,
         )
         path.append(solved)
         poses.append(target)
@@ -85,7 +100,7 @@ def paired_path(
                 scene.object_path_pose = target
                 observed = scene.query(q)
                 if observed.forbidden:
-                    raise ValueError(f"Nominal paired carry collision: {observed.forbidden}")
+                    raise CandidatePlanningFailure("carry", f"Nominal paired carry collision: {observed.forbidden}")
                 wrists = {s: scene.robot.fk(q, s) for s in scene.sides}
                 for side in scene.sides:
                     errors = residual(wrists[side], target @ attachments[side])
@@ -95,7 +110,9 @@ def paired_path(
                 checked += 1
         # Existing paired planner residual bounds, promoted from warnings to failure.
         if any(e["position_m"] > 0.001 or e["orientation_rad"] > 0.01 for e in (maximum, relative_max)):
-            raise ValueError(f"Nominal paired reference drift: {maximum}; relative: {relative_max}")
+            raise CandidatePlanningFailure(
+                "carry", f"Nominal paired reference drift: {maximum}; relative: {relative_max}"
+            )
     finally:
         scene.object_path_pose = None
     return path, dict(
@@ -109,6 +126,95 @@ def paired_path(
     )
 
 
+def default_approach_path(
+    scene: PlanningScene,
+    start: np.ndarray,
+    pregrasp: np.ndarray,
+    source: np.ndarray,
+    options: dict,
+    canceled: Callable[[], bool],
+    search: Callable[[np.ndarray, str], list],
+) -> tuple[np.ndarray, list, dict]:
+    """Find a checked default-hand approach and joint-linear Pregrasp connector.
+
+    Args:
+        scene: Full robot/object collision scene, with hardware Approach policy enabled.
+        start: Checked default-hand state at the captured arm position.
+        pregrasp: Immutable selected endpoint, already checked under Pregrasp policy.
+        source: Observed object frame, whose origin is the point-cloud centroid.
+        options: Existing IK/search and transition validation settings.
+        canceled: Cancellation callback; cancellation always propagates.
+        search: Checked arm-only search from the configured scene start.
+
+    Returns:
+        Default-hand goal, checked Approach path, and all bounded offset attempts.
+
+    Raises:
+        CandidatePlanningFailure: No complete connection exists at 0 through 50 mm.
+        InterruptedError: Planning was canceled.
+        ValueError: An input or solver contract is invalid.
+    """
+    base = start.copy()
+    base[scene.arm] = pregrasp[scene.arm]
+    wrists = {side: scene.robot.fk(pregrasp, side) for side in scene.sides}
+    previous = base.copy()
+    attempts = []
+    for offset_mm in range(0, 51, 10):
+        if canceled():
+            raise InterruptedError("Default Approach canceled")
+        attempt = dict(offset_mm=offset_mm)
+        attempts.append(attempt)
+        try:
+            goal = base.copy()
+            if offset_mm:
+                poses = {}
+                for side, wrist in wrists.items():
+                    direction = wrist[:3, 3] - source[:3, 3]
+                    length = float(np.linalg.norm(direction))
+                    if length <= np.finfo(float).eps:
+                        raise CandidatePlanningFailure("approach", f"{side}: undefined outward centroid direction")
+                    poses[side] = wrist.copy()
+                    poses[side][:3, 3] += (offset_mm / 1000) * direction / length
+                goal, attempt["ik"] = solve_waypoint(
+                    scene.robot,
+                    previous,
+                    poses,
+                    canceled,
+                    deadline=time.monotonic() + options["timeout_s"],
+                    propagate_errors=True,
+                )
+                previous = goal.copy()
+            attempt["goal_q56"] = goal.tolist()
+            # Check both hands together, including the complete finger/arm connector.
+            scene.configure(goal, "pregrasp", source)
+            with planning_stage("pregrasp_connector"):
+                transition(scene, goal, pregrasp, options, canceled)
+            scene.configure(start, "approach", source)
+            path = search(goal, "approach")
+        except (CandidatePlanningFailure, TimeoutError) as error:
+            attempt.update(
+                status="failed",
+                stage=error.stage if isinstance(error, CandidatePlanningFailure) else "approach_ik",
+                reason=error.reason if isinstance(error, CandidatePlanningFailure) else str(error),
+            )
+            continue
+        attempt["status"] = "success"
+        return (
+            goal,
+            path,
+            dict(
+                segment="default_approach_goal",
+                status="success",
+                method="centroid_radial_retreat",
+                step_mm=10,
+                maximum_offset_mm=50,
+                selected_offset_mm=offset_mm,
+                attempts=attempts,
+            ),
+        )
+    raise CandidatePlanningFailure("approach", dict(reason="default_retreat_exhausted", attempts=attempts))
+
+
 def plan_nominal(
     scene: PlanningScene,
     selected: dict,
@@ -119,7 +225,7 @@ def plan_nominal(
     *,
     canceled: Callable[[], bool] = lambda: False,
 ) -> dict:
-    """Pre-plan the selected candidate exactly once; failures return no partial artifact.
+    """Pre-plan one endpoint branch; failures return no partial artifact.
 
     Args:
         scene: Existing collision checker over the captured hull and calibrated robot/table.
@@ -134,8 +240,9 @@ def plan_nominal(
         Complete nominal preview/export artifact, explicitly ineligible for ROS execution.
 
     Raises:
-        ValueError: On target identity, IK, collision or joint-limit failure.
-        TimeoutError: On an exhausted planner deadline.
+        CandidatePlanningFailure: On checked motion/IK failure or an exhausted deadline.
+        ValueError: On malformed state, configuration or changed target identity.
+        InterruptedError: On cancellation.
     """
     robot, sides = scene.robot, scene.sides
     if selected["required_arms"] != sides or sides not in (["left"], ["right"], ["left", "right"]):
@@ -192,8 +299,16 @@ def plan_nominal(
 
     def searched(goal: np.ndarray, phase: str) -> list:
         path, report = arm_path(scene, goal, options, canceled, time.monotonic(), direct_only=phase == "place")
+        if report["status"] == "canceled" or canceled():
+            raise InterruptedError("Nominal placement planning canceled")
         if report["status"] != "success" or not path:
-            raise ValueError(f"{phase}: {report}; no fallback or candidate retry")
+            raise CandidatePlanningFailure(phase, report)
+        frozen = np.ones(56, dtype=bool)
+        frozen[scene.arm] = False
+        if not np.array_equal(path[-1], goal) or any(
+            not np.array_equal(point[frozen], scene.fixed[frozen]) for point in path
+        ):
+            raise ValueError("Arm path changed its selected endpoint or frozen joints")
         if phase in ("approach", "retreat"):
             path, radius, blend = smooth_checked_path(scene, path, options, canceled)
             report["corner_blend"] = blend
@@ -202,23 +317,55 @@ def plan_nominal(
         reports.append(dict(segment=phase, **report))
         return path
 
+    def checked_transition(start: np.ndarray, goal: np.ndarray, phase: str) -> set:
+        began, before = time.monotonic(), scene.queries
+        with planning_stage(phase):
+            pairs = transition(scene, start, goal, options, canceled)
+        reports.append(
+            dict(
+                segment=phase,
+                status="success",
+                method="sampled_transition",
+                wall_s=time.monotonic() - began,
+                collision_queries=scene.queries - before,
+            )
+        )
+        return pairs
+
+    scene.pregrasp_approach = True
+    scene.configure(endpoints["pregrasp"], "pregrasp", source)
+    observed = scene.query(endpoints["pregrasp"])
+    if observed.forbidden:
+        raise CandidatePlanningFailure("pregrasp", dict(reason="invalid_endpoint", contacts=observed.forbidden))
     q = initial.copy()
-    approach = q.copy()
-    approach[scene.arm] = endpoints["pregrasp"][scene.arm]
-    scene.configure(q, "approach", source)
+    preshape = q.copy()
+    preshape[fingers] = 0.0
+    scene.configure(q, "pregrasp", source)
+    checked_transition(q, preshape, "hand_preshape")
+    append("hand_preshape", [q, preshape], object_start=source, object_end=source)
+    q = preshape
+    approach, path, approach_report = default_approach_path(
+        scene, q, endpoints["pregrasp"], source, options, canceled, searched
+    )
+    reports.append(approach_report)
     append(
         "approach",
-        searched(approach, "approach"),
+        path,
         object_start=source,
         object_end=source,
-        dwell=DEFAULTS["settle_time"],
     )
     q = approach
     pairs = set()
     for phase in ("pregrasp", "grasp", "squeeze"):
         scene.configure(q, phase, source)
-        pairs = transition(scene, q, endpoints[phase], options, canceled)
-        append(phase, [q, endpoints[phase]], object_start=source, object_end=source, dwell=DEFAULTS["settle_time"])
+        pairs = checked_transition(q, endpoints[phase], phase)
+        append(
+            phase,
+            [q, endpoints[phase]],
+            object_start=source,
+            object_end=source,
+            dwell=DEFAULTS["settle_time"],
+        )
         q = endpoints[phase]
     # Nominal FK attachment does not assert observed contact or grasp retention.
     attachments = {s: np.linalg.solve(source, robot.fk(q, s)) for s in sides}
@@ -243,26 +390,32 @@ def plan_nominal(
             object_table_clearance=float(clearance) if clearance is not None and phase == "transport" else 0.0,
         )
         if len(sides) == 2:
-            path, record = paired_path(scene, q, pose, goal_pose, attachments, options, canceled)
+            with planning_stage(phase):
+                path, record = paired_path(scene, q, pose, goal_pose, attachments, options, canceled)
             reports.append(dict(segment=phase, **record))
         else:
             began = time.monotonic()
             seed = q.copy()
             if phase == "transport":
                 seed[scene.arm] = np.asarray(place["q56"])[scene.arm]
-            goal, diagnostic = robot.solve_arm_ik(seed, sides[0], goal_pose @ attachments[sides[0]])
+            with planning_stage(phase):
+                goal, diagnostic = robot.solve_arm_ik(seed, sides[0], goal_pose @ attachments[sides[0]])
+            if canceled():
+                raise InterruptedError("Nominal placement planning canceled")
             goal = robot.configuration(goal)
             if not diagnostic["accepted"]:
-                raise ValueError(f"{phase}: rejected nominal IK: {diagnostic}")
+                raise CandidatePlanningFailure(phase, f"rejected nominal IK: {diagnostic}")
             if time.monotonic() >= began + options["timeout_s"]:
-                raise TimeoutError(f"{phase}: nominal IK deadline")
+                raise CandidatePlanningFailure(phase, "nominal IK deadline")
             fixed = np.ones(56, dtype=bool)
             fixed[scene.arm] = False
             if not np.array_equal(goal[fixed], q[fixed]):
                 raise ValueError("Carry IK changed held fingers or inactive joints")
             path, record = arm_path(scene, goal, options, canceled, began, direct_only=phase == "place")
+            if record["status"] == "canceled" or canceled():
+                raise InterruptedError("Nominal placement planning canceled")
             if record["status"] != "success" or not path:
-                raise ValueError(f"{phase}: {record}; no fallback")
+                raise CandidatePlanningFailure(phase, record)
             reports.append(dict(segment=phase, ik=diagnostic, **record))
         append(
             phase,
@@ -275,14 +428,14 @@ def plan_nominal(
             stages[-1]["object_waypoints"] = record["object_waypoints"]
         q, pose = path[-1], goal_pose
     scene.configure(q, "settle", destination, allowed_pairs=pairs)
-    transition(scene, q, q, options, canceled)
+    checked_transition(q, q, "settle")
     append("settle", [q, q], object_start=pose, object_end=pose, fixed_duration=values["settle_s"])
     for phase, endpoint in (("release_1", "grasp"), ("release_2", None)):
         goal = q.copy()
         # Sharpa's default target is zero for all 22 joints of each active hand.
         goal[fingers] = endpoints[endpoint][fingers] if endpoint is not None else 0.0
         scene.configure(q, "release", destination)
-        transition(scene, q, goal, options, canceled)
+        checked_transition(q, goal, phase)
         append(phase, [q, goal], object_start=pose, object_end=pose, fixed_duration=values[phase + "_s"])
         if phase == "release_2":
             stages[-1]["hand_arrival_required"] = True
@@ -302,6 +455,7 @@ def plan_nominal(
             hardware_ready=False,
             transport_blocker=TRANSPORT_BLOCKER,
             candidate_id=selected["candidate_id"],
+            seed_index=selected.get("seed_index"),
             active_arms=sides,
             effort=selected["effort"],
             initial_q56=initial,

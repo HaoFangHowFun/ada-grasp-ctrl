@@ -11,6 +11,7 @@ import numpy as np
 from ada_grasp_ctrl.grasp_selection.adapters.dexlearn import read_json, file_hash
 from ada_grasp_ctrl.grasp_selection.types import jsonable
 from ada_grasp_ctrl.motion_planning.rrt_connect import PlanResult, plan as search
+from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
 from ada_grasp_ctrl.motion_planning.placement_collision import (
     PlanningScene,
     EdgePolicy,
@@ -158,7 +159,9 @@ def transition(
         policy.last_failure = "transition validation timeout"
     if not valid:
         if warnings is None:
-            raise ValueError(f"{scene.mode}: retained transition collision/separation failure: {policy.last_failure}")
+            raise CandidatePlanningFailure(
+                scene.mode, f"retained transition collision/separation failure: {policy.last_failure}"
+            )
         warnings.append(dict(phase=scene.mode, reason=policy.last_failure))
     return policy.hand_pairs
 

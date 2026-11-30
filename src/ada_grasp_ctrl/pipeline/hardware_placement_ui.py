@@ -1,6 +1,7 @@
 """One hardware placement viewer and review owner; capture/planning never publish motion."""
 
 from copy import copy, deepcopy
+from collections.abc import Callable
 import os
 from pathlib import Path
 import threading
@@ -18,6 +19,7 @@ from ada_grasp_ctrl.placement.target import transform_points
 from ada_grasp_ctrl.placement.target_ui import PlacementTargetPanel
 from ada_grasp_ctrl.placement.workflow import prepare_session, run_uop
 from ada_grasp_ctrl.motion_planning.placement_collision import PlanningScene
+from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
 from ada_grasp_ctrl.ros_execution.trajectory import DT
 from .dual_inference import infer_live_sides
 from .dual_scene import live_scene
@@ -98,7 +100,7 @@ def preview_object(packet: dict, robot: object, q: np.ndarray, progress: float) 
 
 
 class HardwarePlacementPanel(PlacementTargetPanel):
-    """Reuse face/XY controls; only the confirmed winner invokes full offline planning."""
+    """Reuse face/XY controls and publish only the confirmed motion-feasible winner."""
 
     def confirm(self, _: object = None) -> None:
         with self.lock:
@@ -134,12 +136,31 @@ class HardwarePlacementPanel(PlacementTargetPanel):
                 with self.lock:
                     if canceled():
                         return
+                    self.app.report.update(
+                        selection_status=selection["status"],
+                        planning_attempts=selection["planning_attempts"],
+                        endpoint_feasible_branch_count=selection["endpoint_feasible_branch_count"],
+                    )
                     if packet is None:
+                        motion_failed = selection["status"] == "no_motion_feasible_candidate"
                         self.app.transition(
-                            "NO_FEASIBLE_GRASP", "No feasible grasp-to-place candidate. Edit the target."
+                            "NO_MOTION_FEASIBLE_GRASP" if motion_failed else "NO_FEASIBLE_GRASP",
+                            "All endpoint-feasible branches failed motion planning. Edit the target."
+                            if motion_failed
+                            else "No feasible grasp-to-place candidate. Edit the target.",
                         )
                         return
                     self.endpoint = selection["selected"]
+                    self.app.report.update(
+                        packet_path=str(packet_path),
+                        candidate_id=self.endpoint["candidate_id"],
+                        seed_index=self.endpoint["seed_index"],
+                        effort=self.endpoint["effort"],
+                        selected_mode=selection["hierarchical_report"]["selected_mode"],
+                        selected_side=self.endpoint["selected_side"],
+                        required_arms=self.endpoint["required_arms"],
+                        physical_execution_verified=False,
+                    )
                     self.app.plan, self.app.plan_root = packet, destination
                     self.app.packet_path = packet_path
                     self.target_cloud.points = transform_points(self.session.points, target)
@@ -261,6 +282,21 @@ class HardwarePlacementApp:
             raise
 
     def transition(self, state: str, message: str = "") -> None:
+        if state == "PLACEMENT_EDITING":
+            self.packet_path = self.reviewed = None
+            for field in (
+                "packet_path",
+                "candidate_id",
+                "seed_index",
+                "effort",
+                "selected_mode",
+                "selected_side",
+                "required_arms",
+                "selection_status",
+                "planning_attempts",
+                "endpoint_feasible_branch_count",
+            ):
+                self.report.pop(field, None)
         self.state = state
         self.execute_button.disabled = True
         self.status.content = message or state.replace("_", " ").title()
@@ -272,11 +308,55 @@ class HardwarePlacementApp:
             stage = next(s for s in self.plan["schedule"]["stages"] if s["phase"] == self.phase.value)
             self.progress.value = 100 * stage["stage_start_time"] / self.plan["schedule"]["end_time"]
 
-    def prepare(self, target: dict, destination: Path, canceled: object) -> tuple:
+    def prepare(self, target: dict, destination: Path, canceled: Callable[[], bool]) -> tuple[Path | None, dict]:
+        """Try sorted endpoint branches, exporting only the first complete checked path.
+
+        Cancellation and unexpected errors propagate; candidate-local motion failures
+        remain attributable in planning_attempts.json. Publication belongs to the panel
+        under the target revision lock, after packet validation.
+        """
+
+        def guard() -> None:
+            if canceled():
+                raise InterruptedError("Hardware placement preparation canceled")
+
+        guard()
         if self.rows is None:
             self.rows = infer_live_sides(self.obj, self.config, self.owner, self.root)
             if self.config.get("grasp_model") == "native_multimode":
                 self.native = read_json(self.root / "candidates.json")
+        guard()
+        attempts, nominal = [], None
+
+        def try_branch(mode: str, branch: dict) -> bool:
+            nonlocal nominal
+            guard()
+            began = time.monotonic()
+            attempt = dict(
+                mode=mode, candidate_id=branch["candidate_id"], seed_index=branch["seed_index"], effort=branch["effort"]
+            )
+            try:
+                planned = plan_nominal(
+                    PlanningScene(self.sim, branch["required_arms"]),
+                    branch,
+                    target,
+                    self.observation.source_pose,
+                    self.state_data["full_positions_rad"],
+                    self.config,
+                    canceled=canceled,
+                )
+            except CandidatePlanningFailure as error:
+                guard()
+                attempt.update(status="failed", stage=error.stage, reason=error.reason)
+            else:
+                guard()
+                nominal = planned
+                attempt.update(status="success", stage="complete", reason=None)
+            attempt["elapsed_s"] = time.monotonic() - began
+            attempts.append(attempt)
+            write_json(destination / "planning_attempts.json", dict(attempts=attempts))
+            return nominal is not None
+
         selection, batch, audit = select_endpoints(
             self.sim,
             self.observation,
@@ -286,23 +366,22 @@ class HardwarePlacementApp:
             self.config,
             native_diagnostics=self.native,
             canceled=canceled,
+            branch_gate=try_branch,
         )
+        guard()
+        audit["planning_attempts"] = deepcopy(attempts)
+        selection["hierarchical_report"] = deepcopy(audit)
+        selection["planning_attempts"] = deepcopy(attempts)
+        selection["endpoint_feasible_branch_count"] = audit["endpoint_feasible_branch_count"]
         write_json(destination / "selection.json", selection)
         write_json(destination / "canonical_candidates.json", batch)
         write_json(destination / "hierarchical_selection.json", audit)
         if selection["selected"] is None:
             return None, selection
-        selected = selection["selected"]
-        nominal = plan_nominal(
-            PlanningScene(self.sim, selected["required_arms"]),
-            selected,
-            target,
-            self.observation.source_pose,
-            self.state_data["full_positions_rad"],
-            self.config,
-            canceled=canceled,
-        )
+        if nominal is None:
+            raise RuntimeError("Selected branch has no complete nominal plan")
         write_json(destination / "nominal_plan.json", nominal)
+        guard()
         path = export_timed_selection(
             self.robot,
             self.sim,
@@ -314,13 +393,7 @@ class HardwarePlacementApp:
             self.root / "candidates.json",
             nominal=nominal,
         )
-        self.report.update(
-            packet_path=str(path),
-            candidate_id=selected["candidate_id"],
-            effort=selected["effort"],
-            required_arms=selected["required_arms"],
-            physical_execution_verified=False,
-        )
+        guard()
         return path, selection
 
     def execute(self, _: object = None) -> None:

@@ -135,6 +135,11 @@ class PlacementTimedTests(unittest.TestCase):
             stream = SharedStageStream(data, limits())
             self.assertEqual(tuple(s["phase"] for s in data["schedule"]["stages"]), PLACEMENT_PHASES)
             stages = {s["phase"]: s for s in data["schedule"]["stages"]}
+            self.assertEqual(stages["approach"]["dwell_s"], 0)
+            self.assertGreater(stages["pregrasp"]["duration_s"], DT)
+            for side in active:
+                np.testing.assert_array_equal(stages["pregrasp"]["arms"][side]["start_positions_rad"][6:], 0)
+                np.testing.assert_array_equal(stages["pregrasp"]["arms"][side]["positions_rad"][6:], 0.01)
             for phase in ("lift", "transport"):
                 self.assertEqual(stages[phase]["completion"], "timed")
                 self.assertEqual(stages[phase]["dwell_s"], 0)

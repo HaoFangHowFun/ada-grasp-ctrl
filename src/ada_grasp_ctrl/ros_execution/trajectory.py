@@ -11,6 +11,7 @@ from .rounded_path import geometry, sample_path, required_duration
 
 DT = 1.0 / DEFAULTS["rate_hz"]
 PLACEMENT_PHASES = (
+    "hand_preshape",
     "approach",
     "pregrasp",
     "grasp",
@@ -23,6 +24,7 @@ PLACEMENT_PHASES = (
     "release_2",
     "retreat",
 )
+LEGACY_PLACEMENT_PHASES = PLACEMENT_PHASES[1:]
 
 
 def model_limits(description: str) -> dict:
@@ -124,7 +126,9 @@ def retime(source: dict, initial: dict, limits: dict, *, task: str, speed_scale:
         raise ValueError("Noncanonical active arms")
     phases = tuple(s["phase"] for s in source["stages"])
     if task not in ("grasp", "placement") or (
-        phases != PLACEMENT_PHASES if task == "placement" else phases not in PHASE_SEQUENCES
+        phases not in (PLACEMENT_PHASES, LEGACY_PLACEMENT_PHASES)
+        if task == "placement"
+        else phases not in PHASE_SEQUENCES
     ):
         raise ValueError("Incorrect trajectory phase sequence")
     policies = source.get(
@@ -191,6 +195,8 @@ def retime(source: dict, initial: dict, limits: dict, *, task: str, speed_scale:
             points = [points[-1]]
         # Legacy minimums apply to stages, never to every dense IK sample.
         minimum = original["duration_s"] if task == "grasp" or phase in ("settle", "release_1", "release_2") else 2.0
+        if task == "placement" and phases == PLACEMENT_PHASES and phase == "pregrasp" and stationary:
+            minimum = DT
         total = sum(durations)
         factor = max(1.0, minimum / total) / (1.0 if stationary else speed_scale)
         ticks = [max(1, math.ceil(t * factor / DT)) for t in durations]
@@ -206,6 +212,9 @@ def retime(source: dict, initial: dict, limits: dict, *, task: str, speed_scale:
             if task == "grasp"
             else (DEFAULTS["settle_time"] if phase in ("approach", "pregrasp", "grasp", "squeeze") else 0.0)
         )
+        if task == "placement" and phases == PLACEMENT_PHASES and phase == "approach":
+            # The retained Pregrasp endpoint owns the dwell after the arm arrives.
+            dwell = 0.0
         completion = "arrival" if task == "grasp" or phase not in ("lift", "transport", "settle") else "timed"
         stage.update(
             waypoints_rad=deepcopy(points),

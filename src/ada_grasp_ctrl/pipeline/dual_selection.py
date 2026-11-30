@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from collections.abc import Callable
 
 from ada_grasp_ctrl.grasp_selection.contracts import candidate_from_schema1, plan_from_candidate, validate_grasp_plan
 from ada_grasp_ctrl.grasp_selection.hierarchical import select_hierarchical
@@ -152,13 +153,19 @@ def legacy_selection(
             raise ValueError("Hierarchical plan differs from the selected candidate")
         # Keep the legacy row, including its original provenance, exactly as inferred.
         chosen["candidate"] = deepcopy(originals[0])
-    elif report["status"] != "NO_FEASIBLE_GRASP" or any(
+    elif report["status"] not in ("NO_FEASIBLE_GRASP", "NO_MOTION_FEASIBLE_GRASP") or any(
         report.get(k) is not None for k in ("selected", "plan", "selected_mode", "selected_side")
     ):
         raise ValueError("Inconsistent hierarchical no-selection result")
     return dict(
         schema_version=1,
-        status="selected" if chosen is not None else "no_feasible_candidate",
+        status="selected"
+        if chosen is not None
+        else (
+            "no_motion_feasible_candidate"
+            if report["status"] == "NO_MOTION_FEASIBLE_GRASP"
+            else "no_feasible_candidate"
+        ),
         enabled_arms=available,
         weights=[1.0] * 6,
         effort_unit="rad^2",
@@ -185,6 +192,8 @@ def select_live_hierarchical(
     grasp_mode: str = "auto",
     endpoint_gate: object = None,
     single_only: bool = False,
+    branch_gate: Callable[[str, dict], bool] | None = None,
+    canceled: Callable[[], bool] = lambda: False,
 ) -> tuple[dict, dict, dict]:
     """Call the existing selector and return legacy selection, canonical batch and audit report."""
     native = native_diagnostics is not None
@@ -220,6 +229,7 @@ def select_live_hierarchical(
         if single_only
         else (SOURCE_MODES[3:] if grasp_mode == "both_only" else None),
         **({"endpoint_gate": endpoint_gate} if endpoint_gate is not None else {}),
+        **({"branch_gate": branch_gate, "canceled": canceled} if branch_gate is not None else {}),
     )
     if native:
         if enabled_set(available_arms) != {"left", "right"}:

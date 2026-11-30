@@ -66,6 +66,7 @@ class PlanningScene:
         self.pose = self.body_pose(sim.data, self.object_body)
         self.attachment = None
         self.mode = "approach"
+        self.pregrasp_approach = False
         self.allowed_pairs: set[tuple[int, int]] = set()
         self.measured_hand = None
         self.table_plane = None
@@ -280,12 +281,15 @@ class PlanningScene:
             )
             if intended:
                 hand[pair] = min(hand.get(pair, float("inf")), row["distance_m"])
-            if self.mode in ("pregrasp", "grasp", "squeeze", "release"):
+            if self.mode in ("pregrasp", "grasp", "squeeze", "release") or (
+                self.mode == "approach" and getattr(self, "pregrasp_approach", False)
+            ):
                 # Use the same phase policy as candidate selection and live execution.
                 # Release retains the legacy Squeeze hand/object policy, including
                 # new intended contact pairs while the fingers open.
-                # The arm-only approach retains its separate strict object gate.
                 phase = "squeeze" if self.mode == "release" else self.mode
+                if phase == "approach":
+                    phase = "pregrasp"
                 bad.extend(forbidden_contacts([row], self.side, phase=phase))
                 continue
             allowed = intended and self.mode in ("carry", "settle", "retreat") and pair in self.allowed_pairs

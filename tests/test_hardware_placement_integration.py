@@ -127,7 +127,7 @@ class HardwarePlacementIntegrationTests(unittest.TestCase):
                     packet = load_execution_packet(app.packet_path)
                     self.assertEqual(packet["schema_version"], 2)
                     self.assertEqual(packet["schedule"]["task"], "placement")
-                    self.assertEqual(len(packet["schedule"]["stages"]), 11)
+                    self.assertEqual(len(packet["schedule"]["stages"]), 12)
                     self.assertEqual(packet["nominal_plan"]["target"]["target_revision"], app.panel.revision)
                     app.execute()
                     self.assertFalse(app.report.get("execution_started", False))

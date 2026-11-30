@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from collections.abc import Callable
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -217,6 +218,8 @@ def select_paired_candidates(
     max_nfev: int = 200,
     *,
     endpoint_gate: object = None,
+    retain_feasible: bool = False,
+    canceled: Callable[[], bool] = lambda: False,
 ) -> dict:
     """Evaluate native pairs with combined stage collision checks and summed CRX effort."""
     from itertools import product
@@ -257,6 +260,8 @@ def select_paired_candidates(
         seeds = {s: [current[side_slice(s, True)], *SEEDS] for s in sorted(SIDES)}
         rejected_left_seeds = {}
         for index, pair in enumerate(product(seeds["left"], seeds["right"])):
+            if canceled():
+                raise InterruptedError("Endpoint selection canceled")
             attempt = dict(seed_index=index, stages={}, reasons=[])
             result["attempts"].append(attempt)
             left_index = index // len(seeds["right"])
@@ -320,7 +325,11 @@ def select_paired_candidates(
         if not any(x["candidate_id"] == row["candidate_id"] for x in feasible):
             result["reasons"] = ["no_feasible_ik_branch"]
     feasible.sort(key=lambda x: (x["effort"], x["candidate_id"], x["seed_index"]))
-    return dict(selected=feasible[0] if feasible else None, evaluations=evaluations)
+    return dict(
+        selected=feasible[0] if feasible else None,
+        evaluations=evaluations,
+        **({"feasible": feasible} if retain_feasible else {}),
+    )
 
 
 def select_candidates(
@@ -333,6 +342,8 @@ def select_candidates(
     max_nfev: int = 200,
     *,
     endpoint_gate: object = None,
+    retain_feasible: bool = False,
+    canceled: Callable[[], bool] = lambda: False,
 ) -> dict:
     """Evaluate bounded seeds and all endpoints, then select one globally minimum effort.
 
@@ -373,6 +384,8 @@ def select_candidates(
             result["reasons"] = ["hand_joint_limits"]
             continue
         for index, seed in enumerate([current[arm], *SEEDS]):
+            if canceled():
+                raise InterruptedError("Endpoint selection canceled")
             attempt = dict(seed_index=index, stages={}, reasons=[])
             result["attempts"].append(attempt)
             if np.any(seed < robot.limits[arm, 0]) or np.any(seed > robot.limits[arm, 1]):
@@ -446,6 +459,7 @@ def select_candidates(
         active_hand_object_penetration_policy="10 mm during initialization/pregrasp only",
         q_current=current.tolist(),
         selected=feasible[0] if feasible else None,
+        **({"feasible": feasible} if retain_feasible else {}),
         evaluations=evaluations,
         execution_ready=False,
         hardware_ready=False,

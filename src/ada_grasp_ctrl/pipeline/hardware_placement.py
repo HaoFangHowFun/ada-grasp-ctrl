@@ -4,6 +4,7 @@ No function in this module captures sensors, initializes ROS, or dispatches moti
 """
 
 from copy import copy
+from collections.abc import Callable
 
 import mujoco
 import numpy as np
@@ -54,9 +55,10 @@ def select_endpoints(
     config: dict,
     *,
     native_diagnostics: dict | None = None,
-    canceled: object = lambda: False,
+    canceled: Callable[[], bool] = lambda: False,
+    branch_gate: Callable[[str, dict], bool] | None = None,
 ) -> tuple[dict, dict, dict]:
-    """Retain ranking/effort/coverage; check source and destination hulls without path search."""
+    """Check endpoint hulls, optionally retaining each ranked mode for a full-motion gate."""
     from ada_grasp_ctrl.motion_planning.placement_collision import PlanningScene
 
     if state["full_joint_names"] != list(scene.robot.joint_names) or not np.array_equal(
@@ -69,8 +71,15 @@ def select_endpoints(
     gate = PlacementGate(scene.robot, placed, target, canceled)
 
     def endpoint(row: dict, side: str, held: np.ndarray) -> dict:
+        if canceled():
+            raise InterruptedError("Hardware endpoint selection canceled")
         placed.check_static_contacts(held)  # FaceCoverage uses the current held finger FK.
-        result = gate(row, side, held)
+        try:
+            result = gate(row, side, held)
+        except RuntimeError:
+            if canceled():
+                raise InterruptedError("Hardware endpoint selection canceled") from None
+            raise
         if result["accepted"]:
             # Retain the selector's robot/contact policy and additionally check object
             # support/environment at the chosen placement endpoint with the same hull.
@@ -92,4 +101,6 @@ def select_endpoints(
         native_diagnostics=native_diagnostics,
         grasp_mode=config.get("grasp_mode", "auto"),
         endpoint_gate=endpoint,
+        branch_gate=branch_gate,
+        canceled=canceled,
     )
