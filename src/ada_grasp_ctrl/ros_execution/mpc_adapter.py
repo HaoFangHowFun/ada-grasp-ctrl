@@ -4,7 +4,8 @@ from copy import deepcopy
 from pathlib import Path
 from uuid import uuid4
 
-from ada_grasp_ctrl.mpc.contracts import fresh
+from ada_grasp_ctrl.experiments.right_ros_contract import JOINT_NAMES
+from ada_grasp_ctrl.mpc.contracts import MPCProposal, fresh
 from ada_grasp_ctrl.mpc.ipc import MPCWorker
 from ada_grasp_ctrl.mpc.live_execution import LiveFeed
 from ada_grasp_ctrl.mpc.reference import linear_reference
@@ -28,6 +29,8 @@ class HardwareMPC:
         self.retreat_pending = self.retreat_checked = False
         self.request_prefix, self.request_sequence, self.pending_request = uuid4().hex, 0, None
         self.solve_phase = None
+        self.pending_solve: dict | None = None
+        self.last_solve_submit: float | None = None
         self.checking = False
         self.runtime_stages = {}
         self.goal = self.anchor = None
@@ -55,6 +58,109 @@ class HardwareMPC:
         request = {**request, "request_id": f"{self.request_prefix}:{self.request_sequence}"}
         self.worker.submit_state(request)
         self.pending_request = (request["request_id"], request.get("operation", "solve"))
+        if self.pending_request[1] == "solve":
+            now = request["now"]
+            interval = None if self.last_solve_submit is None else now - self.last_solve_submit
+            self.pending_solve = dict(
+                request_id=request["request_id"],
+                operation="solve",
+                phase=request.get("phase"),
+                reference_time_s=request.get("reference_time_s"),
+                submitted_at=now,
+                feedback_source_timestamp=request["feedback"]["source_timestamp"],
+                feedback_receive_timestamp=request["feedback"]["receive_timestamp"],
+                soft_deadline=self.grasp_complete and scheduled_stage(request.get("phase")) == 4,
+                soft_deadline_miss=False,
+                submit_interval_s=interval,
+                hold_started_at=now if self.goal is None else max(now, self.segment_started + 0.1),
+            )
+            self.last_solve_submit = now
+
+    def _solve_timing(self, now: float, outcome: str, result: dict | None = None) -> None:
+        """Record once per request outcome, using the original submit clock."""
+        pending = self.pending_solve
+        hold = max(0.0, now - pending["hold_started_at"])
+        self.log.event(
+            "mpc_solve_timing",
+            **pending,
+            outcome=outcome,
+            observed_at=now,
+            received_at=now if result is not None else None,
+            request_age_s=now - pending["submitted_at"],
+            result_age_s=now - result["computed_at"] if result and "computed_at" in result else None,
+            solve_duration_s=result.get("solve_duration_s") if result else None,
+            held_reference=hold > 0,
+            hold_duration_s=hold,
+        )
+
+    def _poll_result(self, now: float, phase: str | None) -> dict | None:
+        """Expire Stage 4 at the existing result horizon; never extend input timestamps.
+
+        The worker's computed_at is the request's now, not its completion time.
+        Planning keeps its separate budget. Request metadata, rather than the
+        current publisher phase, determines whether the 100 ms deadline is soft.
+        """
+        pending = getattr(self, "pending_solve", None)
+        soft = pending is not None and pending["soft_deadline"]
+        outcome = "failure"
+        try:
+            if soft:
+                outcome = "stale_discarded"
+                fresh(pending["submitted_at"], pending["submitted_at"], now, 0.25)
+                outcome = "failure"
+            result = self.worker.poll(raw=True, timeout=None if self.checking or soft else 0.1)
+            if (
+                soft
+                and not pending["soft_deadline_miss"]
+                and (
+                    now - pending["submitted_at"] > 0.1
+                    or (result is None and now - pending["submitted_at"] >= 0.1)
+                    or (result is not None and result.get("solve_duration_s", 0) > 0.1)
+                )
+            ):
+                pending["soft_deadline_miss"] = True
+                self._solve_timing(now, "soft_deadline_miss", result)
+            if result is None:
+                return None
+            if (result.get("request_id"), result.get("operation")) != self.pending_request:
+                raise ValueError("MPC worker response ownership mismatch")
+            self.pending_request = None
+            self.log.event("mpc_proposal", **result)
+            if result.get("error"):
+                self.info["solver_degraded"] = result.get("solver_degraded", False)
+                raise ValueError(result["error"])
+            if not self.checking:
+                computed_at = result["computed_at"]
+                outcome = "stale_discarded"
+                fresh(computed_at, computed_at, now, 0.25)
+                outcome = "failure"
+                # Reuse the publisher's numeric contract before recording acceptance.
+                # Its 28-coordinate name template is internal, as in SharedStageStream.
+                MPCProposal(
+                    JOINT_NAMES,
+                    result["command"],
+                    not (result["complete"] or (result.get("grasp_complete") and result["command"] is None)),
+                    computed_at,
+                    result["solve_duration_s"],
+                    "isolated_worker",
+                )
+                if not soft and result["solve_duration_s"] > 0.1:
+                    raise ValueError("MPC solve deadline missed")
+                if soft and (self.complete or pending["phase"] != phase):
+                    self._solve_timing(now, "obsolete_discarded", result)
+                    self.pending_solve = None
+                    return None
+                if pending is not None:
+                    self._solve_timing(
+                        now, "late_accepted" if pending["soft_deadline_miss"] else "on_time_accepted", result
+                    )
+                    self.pending_solve = None
+            return result
+        except Exception:
+            if pending is not None:
+                self._solve_timing(now, outcome)
+                self.pending_solve = None
+            raise
 
     def begin(self, phase: str, now: float) -> None:
         if self.info["active"] and not self.running and not self.complete and phase == self.info["start_stage"]:
@@ -66,17 +172,8 @@ class HardwareMPC:
         self, now: float, feedback: dict, command: list, *, stage: dict | None = None, elapsed: float = 0.0
     ) -> list:
         """Poll without blocking; continue the existing 100 ms linear segment during solves."""
-        # Only solves have the historical 100 ms deadline. Connection checks use
-        # their existing per-edge planning deadlines; cancellation still kills the worker.
-        result = self.worker.poll(raw=True, timeout=None if self.checking else 0.1)
+        result = self._poll_result(now, stage["phase"] if stage else None)
         if result is not None:
-            if (result.get("request_id"), result.get("operation")) != self.pending_request:
-                raise ValueError("MPC worker response ownership mismatch")
-            self.pending_request = None
-            self.log.event("mpc_proposal", **result)
-            if result.get("error"):
-                self.info["solver_degraded"] = result.get("solver_degraded", False)
-                raise ValueError(result["error"])
             if self.checking:
                 self.runtime_stages.update({s["phase"]: s for s in result["stages"]})
                 self.carry_checked = True
@@ -92,9 +189,6 @@ class HardwareMPC:
                 else:
                     self.info["carry_validation"] = result["carry_checked"]
                 return list(self.goal)
-            fresh(result["computed_at"], result["computed_at"], now, 0.25)
-            if result["solve_duration_s"] > 0.1:
-                raise ValueError("MPC solve deadline missed")
             if self.release_pending:
                 # A final in-flight solve may finish after the scheduled boundary.
                 # Its proposal cannot replace the captured bounded release command.
@@ -211,6 +305,9 @@ class HardwareMPC:
 
     def close(self) -> None:
         if self.worker is not None:
+            if getattr(self, "pending_solve", None) is not None:
+                self.log.event("mpc_solve_cancelled", **self.pending_solve)
+                self.pending_solve = None
             if self.info["status"] == "active":
                 self.info["status"] = "stopped"
             self.worker.close()

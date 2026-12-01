@@ -342,8 +342,9 @@ class ScheduledLifecycle(unittest.TestCase):
                 patch.object(mpc_adapter, "LiveFeed", return_value=SimpleNamespace(sample=lambda: (None, {}))),
                 patch.object(mpc_adapter, "HardwareMPC", driver),
             ):
-                with self.assertRaisesRegex(ValueError, "MPC solve deadline missed"):
-                    PublicationTests().run_fake(packet, mpc_config=config)
+                late_records, late_result = PublicationTests().run_fake(packet, mpc_config=config)
+            self.assertTrue(late_result["task_completed"])
+            self.assertTrue(any(k == "mpc_solve_timing" and v["outcome"] == "late_accepted" for k, v in late_records))
             self.assertTrue(Worker.instances[-1].closed)
             Worker.placement_failure = None
 
