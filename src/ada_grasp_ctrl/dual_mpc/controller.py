@@ -38,6 +38,7 @@ class Controller:
         """Bind one episode's trajectory and native controller without global state."""
         self.runner = runner
         self._diagnostics = {}
+        runner.grasp_ctrl.reset_placement_warm_start()
         if self.policy is not None:
             self.policy.initialize(runner)
 
@@ -59,6 +60,8 @@ class Controller:
         stage: int | None = None,
     ) -> StepControl:
         """Compute a command from the current state and reference at exactly 10 Hz."""
+        if stage != 4:
+            self.runner.grasp_ctrl.reset_placement_warm_start("stage_exit")
         if dt != CONTROL_DT:
             raise ValueError("Controller timestep must be 0.1 seconds")
         if self.policy is None:

@@ -35,6 +35,7 @@ task:
       in_contact_joint_velocity_multiplier: 100.0 # Velocity-weight multiplier for contacting joints.
 
     scheduled_weights: # Stage 3/4 only; force N, centroid torque N cm, pose m/rad.
+      placement_warm_start: false # Stage 4 initial guess only; disabled after mixed replay results.
       force: 10.0
       velocity_scale: 10.0
       acceleration_scale: 10.0

@@ -357,6 +357,8 @@ class GraspController:
         self.solver_degraded = False
         self.solver_failure_policy = DEFAULT_SOLVER_FAILURE_POLICY
         self.parameters: GraspControllerParameters | None = None
+        self._placement_warm: dict | None = None
+        self._placement_cold_reason = "first_stage4"
 
         # hyper-parameters
         if configs is not None:
@@ -829,6 +831,7 @@ class GraspController:
         current_contact_forces: np.ndarray,
         num_dof: int,
         print_details: bool,
+        warm_start: dict | None = None,
     ) -> dict[str, np.ndarray]:
         """Solve, diagnose, and safely select one control optimization result.
 
@@ -845,6 +848,7 @@ class GraspController:
             current_contact_forces: Measured force vector used by rejection fallback.
             num_dof: Leading joint-delta variable count.
             print_details: Whether SciPy prints solver progress.
+            warm_start: Stage 4 seed eligibility diagnostic, when applicable.
 
         Returns:
             Policy-selected actuator, delta, and contact-force vectors.
@@ -908,6 +912,8 @@ class GraspController:
                 "episode_aborted": decision.episode_aborted,
             }
         )
+        if warm_start is not None:
+            diagnostics["warm_start"] = warm_start
         self._record_solver_diagnostic(solver_name, diagnostics, stage=stage)
         if decision.episode_aborted:
             raise ControlSolveEpisodeAbort(
@@ -1490,6 +1496,116 @@ class GraspController:
 
         return lambda x: evaluate(x, False)[0], lambda x: evaluate(x, True)[1]
 
+    def reset_placement_warm_start(self, reason: str = "reset") -> None:
+        """Discard the episode-local Stage 4 seed without changing control history."""
+        self._placement_warm = None
+        self._placement_cold_reason = reason
+
+    def _placement_initial_guess(
+        self, problem: _ControlProblemDefinition, contacts: list, n: int, previous: dict | None
+    ) -> tuple[np.ndarray, dict | None, dict]:
+        """Reuse only unambiguous ordered contacts; project the guess, never outputs.
+
+        A unique MuJoCo geometry pair identifies one contact within this model.
+        The tactile adapter provides a single point per finger/session. Multiple
+        contacts sharing either identity are ambiguous and therefore start cold.
+        """
+        diagnostic = dict(
+            enabled=bool(self.scheduled_weights.get("placement_warm_start", False)), used=False, reason="disabled"
+        )
+        cold = problem.initial_variables
+        if not diagnostic["enabled"]:
+            return cold, None, diagnostic
+        if not contacts:
+            diagnostic["reason"] = "no_contacts"
+            return cold, None, diagnostic
+        keys, frames = [], []
+        try:
+            for contact in contacts:
+                side, source = contact["hand_side"], contact["source"]
+                bodies = (contact["body1_name"], contact["body2_name"])
+                if side not in ("left", "right") or not all(isinstance(b, str) and b for b in bodies):
+                    raise ValueError("identity")
+                if source == "mujoco":
+                    geoms = contact["geom_ids"]
+                    if len(geoms) != 2 or any(type(g) is not int or g < 0 for g in geoms) or geoms[0] == geoms[1]:
+                        raise ValueError("identity")
+                    identity = tuple(sorted(geoms))
+                elif source == "tactile_replay_point_contact":
+                    observation = contact["provenance"]["observation"]
+                    identity = (observation["session_id"], observation["finger"])
+                    if observation["contact_count"] != 1 or not all(isinstance(v, str) and v for v in identity):
+                        raise ValueError("identity")
+                else:
+                    raise ValueError("identity")
+                keys.append((side, source, *bodies, identity))
+                frames.append(np.asarray(contact["contact_frame"], dtype=float))
+        except (KeyError, TypeError, ValueError):
+            diagnostic["reason"] = "unavailable_identity"
+            return cold, None, diagnostic
+        if len(set(keys)) != len(keys) or len({key[0] for key in keys}) != 1:
+            diagnostic["reason"] = "ambiguous_identity"
+            return cold, None, diagnostic
+        try:
+            frames = np.asarray(frames)
+        except ValueError:
+            diagnostic["reason"] = "invalid_basis"
+            return cold, None, diagnostic
+        if (
+            frames.shape != (len(contacts), 3, 3)
+            or not np.isfinite(frames).all()
+            or not np.allclose(frames.transpose(0, 2, 1) @ frames, np.eye(3), atol=1e-7, rtol=0)
+            or not np.allclose(np.linalg.det(frames), 1.0, atol=1e-7, rtol=0)
+        ):
+            diagnostic["reason"] = "invalid_basis"
+            return cold, None, diagnostic
+        model = getattr(self.robot_adaptor, "robot_model", None)
+        owner = (
+            id(self.robot),
+            id(self.robot_adaptor),
+            id(model),
+            id(getattr(model, "model", None)),
+            self.robot.hand.base_name,
+        )
+        metadata = dict(owner=owner, keys=tuple(keys), frames=frames.copy())
+        diagnostic["reason"] = self._placement_cold_reason
+        if previous is None:
+            return cold, metadata, diagnostic
+        if not isinstance(previous, dict) or not {"owner", "keys", "x", "frames", "world_forces"} <= previous.keys():
+            diagnostic["reason"] = "invalid_cache"
+            return cold, metadata, diagnostic
+        if previous["owner"] != owner:
+            diagnostic["reason"] = "model_changed"
+            return cold, metadata, diagnostic
+        if previous["keys"] != tuple(keys):
+            diagnostic["reason"] = "contacts_changed"
+            return cold, metadata, diagnostic
+        try:
+            guess = np.array(previous["x"], dtype=float, copy=True)
+            world = np.asarray(previous["world_forces"], dtype=float)
+            old_frames = np.asarray(previous["frames"], dtype=float)
+            if (
+                guess.shape != cold.shape
+                or world.shape != (len(contacts), 3)
+                or old_frames.shape != frames.shape
+                or not np.isfinite(old_frames).all()
+                or not np.isfinite(guess).all()
+                or not np.isfinite(world).all()
+            ):
+                raise ValueError("seed")
+            if not np.array_equal(frames, previous["frames"]):
+                guess[n:] = np.einsum("nji,nj->ni", frames, world).reshape(-1)
+            lower = [(-np.inf if lo is None else lo) for lo, _ in problem.bounds]
+            upper = [(np.inf if hi is None else hi) for _, hi in problem.bounds]
+            guess = np.clip(guess, lower, upper)
+            if not np.isfinite(guess).all():
+                raise ValueError("seed")
+        except (KeyError, TypeError, ValueError):
+            diagnostic["reason"] = "invalid_cache"
+            return cold, metadata, diagnostic
+        diagnostic.update(used=True, reason="accepted_previous")
+        return guess, metadata, diagnostic
+
     def _optimize_control(
         self,
         *,
@@ -1532,6 +1648,13 @@ class GraspController:
         Raises:
             ControlSolveEpisodeAbort: If the selected policy aborts this offset.
         """
+        diagnostic_start = len(self.r_data["solver_diagnostics"])
+        previous = self._placement_warm
+        # Consume the seed before any work: preparation/solver exceptions must
+        # not leave an older accepted solution eligible for the next request.
+        self._placement_warm = None
+        if stage != 4:
+            self.reset_placement_warm_start("stage_exit")
         context = self._prepare_control_problem(
             stage=stage,
             dt=dt,
@@ -1554,6 +1677,12 @@ class GraspController:
             grasp_matrix=grasp_matrix,
             use_arm_motion=use_arm_motion,
         )
+        initial = problem.initial_variables
+        if stage == 4:
+            initial, metadata, warm_diagnostic = self._placement_initial_guess(
+                problem, contacts or [], context.num_dof, previous
+            )
+            self._placement_cold_reason = "rejected_or_failed"
         result = self._solve_control_problem(
             solver_name=solver_name,
             stage=stage,
@@ -1561,15 +1690,27 @@ class GraspController:
             jacobian=problem.jacobian,
             constraints=problem.constraints,
             bounds=problem.bounds,
-            initial_variables=problem.initial_variables,
+            initial_variables=initial,
             joint_limit_constraint=problem.joint_limit_constraint,
             current_qpos_a=current_qpos_a,
             current_contact_forces=context.contact_forces,
             num_dof=context.num_dof,
             print_details=print_details,
+            warm_start=warm_diagnostic if stage == 4 else None,
         )
         if stage >= 3:
             problem.objective(np.r_[result["dq_a"], result["cf"].reshape(-1)])
+        if stage == 4:
+            accepted = all(d["accepted"] for d in self.r_data["solver_diagnostics"][diagnostic_start:])
+            x = np.r_[result["dq_a"], result["cf"].reshape(-1)]
+            if accepted and np.isfinite(x).all() and metadata is not None:
+                self._placement_warm = {
+                    **metadata,
+                    "x": x.copy(),
+                    "world_forces": np.einsum("nij,nj->ni", metadata["frames"], x[context.num_dof :].reshape(-1, 3)),
+                }
+            elif accepted:
+                self._placement_cold_reason = warm_diagnostic["reason"]
         return result
 
     def ctrl_opt(

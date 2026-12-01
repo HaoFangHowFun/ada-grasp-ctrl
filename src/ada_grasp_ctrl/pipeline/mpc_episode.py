@@ -207,6 +207,7 @@ class Episode:
 
     def finish_placement(self, now: float, commanded: np.ndarray, measured: np.ndarray) -> None:
         """End at the executor's Place/Settle boundary, with no force/arrival gate."""
+        self.runner.grasp_ctrl.reset_placement_warm_start("stage_exit")
         self.completed = True
         self.info.update(
             status="completed",
