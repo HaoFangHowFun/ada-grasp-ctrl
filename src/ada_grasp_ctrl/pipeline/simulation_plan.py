@@ -177,6 +177,10 @@ def verify_plan(plan: dict) -> None:
         if plan.get("workflow") != "grasp_to_place":
             raise ValueError("RRT planning requires grasp-to-place simulation")
         validate_rrt_schedule(plan)
+    elif plan.get("runtime_tail") is not None:
+        from .simulation_placement import validate_pending
+
+        validate_pending(plan)
     elif plan.get("workflow") == "grasp_to_place":
         from .placement_schedule import validate_schedule
 

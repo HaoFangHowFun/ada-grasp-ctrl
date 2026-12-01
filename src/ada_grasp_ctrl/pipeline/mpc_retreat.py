@@ -126,23 +126,35 @@ def simulation_retreat(executor: object) -> dict:
         caller="simulation_retreat",
         records=executor.result.setdefault("planning_state_adjustments", []),
     )
-    source = next(Path(p).parent for p in executor.plan["references"] if Path(p).name == "settled_state.npz")
-    _, points, _ = read_observation(source / "object")
-    observation = ObjectObservation.from_points(points)
-    target = executor.plan["target"]
-    plane = dict(normal_xyz=target["table_plane_world"][:3], d=target["table_plane_world"][3])
-    sim = collision_scene(executor.scene.robot, measured, observation, plane, target["table"])
-    scene = PlanningScene(sim, executor.mpc.side)
+    actual_pose = executor.plan.get("runtime_tail") is not None
+    if actual_pose:
+        scene = PlanningScene(executor.sim, executor.plan["active_arms"][0])
+        destination = scene.pose.copy()
+    else:
+        source = next(Path(p).parent for p in executor.plan["references"] if Path(p).name == "settled_state.npz")
+        _, points, _ = read_observation(source / "object")
+        observation = ObjectObservation.from_points(points)
+        target = executor.plan["target"]
+        plane = dict(normal_xyz=target["table_plane_world"][:3], d=target["table_plane_world"][3])
+        sim = collision_scene(executor.scene.robot, measured, observation, plane, target["table"])
+        scene = PlanningScene(sim, executor.mpc.side)
+        destination = np.asarray(target["Delta_T"]) @ observation.source_pose
     setup = time.monotonic()
     stage, report = runtime_retreat(
         scene,
         measured,
         executor.sim.targets,
         np.asarray(executor.plan["initial_q56"]),
-        np.asarray(target["Delta_T"]) @ observation.source_pose,
+        destination,
         settings(executor.config),
         executor.cancel.is_set,
     )
+    if actual_pose:
+        report.update(
+            attachment="static_actual_placed_object",
+            object_pose_source="actual_simulation_body_pose",
+            object_pose_uncertainty="Actual simulation pose at post-release boundary",
+        )
     report["timing_s"].update(scene_setup=setup - began, boundary_total=time.monotonic() - began)
     executor.result["runtime_retreat"] = dict(stage=stage, planning=report)
     return stage

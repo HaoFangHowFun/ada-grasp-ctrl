@@ -231,7 +231,9 @@ class PlacementTargetPanel(PlacementPanel):
                             self.source_state,
                             self.processes,
                         )
-                    result = self.engine.prepare(target, destination, canceled)
+                    result = self.engine.prepare(
+                        target, destination, canceled, **({"sim": simulation} if self.execution_enabled else {})
+                    )
                     if canceled():
                         return
                     planner_args = (
@@ -240,7 +242,10 @@ class PlacementTargetPanel(PlacementPanel):
                         else {}
                     )
                     plan = (
-                        prepare_execution(self.engine, result, destination, canceled, **planner_args)
+                        (
+                            self.engine.accepted_plan
+                            or prepare_execution(self.engine, result, destination, canceled, **planner_args)
+                        )
                         if result and self.execution_enabled
                         else None
                     )

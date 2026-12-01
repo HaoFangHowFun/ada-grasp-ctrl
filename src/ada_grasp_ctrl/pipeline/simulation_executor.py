@@ -404,15 +404,24 @@ class SimulationExecutor:
 
         try:
             with (self.root / "physics.jsonl").open("w", buffering=1) as stream:
+                from .release_aware import runtime_stages
+
                 stages = (
-                    self.planner.stages()
+                    runtime_stages(self)
+                    if self.plan.get("runtime_tail")
+                    else self.planner.stages()
                     if self.planner
                     else iter(self.plan["schedule"]["stages"][: len(self.plan["execution_phases"])])
                 )
                 for stage in stages:
                     if self.cancel.is_set():
                         break
-                    if self.mpc_info["active"]:
+                    generated_tail = self.plan.get("runtime_tail") and stage["phase"] in (
+                        "release_1",
+                        "release_2",
+                        "retreat",
+                    )
+                    if self.mpc_info["active"] and not generated_tail:
                         if self.mpc is None and stage["phase"] == self.mpc_info["start_stage"]:
                             self.begin_mpc()
                         elif self.mpc is not None and self.mpc.grasp_complete:
@@ -470,7 +479,7 @@ class SimulationExecutor:
                         self.pre_lift_pose = body_pose(self.sim)
                     began = float(self.sim.data.time)
                     self.mpc_stage, self.mpc_stage_began = stage, began
-                    if self.planner or (self.mpc is not None and self.mpc.completed):
+                    if self.planner or generated_tail or (self.mpc is not None and self.mpc.completed):
                         # Paused planning wall time must not cause a physics catch-up burst.
                         wall = time.monotonic() - (began - start)
                     settled = None

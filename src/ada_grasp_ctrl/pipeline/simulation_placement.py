@@ -1,0 +1,271 @@
+"""Checked single-arm approach and nominal carry with a genuinely pending runtime tail."""
+
+from copy import deepcopy
+from pathlib import Path
+import time
+from typing import Callable
+
+import numpy as np
+
+from ada_grasp_ctrl.grasp_selection.adapters.dexlearn import file_hash
+from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
+from ada_grasp_ctrl.motion_planning.placement_collision import PlanningScene
+from ada_grasp_ctrl.robot_environment.model import side_slice
+from ada_grasp_ctrl.ros_execution.settings import DEFAULTS
+from .dual_scene import SideAdapter
+from .lift import LiftTargetError, lift_target
+from .nominal_placement import default_approach_path, planning_stage
+from .placement_execution import check_reference, endpoint_poses, solve_endpoint
+from .placement_schedule import PHASES, parameters, planned_stage
+from .rrt_placement import arm_path, settings, transition
+
+PENDING = ["release_1", "release_2", "retreat"]
+POLICY = "measured_release_aware"
+LABEL = (
+    "Checked object-aware approach; nominal carry preview through Settle. "
+    "Release / Retreat pending runtime planning. Finite collision samples are not a continuous guarantee."
+)
+
+
+def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canceled: Callable[[], bool]) -> dict:
+    """Prepare one retained branch without publishing or checking a nominal release.
+
+    Raises:
+        CandidatePlanningFailure: A checked path or existing endpoint solve failed.
+        InterruptedError: The owner canceled preparation.
+        ValueError: An input or solver contract is malformed.
+    """
+    began = time.monotonic()
+    robot, config = engine.robot, engine.config
+    side = chosen["selected_side"]
+    if chosen["required_arms"] != [side]:
+        raise ValueError("Deferred release requires a single active arm")
+    q = robot.configuration(engine.state["full_positions_rad"])
+    block = side_slice(side)
+    fingers = slice(block.start + 6, block.stop)
+    endpoints = {p: robot.configuration(chosen["stages"][p]["q56"]) for p in ("pregrasp", "grasp", "squeeze")}
+    place = robot.configuration(chosen["placement"]["q56"])
+    passive = side_slice("right" if side == "left" else "left")
+    if any(not np.array_equal(v[passive], q[passive]) for v in [place, *endpoints.values()]):
+        raise ValueError("Selected endpoints changed the passive side")
+    if not np.array_equal(place[fingers], endpoints["squeeze"][fingers]):
+        raise ValueError("Place changed the held hand")
+    options, values = settings(config), parameters(config.get("simulation", {}).get("placement", {}))
+    scene = PlanningScene(sim, side)
+    scene.pregrasp_approach = True
+    source = scene.pose.copy()
+    reports = []
+    checks = dict(continuous_path_verified=False, geometry="actual robot/object/table; isolated MuJoCo data")
+    preshape = q.copy()
+    preshape[fingers] = endpoints["pregrasp"][fingers]
+    if config["above_object_open_hand"]:
+        preshape[fingers] = 0.0
+    else:
+        factor = config["above_object_hand_factor"]
+        preshape[fingers] = endpoints["grasp"][fingers] + factor * (
+            endpoints["pregrasp"][fingers] - endpoints["grasp"][fingers]
+        )
+    robot.configuration(preshape)
+    scene.configure(q, "pregrasp", source)
+    with planning_stage("hand_preshape"):
+        transition(scene, q, preshape, options, canceled)
+
+    def search(goal: np.ndarray, phase: str) -> list:
+        path, record = arm_path(scene, goal, options, canceled, time.monotonic())
+        reports.append(dict(segment=phase, **record))
+        if canceled() or record["status"] == "canceled":
+            raise InterruptedError("Approach canceled")
+        if record["status"] != "success" or not path:
+            raise CandidatePlanningFailure(phase, record)
+        if any(
+            not np.array_equal(p[fingers], preshape[fingers]) or not np.array_equal(p[passive], q[passive])
+            for p in path
+        ):
+            raise ValueError("Approach changed fixed joints")
+        return path
+
+    approach, path, diagnostic = default_approach_path(
+        scene, preshape, endpoints["pregrasp"], source, options, canceled, search
+    )
+    reports.append(diagnostic)
+    approach_done = time.monotonic()
+    adapter = SideAdapter(robot, engine.static, q, side)
+    lift_height = config.get("simulation", {}).get("placement_lift_height_m", 0.15)
+    try:
+        lift = lift_target(
+            adapter,
+            endpoints["squeeze"][block],
+            lift_height,
+            max_inward_offset_m=config.get("endpoint_inward_offset_m", 0.0),
+            base_position_world=adapter.base_position_world if config.get("endpoint_inward_offset_m", 0.0) else None,
+        )
+    except LiftTargetError as error:
+        raise CandidatePlanningFailure("lift", str(error)) from error
+    endpoints["lift"] = q.copy()
+    endpoints["lift"][block] = lift["positions"]
+    endpoint = dict(arm=side, placement=chosen["placement"], target=target)
+    poses = endpoint_poses(endpoint, chosen["candidate"], values, legacy_retreat=False)
+    rotation = robot.fk(endpoints["lift"], side).copy()
+    rotation[:3, :3] = poses["preplace"][:3, :3]
+    endpoints["reorient"] = solve_endpoint(
+        robot, engine.static, side, rotation, place, "reorient", canceled, checks, strict=True
+    )
+    endpoints["transport"] = solve_endpoint(
+        robot, engine.static, side, poses["preplace"], place, "preplace", canceled, checks, strict=True
+    )
+    endpoints.update(place=place, settle=place)
+    stages = [planned_stage(side, "above_object", [q, *path], 0.0, dwell=DEFAULTS["settle_time"])]
+    previous = approach
+    for phase in PHASES[1:9]:
+        stage = planned_stage(
+            side,
+            phase,
+            [previous, endpoints[phase]],
+            stages[-1]["settled_time"],
+            fixed_duration=values["settle_s"] if phase == "settle" else None,
+            dwell=0.0 if phase in ("place", "settle") else DEFAULTS["settle_time"],
+        )
+        stages.append(stage)
+        previous = endpoints[phase]
+    plan = dict(
+        schema_version=1,
+        kind="ada_simulation_reference",
+        environment="simulation",
+        workflow="grasp_to_place",
+        runtime_tail=POLICY,
+        pending_segments=PENDING.copy(),
+        reference_hz=config.get("simulation", {}).get("reference_hz", 25),
+        stage_completion="timed",
+        schedule=dict(
+            active_arms=[side],
+            stages=stages,
+            end_time=stages[-1]["settled_time"],
+            parameters=values,
+            retreat_policy="initial_arm_rrt_connect",
+        ),
+        execution_phases=[s["phase"] for s in stages],
+        initial_q56=q.tolist(),
+        full_joint_names=list(robot.joint_names),
+        references={},
+        candidate_id=chosen["candidate_id"],
+        seed_index=chosen["seed_index"],
+        active_arms=[side],
+        effort=chosen["effort"],
+        source_mode=chosen["candidate"].get("mode", side + "_full"),
+        execution_mode=chosen["candidate"].get("execution_mode", side + "_full"),
+        pose_adjustment=chosen["candidate"]["provenance"].get("simulation_pose_adjustment"),
+        target=deepcopy(target),
+        target_revision=target["target_revision"],
+        target_sha256=target["target_sha256"],
+        source_sha256=engine.source_hash,
+        T_world_hand_source_held=chosen["placement"]["T_world_hand_source_held"],
+        accepted_place_q56=place.tolist(),
+        nominal_endpoints={p: v.tolist() for p, v in endpoints.items()},
+        release_grasp_fingers=endpoints["grasp"][fingers].tolist(),
+        planning_reports=reports,
+        placement_lift_height_m=lift_height,
+        label=LABEL,
+    )
+    # Preserve the existing static carry check, but sample every actual waypoint edge.
+    check_reference(robot, engine.static, plan, canceled, checks)
+    plan["preparation_s"] = time.monotonic() - began
+    checks.update(
+        approach=reports,
+        preparation_s=plan["preparation_s"],
+        timing_s=dict(approach=approach_done - began, carry=time.monotonic() - approach_done),
+        release="pending_runtime",
+        retreat="pending_runtime",
+    )
+    plan["path_checks"] = checks
+    validate_pending(plan)
+    return plan
+
+
+def bind_plan(engine: object, plan: dict, endpoint: dict, destination: Path) -> dict:
+    """Bind only the accepted branch to its final published selection and source files."""
+    from ada_grasp_ctrl.placement.session import write_json
+    from .simulation_plan import verify_plan
+
+    plan = deepcopy(plan)
+    plan["references"] = deepcopy(endpoint["references"])
+    for path in (
+        destination / "placement_endpoint_preview.json",
+        destination / "placement_selection_report.json",
+        engine.root / "object/object.json",
+        engine.root / "scene_config.yaml",
+        engine.robot.urdf_path,
+        engine.robot.directory / "manifest.json",
+        Path(engine.config["table_plane"]),
+    ):
+        plan["references"][str(path)] = file_hash(path)
+    verify_plan(plan)
+    write_json(destination / "path_checks.json", plan["path_checks"])
+    write_json(destination / "simulation_plan.json", plan)
+    return plan
+
+
+def validate_pending(plan: dict) -> None:
+    """Validate only the explicitly opted-in simulation contract, preserving legacy readers."""
+    from .simulation_plan import reference
+
+    side = plan["active_arms"][0]
+    if (
+        plan.get("runtime_tail") != POLICY
+        or plan.get("workflow") != "grasp_to_place"
+        or plan.get("environment") != "simulation"
+        or plan["active_arms"] not in (["left"], ["right"])
+        or plan["pending_segments"] != PENDING
+        or plan["stage_completion"] != "timed"
+    ):
+        raise ValueError("Invalid deferred simulation tail")
+    schedule, previous, cursor = plan["schedule"], np.asarray(plan["initial_q56"]), 0.0
+    stages = schedule["stages"]
+    if (
+        plan["execution_phases"] != list(PHASES[:9])
+        or [s["phase"] for s in stages] != list(PHASES[:9])
+        or schedule["active_arms"] != [side]
+        or schedule.get("retreat_policy") != "initial_arm_rrt_connect"
+    ):
+        raise ValueError("Pending review must end at Settle")
+    for stage in stages:
+        if not np.array_equal(stage["fixed_q56"], previous):
+            raise ValueError("Reviewed path discontinuity")
+        points = [previous.copy()]
+        for row in stage["waypoints_rad"]:
+            if set(row) != {side}:
+                raise ValueError("Waypoint changed active side")
+            q = previous.copy()
+            q[side_slice(side)] = row[side]
+            points.append(q)
+        phase = stage["phase"]
+        fingers = slice(side_slice(side).start + 6, side_slice(side).stop)
+        if phase == "above_object" and any(
+            not np.array_equal(point[fingers], points[1][fingers]) for point in points[2:]
+        ):
+            raise ValueError("Arm approach changed the preshaped hand")
+        if phase in ("lift", "reorient", "transport", "place", "settle") and any(
+            not np.array_equal(point[fingers], np.asarray(plan["nominal_endpoints"]["squeeze"])[fingers])
+            for point in points
+        ):
+            raise ValueError("Nominal carry changed held fingers")
+        expected = planned_stage(
+            side,
+            phase,
+            points,
+            cursor,
+            fixed_duration=schedule["parameters"]["settle_s"] if phase == "settle" else None,
+            dwell=0.0 if phase in ("place", "settle") else DEFAULTS["settle_time"],
+        )
+        if expected != stage:
+            raise ValueError("Reviewed path timing or endpoint changed")
+        if phase != "above_object" and points[-1].tolist() != plan["nominal_endpoints"][phase]:
+            raise ValueError("Selected nominal endpoint changed")
+        previous, cursor = points[-1], stage["settled_time"]
+    if (
+        cursor != schedule["end_time"]
+        or previous.tolist() != plan["accepted_place_q56"]
+        or plan["release_grasp_fingers"] != plan["nominal_endpoints"]["grasp"][side_slice(side)][6:]
+    ):
+        raise ValueError("Pending release target or Place changed")
+    if not np.array_equal(reference(plan, stages[-1], stages[-1]["duration_s"]), previous):
+        raise ValueError("Settle reference changed")

@@ -70,7 +70,7 @@ class PlacementAwareWebTests(unittest.TestCase):
         self.calls = []
         self.fail_next = False
 
-        def prepare(engine, target, destination, canceled):
+        def prepare(engine, target, destination, canceled, *, sim=None):
             self.calls.append(target["target_revision"])
             self.entered.set()
             self.release.wait(15)

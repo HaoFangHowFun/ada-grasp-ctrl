@@ -57,6 +57,8 @@ def solve_endpoint(
     phase: str,
     canceled: object,
     checks: dict,
+    *,
+    strict: bool = False,
 ) -> np.ndarray:
     """Reuse bounded IK seeds and contact policy, choosing the closest accepted arm branch."""
     arm = side_slice(side, True)
@@ -83,8 +85,14 @@ def solve_endpoint(
                     valid.append((float(np.sum((q[arm] - held[arm]) ** 2)), index, q))
             attempts.append(attempt)
         except (RuntimeError, ValueError) as error:
+            if strict:
+                raise
             attempts.append(dict(seed_index=index, accepted=False, error=str(error)))
     if not valid:
+        if strict:
+            from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
+
+            raise CandidatePlanningFailure(phase, dict(reason="no_accepted_ik", attempts=attempts))
         raise ValueError(f"{phase}: no collision-free accepted IK branch; selected candidate retained")
     _, index, q = min(valid, key=lambda item: item[:2])
     checks[phase].update(seed_index=index, q56=q.tolist())
@@ -99,13 +107,22 @@ def check_reference(robot: object, static: object, plan: dict, canceled: object,
     checks["phases"] = []
     for stage in plan["schedule"]["stages"]:
         data = stage["arms"][side]
-        delta = np.abs(np.array(data["positions_rad"]) - data["start_positions_rad"])
-        samples = max(
-            2, int(np.ceil(max(max(delta[:6]) / DEFAULTS["arm_step"], max(delta[6:]) / DEFAULTS["hand_step"]))) + 1
-        )
+        points = [data["start_positions_rad"], *[r[side] for r in stage.get("waypoints_rad", [])]]
+        if len(points) == 1:
+            points.append(data["positions_rad"])
+        times, cursor = [], 0.0
+        durations = stage.get("segment_durations_s", [stage["duration_s"]])
+        for start, end, duration in zip(points, points[1:], durations):
+            delta = np.abs(np.asarray(end) - start)
+            samples = max(
+                2, int(np.ceil(max(max(delta[:6]) / DEFAULTS["arm_step"], max(delta[6:]) / DEFAULTS["hand_step"]))) + 1
+            )
+            times.extend(cursor + np.linspace(0, duration, samples))
+            cursor += duration
         record = dict(phase=stage["phase"], sampled_configurations=0, forbidden_contacts=[])
         checks["phases"].append(record)
-        for alpha in np.linspace(0, 1, samples):
+        for elapsed in times:
+            alpha = elapsed / stage["duration_s"]
             if canceled():
                 raise RuntimeError("Placement preparation canceled")
             q = robot.configuration(reference(plan, stage, float(alpha * stage["duration_s"])))
@@ -114,9 +131,9 @@ def check_reference(robot: object, static: object, plan: dict, canceled: object,
             record["sampled_configurations"] += 1
             if bad:
                 record.update(alpha=float(alpha), forbidden_contacts=bad)
-                raise ValueError(
-                    f"{stage['phase']}: nominal path collision at {alpha:.3f}; selected candidate retained"
-                )
+                from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
+
+                raise CandidatePlanningFailure(stage["phase"], f"nominal path collision at {alpha:.3f}: {bad}")
 
 
 def prepare_retreat(
@@ -159,6 +176,16 @@ def prepare_execution(engine: object, endpoint: dict, destination: Path, cancele
         if sim is None:
             raise ValueError("RRT placement requires the actual settled simulation scene")
         return prepare_rrt(engine, endpoint, destination, canceled, sim)
+
+    if sim is not None:
+        from .simulation_placement import prepare_branch, bind_plan
+
+        selection = read_json(destination / "placement_selection_report.json")
+        chosen = selection["selected"]
+        if chosen["candidate_id"] != endpoint["candidate_id"] or chosen["required_arms"] != [endpoint["arm"]]:
+            raise ValueError("Placement winner identity changed")
+        plan = prepare_branch(engine, chosen, endpoint["target"], sim, canceled)
+        return bind_plan(engine, plan, endpoint, destination)
 
     began = time.monotonic()
     root, config, robot, static = engine.root, engine.config, engine.robot, engine.static

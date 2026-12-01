@@ -3,6 +3,7 @@
 from copy import deepcopy
 from collections import Counter
 from pathlib import Path
+import time
 
 from ada_grasp_ctrl.grasp_selection.multi_arm import select_candidates
 from ada_grasp_ctrl.grasp_selection.types import jsonable
@@ -29,13 +30,14 @@ class PlacementPreview:
             processes,
         )
         self.rows = self.native = None
+        self.accepted_plan = None
         self.failure = None
         self.robot, self.static = live_scene(
             Path(config["robot_snapshot"]), state, read_json(Path(config["table_plane"]))
         )
         self.source_hash = file_hash(root / "object/object.npz")
 
-    def prepare(self, target: dict, destination: Path, canceled: object) -> dict | None:
+    def prepare(self, target: dict, destination: Path, canceled: object, *, sim: object = None) -> dict | None:
         """Infer once on the source and reevaluate endpoint IK for each confirmed target."""
         if file_hash(self.root / "object/object.npz") != self.source_hash:
             raise ValueError("Original observation changed")
@@ -56,6 +58,37 @@ class PlacementPreview:
         if canceled():
             raise RuntimeError("Placement evaluation canceled")
         gate = PlacementGate(self.robot, self.static, target, canceled)
+        online = sim is not None and self.config.get("simulation", {}).get("placement_planner") != "rrt_connect"
+        self.accepted_plan = None
+        attempts = []
+
+        def try_branch(mode: str, branch: dict) -> bool:
+            from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
+            from .simulation_placement import prepare_branch
+
+            if canceled():
+                raise InterruptedError("Placement preparation canceled")
+            began = time.monotonic()
+            chosen = deepcopy(branch)
+            chosen["candidate"] = next(row for row in self.rows if row["candidate_id"] == branch["candidate_id"])
+            attempt = dict(
+                mode=mode, candidate_id=branch["candidate_id"], seed_index=branch["seed_index"], effort=branch["effort"]
+            )
+            try:
+                planned = prepare_branch(self, chosen, target, sim, canceled)
+            except CandidatePlanningFailure as error:
+                attempt.update(status="failed", stage=error.stage, reason=error.reason)
+            else:
+                if canceled():
+                    raise InterruptedError("Placement preparation canceled")
+                self.accepted_plan = planned
+                attempt.update(status="success", stage="through_settle", reason=None)
+            attempt["elapsed_s"] = time.monotonic() - began
+            attempts.append(attempt)
+            write_json(destination / "planning_attempts.json", dict(attempts=jsonable(attempts)))
+            return self.accepted_plan is not None
+
+        selection_began = time.monotonic()
         if self.selector == "hierarchical":
             selection, batch, audit = select_live_hierarchical(
                 self.robot,
@@ -68,6 +101,7 @@ class PlacementPreview:
                 single_only=self.config.get("simulation", {}).get("placement_planner") != "rrt_connect",
                 grasp_mode=self.config.get("grasp_mode", "auto"),
                 endpoint_gate=gate,
+                **({"branch_gate": try_branch, "canceled": canceled} if online else {}),
             )
             write_json(destination / "canonical_candidates.json", batch)
             write_json(destination / "hierarchical_selection.json", audit)
@@ -79,6 +113,22 @@ class PlacementPreview:
                 self.config["enabled_arms"],
                 self.state["full_positions_rad"],
                 endpoint_gate=gate,
+                **({"retain_feasible": True, "canceled": canceled} if online else {}),
+            )
+            if online:
+                selection["selected"] = None
+                for branch in selection.pop("feasible"):
+                    if try_branch(branch["candidate"].get("mode", branch["selected_side"] + "_full"), branch):
+                        selection["selected"] = branch
+                        break
+                selection["status"] = "selected" if selection["selected"] else "no_motion_feasible_candidate"
+        if online:
+            selection["planning_attempts"] = jsonable(attempts)
+            planning_s = sum(a["elapsed_s"] for a in attempts)
+            selection["planning_timing_s"] = dict(
+                endpoint_selection=time.monotonic() - selection_began - planning_s,
+                branch_planning=planning_s,
+                total=time.monotonic() - selection_began,
             )
         # Preserve original grasp reasons, distinguishing skipped and place-not-evaluated.
         selection = jsonable(selection)
@@ -164,4 +214,10 @@ class PlacementPreview:
             },
         )
         write_json(destination / "placement_endpoint_preview.json", result)
+        if online:
+            from .simulation_placement import bind_plan
+
+            if self.accepted_plan is None:
+                raise RuntimeError("Accepted candidate has no cached plan")
+            self.accepted_plan = bind_plan(self, self.accepted_plan, result, destination)
         return result
