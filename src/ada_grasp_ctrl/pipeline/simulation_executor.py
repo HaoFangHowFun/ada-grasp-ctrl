@@ -298,6 +298,40 @@ class SimulationExecutor:
             stream.write(json.dumps(self.latest, allow_nan=False) + "\n")
             return arrived
 
+    def _bounded_mpc_target(self, value: object) -> np.ndarray:
+        """Snap solver roundoff to source bounds before interpolation and handoff.
+
+        Use the existing controller command tolerance (1e-8 rad), not the larger
+        measured-physics tolerance. Preserve raw solver records and exact model
+        validation; malformed targets and substantive violations still fail.
+        """
+        target = np.asarray(value, dtype=float)
+        if target.shape != (28,) or not np.isfinite(target).all():
+            raise ValueError("Invalid MPC target: expected a finite 28-joint command")
+        block = side_slice(self.mpc.side)
+        limits = self.scene.robot.limits[block]
+        bounded = np.clip(target, limits[:, 0], limits[:, 1])
+        violation = np.abs(target - bounded)
+        if np.any(violation > 1e-8):
+            index = int(np.argmax(violation))
+            name = self.scene.robot.joint_names[block][index]
+            raise ValueError(
+                f"MPC target exceeds source joint limits: {name}, value={target[index]:.17g}, "
+                f"bounds={limits[index].tolist()}, excess_rad={violation[index]:.17g}"
+            )
+        for index in np.flatnonzero(violation):
+            self.result.setdefault("mpc_target_adjustments", []).append(
+                dict(
+                    joint=self.scene.robot.joint_names[block][index],
+                    time_s=float(self.sim.data.time),
+                    phase=self.mpc_stage["phase"],
+                    raw_rad=float(target[index]),
+                    bounded_rad=float(bounded[index]),
+                    signed_violation_rad=float(target[index] - bounded[index]),
+                )
+            )
+        return bounded
+
     def mpc_solve(self) -> None:
         """Run 10 Hz decisions on simulation time, independently of reference/viewer rates."""
         now = float(self.sim.data.time)
@@ -321,8 +355,9 @@ class SimulationExecutor:
                 final_reference=self.mpc_target.tolist(), final_command=self.sim.targets[block].tolist()
             )
         else:
+            target = self._bounded_mpc_target(result["command"])
             self.mpc_anchor = self.sim.targets[block].copy()
-            self.mpc_target = np.asarray(result["command"])
+            self.mpc_target = target
             self.mpc_started = now
         self.mpc_next += 0.1
 
