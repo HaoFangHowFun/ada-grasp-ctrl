@@ -185,7 +185,11 @@ class CoreIsolationTests(unittest.TestCase):
                 original, isolated = baseline_config(overrides), load_config(overrides)
                 self.assertEqual(
                     OmegaConf.to_container(original.task.control, resolve=True),
-                    OmegaConf.to_container(isolated.task.control, resolve=True),
+                    {
+                        k: v
+                        for k, v in OmegaConf.to_container(isolated.task.control, resolve=True).items()
+                        if k != "scheduled_weights"
+                    },
                 )
                 self.assertEqual(original.task.debug_viewer, isolated.task.debug_viewer)
         self.assertEqual(load_config().task.control.final_sum_force, 15.0)

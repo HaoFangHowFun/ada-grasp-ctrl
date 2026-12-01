@@ -20,6 +20,9 @@ class PlanResult:
     iterations: int = 0
     edge_queries: int = 0
     original_waypoints: int = 0
+    search_s: float = 0.0
+    shortcut_s: float = 0.0
+    final_validation_s: float = 0.0
 
 
 def plan(
@@ -173,6 +176,8 @@ def plan(
                 return finish("timeout" if time.monotonic() >= search_end else "no_solution")
 
         result.original_waypoints = len(path)
+        search_finished = time.monotonic()
+        result.search_s = search_finished - began
         shortcut_end = min(time.monotonic() + shortcut_s, search_end)
         i = 0
         while i + 2 < len(path) and time.monotonic() < shortcut_end:
@@ -183,12 +188,15 @@ def plan(
                     path[i + 1 : j] = []
                     break
             i += 1
+        shortcuts_finished = time.monotonic()
+        result.shortcut_s = shortcuts_finished - search_finished
         # The same callback and direction are used for direct paths, shortcuts,
         # and final validation. Never expose a partial tree or unchecked prefix.
         if len(path) == 1:
             valid = check(path[0], path[0])
         else:
             valid = all(check(a, b) for a, b in zip(path, path[1:]))
+        result.final_validation_s = time.monotonic() - shortcuts_finished
         if not valid:
             return finish("final_validation_failed")
         guard()

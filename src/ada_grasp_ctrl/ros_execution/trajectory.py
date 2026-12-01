@@ -131,6 +131,17 @@ def retime(source: dict, initial: dict, limits: dict, *, task: str, speed_scale:
         else phases not in PHASE_SEQUENCES
     ):
         raise ValueError("Incorrect trajectory phase sequence")
+    return retime_stages(source, initial, limits, task=task, speed_scale=speed_scale)
+
+
+def retime_stages(source: dict, initial: dict, limits: dict, *, task: str, speed_scale: float = 1.0) -> dict:
+    """Retime checked runtime segments with the same bounds and sampling as a full schedule.
+
+    The caller owns segment selection and collision validation. Full reviewed
+    schedules must still enter through ``retime`` for phase-sequence validation.
+    """
+    sides = source["active_arms"]
+    phases = tuple(s["phase"] for s in source["stages"])
     policies = source.get(
         "policies_by_arm",
         {

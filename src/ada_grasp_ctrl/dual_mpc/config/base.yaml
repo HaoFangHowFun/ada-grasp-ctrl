@@ -34,6 +34,16 @@ task:
       equal_joint_force: 0.01 # Normal-force-induced joint-torque penalty weight.
       in_contact_joint_velocity_multiplier: 100.0 # Velocity-weight multiplier for contacting joints.
 
+    scheduled_weights: # Stage 3/4 only; force N, centroid torque N cm, pose m/rad.
+      force: 10.0
+      velocity_scale: 10.0
+      acceleration_scale: 10.0
+      placement_velocity_scale: 10.0
+      placement_acceleration_scale: 10.0
+      wrench: [1.0, 1.0, 0.0, 1.0, 1.0, 1.0]
+      down: 100.0
+      palm: [10000.0, 10000.0, 5000.0, 100.0, 100.0, 1000.0]
+
     wrench_balance: # Stage-transition wrench-balance solver settings.
       normal_force_sum: 1.0 # Fixed total normal force for the balance check.
       wrench_weights: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0] # Wrench weights: Fx, Fy, Fz, Tx, Ty, Tz.

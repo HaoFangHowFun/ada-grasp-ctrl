@@ -161,9 +161,16 @@ class Phase2Contracts(unittest.TestCase):
                     stages = carry_stages(
                         self.plan, self.plan["plan_identity"]["active_arms"][0], r["goal"], r["limits"]
                     )
-                    return dict(carry_checked=dict(status="success", test_fixture=True), stages=stages)
+                    return dict(
+                        carry_checked=dict(status="success", test_fixture=True),
+                        stages=stages,
+                        request_id=r["request_id"],
+                        operation=r["operation"],
+                    )
                 self.count += 1
                 return dict(
+                    request_id=r["request_id"],
+                    operation="solve",
                     complete=self.count == 4,
                     command=[q + 0.0001 for q in r["q_cmd"]],
                     diagnostics={},
@@ -191,13 +198,9 @@ class Phase2Contracts(unittest.TestCase):
                 package_share="unused",
                 table_plane="unused",
             )
-            packet = placement_packet((side,))
-            if side == "left":
-                from ada_grasp_ctrl.placement.target import digest
-
-                nominal = packet["nominal_plan"]
-                next(r for r in nominal["planning_reports"] if "selected_offset_mm" in r)["selected_offset_mm"] = 20
-                nominal["plan_sha256"] = digest({k: v for k, v in nominal.items() if k != "plan_sha256"})
+            # This Phase 2 worker terminates at grasp completion. Full placement
+            # uses the persistent scheduled worker exercised in test_dual_mpc_scheduled.
+            packet = timed((side,))
             feed = SimpleNamespace(sample=lambda: (None, {}))
             with (
                 patch.object(mpc_adapter, "MPCWorker", Worker),
@@ -220,11 +223,7 @@ class Phase2Contracts(unittest.TestCase):
                     list(sum(side_names(side), ())),
                 )
             self.assertFalse(any(f["phase"] == "squeeze" for f in frames))
-            if side == "left":
-                self.assertEqual(result["mpc"]["start_stage"], "pregrasp")
-                self.assertFalse(any(f["phase"] == "grasp" for f in frames))
-            else:
-                self.assertEqual(result["mpc"]["start_stage"], "grasp")
+            self.assertEqual(result["mpc"]["start_stage"], "grasp")
 
     def test_retreat_separation_uses_one_path_origin_and_rejects_recontact(self):
         from ada_grasp_ctrl.pipeline.mpc_handoff import check_retreat
@@ -311,6 +310,22 @@ class RealEpisodeContracts(unittest.TestCase):
                     episode.index = episode.controller.max_steps()
                     with self.assertRaisesRegex(ValueError, "native timeout"):
                         episode.step(100, q[side_slice(side)], q[side_slice(side)], ContactObservation(100, (), "test"))
+                    # The same six side/mode mappings continue without the native
+                    # step budget once the grasp completion has been routed.
+                    episode.grasp_complete = episode.full_placement = True
+                    for phase in ("transport", "place", "settle"):
+                        output = episode.step(
+                            101,
+                            q[side_slice(side)],
+                            q[side_slice(side)],
+                            ContactObservation(101, (), "test"),
+                            phase=phase,
+                            reference=q[side_slice(side)],
+                            reference_time=0.1,
+                        )
+                        self.assertEqual(len(output["command"]), 28)
+                        self.assertIs(episode.controller, controller)
+                        self.assertFalse(output["complete"])
 
     def test_real_worker_left_and_right_reject_missing_sensing_without_ros(self):
         import sys

@@ -367,6 +367,7 @@ class GraspController:
                 raise ValueError(
                     f"Unsupported solver failure policy '{self.solver_failure_policy}'. Supported values: {supported}."
                 )
+            self.scheduled_weights = configs.get("scheduled_weights")
             self.stage2_incontact_force_only = configs.stage2_incontact_force_only
             self.stage2_Ks_hand_only = configs.stage2_Ks_hand_only
             self.stage2_penalize_tan_motion = configs.stage2_penalize_tan_motion
@@ -786,7 +787,7 @@ class GraspController:
                 axis=0,
             )
             contact_jacobian = stacked["jaco_a"]
-            if stage == 2 and self.stage2_Ks_hand_only:
+            if stage in (2, 3) and self.stage2_Ks_hand_only:
                 stiffness = stacked["Ks_h"]
                 contact_jacobian[:, :num_arm_dof] = 0
             else:
@@ -940,7 +941,7 @@ class GraspController:
         Args:
             policy: Coordinated wrench control or equal-contact force control.
             context: Shared dimensions, kinematics, and contact linearization.
-            stage: Current control stage, either 1 or 2.
+            stage: Native grasp stages 1/2 or scheduled transition/placement stages 3/4.
             dt: Action interval in seconds.
             current_qpos_a: Current actuator vector.
             target_qpos_f: Target full-joint vector.
@@ -959,7 +960,7 @@ class GraspController:
         """
         if policy not in {"coordinated", "equal_contact"}:
             raise ValueError(f"Unsupported control optimization policy: {policy}")
-        if stage not in {1, 2}:
+        if stage not in {1, 2, 3, 4} or (stage >= 3 and policy != "coordinated"):
             raise ValueError(f"Unsupported control optimization stage: {stage}")
 
         coordinated = policy == "coordinated"
@@ -1341,6 +1342,12 @@ class GraspController:
                 add_constraint("force_magnitude", "ineq", force_magnitude_constraint, force_magnitude_constraint_grad)
             if coordinated and not use_arm_motion:
                 add_constraint("arm_doa", "eq", arm_doa_constraint, arm_doa_constraint_grad)
+        elif stage >= 3:
+            if stage == 3:
+                add_constraint("arm_doa", "eq", arm_doa_constraint, arm_doa_constraint_grad)
+            if n_con:
+                add_constraint("contact_model", "eq", contact_model_constraint, contact_model_constraint_grad)
+                add_constraint("friction_cone", "ineq", friction_cone_constraint, friction_cone_constraint_grad)
         else:
             add_constraint("arm_doa", "eq", arm_doa_constraint, arm_doa_constraint_grad)
             if n_con:
@@ -1357,12 +1364,25 @@ class GraspController:
                         )
 
         bounds_dq = [(-limit, limit) for limit in context.max_delta_qpos]
+        if stage >= 3 and np.array_equal(doa2dof_matrix, np.eye(n_dof)):
+            # The active CRX/Sharpa map is identity. Express the same position
+            # limits as SLSQP box bounds too, avoiding equality-feasibility
+            # roundoff outside the executor's exact source limits.
+            lower = context.joint_limits[0] - current_qpos_a
+            upper = context.joint_limits[1] - current_qpos_a
+            lower = np.where(current_qpos_a + lower < context.joint_limits[0], np.nextafter(lower, np.inf), lower)
+            upper = np.where(current_qpos_a + upper > context.joint_limits[1], np.nextafter(upper, -np.inf), upper)
+            bounds_dq = [(max(lo, a), min(hi, b)) for (lo, hi), a, b in zip(bounds_dq, lower, upper)]
         solver_parameters = controller_parameters.command_solver
         bounds_cf = [
             solver_parameters.normal_force_bounds,
             solver_parameters.tangential_force_bounds,
             solver_parameters.tangential_force_bounds,
         ] * n_con
+        if stage >= 3:
+            objective, jacobian = self._scheduled_objective(
+                context, stage, dt, current_qpos_a, last_delta_qpos_a, desired_sum_force, contact_grasp_matrix
+            )
         return _ControlProblemDefinition(
             objective=objective,
             jacobian=jacobian,
@@ -1372,6 +1392,103 @@ class GraspController:
             initial_variables=np.concatenate([np.zeros(n_dof), contact_force_all], axis=0),
             joint_limit_constraint=q_limits_constraint,
         )
+
+    def _scheduled_objective(
+        self,
+        context: _ControlProblemContext,
+        stage: int,
+        dt: float,
+        current: np.ndarray,
+        previous_delta: np.ndarray,
+        force_target: float,
+        grasp_matrix: np.ndarray | None,
+    ) -> tuple[Callable, Callable]:
+        """Build constant-force costs in world axes without changing native costs.
+
+        The geometric palm Jacobian is LOCAL_WORLD_ALIGNED. The differential of
+        Log(R R_nom.T) is the inverse SO(3) left Jacobian times world angular
+        velocity, including its anisotropic-weight cross term.
+        """
+        n = context.num_dof
+        weights = self._require_parameters().objective_weights
+        config = self.scheduled_weights
+        velocity_scale = config.placement_velocity_scale if stage == 4 else config.velocity_scale
+        acceleration_scale = config.placement_acceleration_scale if stage == 4 else config.acceleration_scale
+        velocity = np.full(n, weights.joint_velocity * velocity_scale)
+        acceleration = weights.joint_acceleration * acceleration_scale
+        if self.stage2_penalize_contact_qda:
+            velocity[context.contact_jacobian.any(axis=0)] *= weights.in_contact_joint_velocity_multiplier
+        force_weight, down_weight = float(config.force), float(config.down)
+        wrench_weights = np.asarray(config.wrench)
+        palm_weights = np.asarray(config.palm)
+        model_weights = np.tile(
+            [0.0, weights.coordinated_tangential_force, weights.coordinated_tangential_force], context.num_contacts
+        )
+        stiffness = context.stiffness_jacobian
+        matrix = np.zeros((6, 0)) if grasp_matrix is None else grasp_matrix
+        target_inverse = context.target_hand_base_orientation.inv()
+        pose_q, pose_error = None, None
+
+        def palm_error(q: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+            # Cache numeric results, never a view into mutable Pinocchio data.
+            # This closure is rebuilt for every solve/stage/contact/reference.
+            # Jacobians below still recompute their own kinematics, so an
+            # intervening adaptor call cannot corrupt the gradient.
+            nonlocal pose_q, pose_error
+            if pose_q is None or not np.array_equal(q, pose_q):
+                self.robot_adaptor.compute_fk_a(q)
+                pose = self.robot_adaptor.get_frame_pose(context.hand_base_name)
+                position = pose[:3, 3] - context.target_hand_base_position
+                rotation = (sciR.from_matrix(pose[:3, :3]) * target_inverse).as_rotvec()
+                pose_error = (np.concatenate([position, rotation]), rotation)
+                pose_q = q.copy()
+            return pose_error
+
+        def evaluate(x: np.ndarray, gradient_needed: bool) -> tuple[float, np.ndarray]:
+            delta, forces = x[:n], x[n:]
+            gradient = np.zeros_like(x)
+            terms = dict(
+                velocity=float(np.sum(velocity * (delta / dt) ** 2)),
+                acceleration=float(acceleration * np.sum(((delta - previous_delta) / dt**2) ** 2)),
+                force=float(force_weight * (forces[::3].sum() - force_target) ** 2),
+            )
+            gradient[:n] = 2 * velocity * delta / dt**2 + 2 * acceleration * (delta - previous_delta) / dt**4
+            gradient[n::3] = 2 * force_weight * (forces[::3].sum() - force_target)
+            wrench = matrix @ forces
+            terms["wrench"] = float(np.sum(wrench_weights * wrench**2))
+            gradient[n:] += 2 * matrix.T @ (wrench_weights * wrench)
+            if not self.stage2_tan_force_constraint:
+                residual = forces - context.contact_forces - stiffness @ delta
+                terms["contact_model"] = float(np.sum(model_weights * residual**2))
+                gradient[n:] += 2 * model_weights * residual
+                gradient[:n] -= 2 * stiffness.T @ (model_weights * residual)
+            terms["down"] = float(down_weight * min(0.0, wrench[2]) ** 2) if stage == 4 else 0.0
+            if stage == 4:
+                gradient[n:] += 2 * down_weight * min(0.0, wrench[2]) * matrix[2]
+                q = current + delta
+                error, rotation = palm_error(q)
+                terms["palm"] = float(np.sum(palm_weights * error**2))
+                if gradient_needed:
+                    self.robot_adaptor.compute_jaco_a(q)
+                    jac = self.robot_adaptor.get_frame_jaco(context.hand_base_name, type="space")
+                    theta = np.linalg.norm(rotation)
+                    cross = np.array(
+                        [
+                            [0.0, -rotation[2], rotation[1]],
+                            [rotation[2], 0.0, -rotation[0]],
+                            [-rotation[1], rotation[0], 0.0],
+                        ]
+                    )
+                    coefficient = (
+                        (1 / 12 + theta**2 / 720) if theta < 1e-4 else (1 - theta / (2 * np.tan(theta / 2))) / theta**2
+                    )
+                    inverse_left = np.eye(3) - 0.5 * cross + coefficient * cross @ cross
+                    pose_jac = np.vstack([jac[:3], inverse_left @ jac[3:]])
+                    gradient[:n] += 2 * pose_jac.T @ (palm_weights * error)
+            self.scheduled_terms = terms
+            return sum(terms.values()), gradient
+
+        return lambda x: evaluate(x, False)[0], lambda x: evaluate(x, True)[1]
 
     def _optimize_control(
         self,
@@ -1437,7 +1554,7 @@ class GraspController:
             grasp_matrix=grasp_matrix,
             use_arm_motion=use_arm_motion,
         )
-        return self._solve_control_problem(
+        result = self._solve_control_problem(
             solver_name=solver_name,
             stage=stage,
             objective=problem.objective,
@@ -1451,6 +1568,9 @@ class GraspController:
             num_dof=context.num_dof,
             print_details=print_details,
         )
+        if stage >= 3:
+            problem.objective(np.r_[result["dq_a"], result["cf"].reshape(-1)])
+        return result
 
     def ctrl_opt(
         self,

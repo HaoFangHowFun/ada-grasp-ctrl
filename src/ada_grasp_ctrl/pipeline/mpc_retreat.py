@@ -1,0 +1,170 @@
+"""Retreat-only runtime planning using the nominal observation and retained policies."""
+
+from copy import deepcopy
+from pathlib import Path
+import time
+
+import numpy as np
+
+from ada_grasp_ctrl.robot_environment.model import side_slice
+from .mpc_handoff import check_retreat
+from .nominal_placement import plan_retreat
+from .placement_schedule import planned_stage
+from .rrt_placement import transition
+
+
+def runtime_retreat(
+    scene: object,
+    measured: np.ndarray,
+    commanded: np.ndarray,
+    initial: np.ndarray,
+    destination: np.ndarray,
+    options: dict,
+    canceled: object,
+    *,
+    packet: dict | None = None,
+    limits: dict | None = None,
+) -> tuple[dict, dict]:
+    """Plan six measured arm joints, reconcile the command boundary, and check execution.
+
+    Fingers hold their existing release command. Measured finger displacement is
+    checked under the release policy before constructing that planning copy.
+    No geometry comes from physical object truth and no unchecked fallback exists.
+    """
+    from ada_grasp_ctrl.motion_planning.placement_collision import contacts
+
+    began = time.monotonic()
+    robot, side = scene.robot, scene.sides[0]
+    block = side_slice(side)
+    measured, commanded, initial = map(robot.configuration, (measured, commanded, initial))
+    start = measured.copy()
+    start[block][6:] = commanded[block][6:]
+    scene.configure(measured, "grasp", destination)
+    pairs = set(contacts(scene.query(measured).hand))
+    scene.configure(measured, "release", destination, allowed_pairs=pairs)
+    if not np.array_equal(measured, start):
+        transition(scene, measured, start, options, canceled)
+    connected = time.monotonic()
+    path, report, radius = plan_retreat(scene, start, initial, destination, options, canceled)
+    planned = time.monotonic()
+    # Retain the checked measured arm as the first waypoint. The actual stream
+    # starts from its last bounded command, never from uncommanded feedback.
+    command_start = commanded.copy()
+    execution = []
+    for point in path:
+        q = commanded.copy()
+        q[block] = point[block]
+        execution.append(q)
+    if not np.array_equal(command_start, execution[0]):
+        execution.insert(0, command_start)
+    stage = planned_stage(side, "retreat", execution, 0.0)
+    stage["completion"] = "arrival"
+    if packet is not None:
+        from ada_grasp_ctrl.ros_execution.trajectory import retime_stages, verify_samples
+
+        if radius is not None:
+            stage["rounding_radius_rad"] = radius
+        # Use the intersection of the project and observed bounds for timing;
+        # verify the result under each original model as well.
+        combined = deepcopy(limits)
+        for key, combine in (("lower", np.maximum), ("upper", np.minimum), ("velocity", np.minimum)):
+            combined[side][key] = combine(limits[side][key], packet["model_limits"][side][key]).tolist()
+        source = dict(active_arms=[side], stages=[stage], policies_by_arm=packet["schedule"]["policies_by_arm"])
+        starts = {side: command_start[block].tolist()}
+        timed = retime_stages(
+            source, starts, combined, task="placement", speed_scale=packet["schedule"].get("speed_scale", 1.0)
+        )
+        for model in (limits, packet["model_limits"]):
+            verify_samples(timed, starts, model)
+        stage = timed["stages"][0]
+    retimed = time.monotonic()
+    # Validate the *executed* connection and path with both passive geometries,
+    # retaining whole-path initial-contact separation and exact command bounds.
+    for passive in (measured, commanded):
+        boundary = passive.copy()
+        boundary[block] = command_start[block]
+        scene.configure(boundary, "grasp", destination)
+        pairs = set(contacts(scene.query(boundary).hand))
+        scene.configure(boundary, "retreat", destination, allowed_pairs=pairs)
+        check_retreat(scene, stage, boundary, side, options, canceled)
+    finished = time.monotonic()
+    report.update(
+        measured_start_q56=measured.tolist(),
+        planning_start_q56=start.tolist(),
+        commanded_start_q56=command_start.tolist(),
+        goal_q56=execution[-1].tolist(),
+        planning_goal_q56=path[-1].tolist(),
+        path_q56=[q.tolist() for q in path],
+        execution_path_q56=[q.tolist() for q in execution],
+        object_pose=destination.tolist(),
+        attachment="static_nominal_placed_object",
+        object_pose_uncertainty="Observation-based nominal placement; actual released object pose is unobserved",
+        timing_s=dict(
+            measured_reconciliation=connected - began,
+            planning=planned - connected,
+            retiming=retimed - planned,
+            execution_validation=finished - retimed,
+            total=finished - began,
+        ),
+    )
+    return stage, report
+
+
+def simulation_retreat(executor: object) -> dict:
+    """Prepare a runtime stage while the sole simulation owner pauses at Release 2."""
+    from ada_grasp_ctrl.motion_planning.placement_collision import PlanningScene
+    from ada_grasp_ctrl.placement.observation import ObjectObservation, collision_scene
+    from .observation import read_observation
+    from .rrt_placement import settings
+    from .simulation_planning_state import planning_state
+
+    began = time.monotonic()
+    measured = planning_state(
+        executor.scene.robot,
+        executor.sim.configuration(),
+        phase="retreat",
+        caller="simulation_retreat",
+        records=executor.result.setdefault("planning_state_adjustments", []),
+    )
+    source = next(Path(p).parent for p in executor.plan["references"] if Path(p).name == "settled_state.npz")
+    _, points, _ = read_observation(source / "object")
+    observation = ObjectObservation.from_points(points)
+    target = executor.plan["target"]
+    plane = dict(normal_xyz=target["table_plane_world"][:3], d=target["table_plane_world"][3])
+    sim = collision_scene(executor.scene.robot, measured, observation, plane, target["table"])
+    scene = PlanningScene(sim, executor.mpc.side)
+    setup = time.monotonic()
+    stage, report = runtime_retreat(
+        scene,
+        measured,
+        executor.sim.targets,
+        np.asarray(executor.plan["initial_q56"]),
+        np.asarray(target["Delta_T"]) @ observation.source_pose,
+        settings(executor.config),
+        executor.cancel.is_set,
+    )
+    report["timing_s"].update(scene_setup=setup - began, boundary_total=time.monotonic() - began)
+    executor.result["runtime_retreat"] = dict(stage=stage, planning=report)
+    return stage
+
+
+def hardware_retreat(checks: object, feedback: dict, command: list, limits: dict) -> tuple[dict, dict]:
+    """Worker-owned boundary; hardware feedback retains exact numerical validation."""
+    began = time.monotonic()
+    measured = np.concatenate([feedback[s]["positions_rad"] for s in ("left", "right")])
+    commanded = np.concatenate([checks.packet["snapshot"][s]["positions_rad"] for s in ("left", "right")])
+    commanded[side_slice(checks.side)] = command
+    nominal = checks.nominal
+    stage, report = runtime_retreat(
+        checks.scene,
+        measured,
+        commanded,
+        np.asarray(nominal["initial_q56"]),
+        np.asarray(nominal["target"]["Delta_T"]) @ np.asarray(nominal["source_object_pose"]),
+        checks.options,
+        lambda: False,
+        packet=checks.packet,
+        limits=limits,
+    )
+    report["timing_s"].update(scene_setup=0.0, boundary_total=time.monotonic() - began)
+    return stage, report

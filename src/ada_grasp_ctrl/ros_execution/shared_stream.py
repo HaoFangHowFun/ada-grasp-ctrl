@@ -176,7 +176,7 @@ class SharedStageStream:
         stage = self.alignment or self.schedule["stages"][self.index]
         if self.mpc is not None and self.alignment is None:
             self.mpc.begin(stage["phase"], now)
-            if self.mpc.complete:
+            if self.mpc.complete or getattr(self.mpc, "grasp_complete", False):
                 stage = self.mpc.adapt(stage, list(self.guards[self.mpc.side].q), self.limits)
         self.active_stage = stage
         duration = stage["duration_s"]
@@ -200,7 +200,17 @@ class SharedStageStream:
                     guard.start(self._numeric_feedback(feedback[side], side), now, owner="baseline")
                     self.guards[side] = guard
                 elif list(self.guards[side].q) != self.starts[side]:
-                    raise ValueError("Reviewed stage starts differ from last commands")
+                    from ada_grasp_ctrl.pipeline.mpc_episode import scheduled_stage
+
+                    continuous = (
+                        self.mpc is not None
+                        and self.mpc.running
+                        and getattr(self.mpc, "grasp_complete", False)
+                        and side == self.mpc.side
+                        and scheduled_stage(stage["phase"]) is not None
+                    )
+                    if not continuous:
+                        raise ValueError("Reviewed stage starts differ from last commands")
             self.reference_elapsed = 0.0
             self.began = self.last_tick = now
             self.duration, self.settled = duration, None
@@ -310,7 +320,23 @@ class SharedStageStream:
             mpc_running = self.mpc is not None and self.mpc.running
             mpc_desired = None
             if mpc_running:
-                mpc_desired = self.mpc.reference(now, feedback, list(self.guards[self.mpc.side].q))
+                mpc_desired = self.mpc.reference(
+                    now, feedback, list(self.guards[self.mpc.side].q), stage=stage, elapsed=reference_elapsed
+                )
+                from ada_grasp_ctrl.pipeline.mpc_episode import scheduled_stage
+
+                if scheduled_stage(stage["phase"]) == 3 and self.mpc.grasp_complete:
+                    nominal = stage_reference(
+                        stage, self.mpc.side, self.starts[self.mpc.side], reference_elapsed, self.duration
+                    )
+                    mpc_desired[:6] = nominal[:6]
+            adaptive_release = (
+                self.mpc is not None
+                and self.mpc.info["active"]
+                and getattr(self.mpc, "release_checked", False)
+                and stage["phase"] in ("release", "release_1", "release_2")
+            )
+            bounded_mpc = mpc_running or adaptive_release
             for side in self.arms:
                 target = stage["arms"][side]["positions_rad"]
                 desired = (
@@ -322,13 +348,13 @@ class SharedStageStream:
                 previous, velocity = guard.q, guard.velocity
                 acceleration_dt = (
                     (guard.previous_dt + dt) / 2
-                    if self.timed and not mpc_running and guard.previous_dt is not None
+                    if self.timed and not bounded_mpc and guard.previous_dt is not None
                     else dt
                 )
                 guard.accept(MPCProposal(tuple(JOINT_NAMES), tuple(desired), True, now, 0, "linear"), now)
                 try:
                     bounded = guard.tick(
-                        now, self._numeric_feedback(feedback[side], side), reviewed=self.timed and not mpc_running
+                        now, self._numeric_feedback(feedback[side], side), reviewed=self.timed and not bounded_mpc
                     )
                 except ValueError as error:
                     self.event(
@@ -358,7 +384,7 @@ class SharedStageStream:
                         or abs(q - old) > step + 1e-8
                     ):
                         raise ValueError(f"{side}: bounded output violates speed/acceleration/step limits")
-                if mpc_running:
+                if bounded_mpc:
                     guard.previous_dt = dt
                 commands[side], references[side] = list(bounded), desired
                 errors[side] = [t - q for t, q in zip(target, actual[side])]
@@ -395,16 +421,40 @@ class SharedStageStream:
                 and max(abs(q - t) for q, t in zip(commands[s], stage["arms"][s]["positions_rad"])) < 1e-8
                 for s in self.arms
             )
+            scheduled_mpc = mpc_running and stage["phase"] not in ("pregrasp", "grasp", "squeeze")
             if mpc_running:
-                reached = self.mpc.ready_for_carry(self.guards[self.mpc.side])
+                reached = (
+                    reference_elapsed >= self.duration
+                    if scheduled_mpc
+                    else self.mpc.ready_for_carry(self.guards[self.mpc.side])
+                )
             self.settled = (now if self.settled is None else self.settled) if reached else None
             self.event("prepared_frame", **frame)
-            dwell = 0.0 if mpc_running else stage["dwell_s"] if self.timed else self.schedule["settle_time_s"]
+            dwell = (
+                (stage["dwell_s"] if scheduled_mpc else 0.0)
+                if mpc_running
+                else (stage["dwell_s"] if self.timed else self.schedule["settle_time_s"])
+            )
+            if scheduled_mpc and reached and self.settled is not None and now - self.settled >= dwell:
+                following = self.schedule["stages"][self.index + 1 :]
+                if following and scheduled_stage(following[0]["phase"]) is None:
+                    self.mpc.finish_placement(now, commands[self.mpc.side])
+                    if not self.mpc.release_checked:
+                        return frame
             if (
                 self.settled is not None
                 and now - self.settled >= dwell
                 and (timed_complete or all(feedback[s]["source_timestamp"] > self.settled for s in SIDES))
             ):
+                if (
+                    self.mpc is not None
+                    and self.mpc.info["active"]
+                    and self.mpc.complete
+                    and self.mpc.full_placement
+                    and stage["phase"] == "release_2"
+                    and not self.mpc.prepare_retreat(now, feedback, commands[self.mpc.side])
+                ):
+                    return frame
                 if self.alignment is not None:
                     self.event("start_alignment_completed", monotonic_time=now)
                     self.alignment = None
@@ -422,8 +472,11 @@ class SharedStageStream:
                     for guard in self.guards.values():
                         guard.stop("stage_complete")
                 if mpc_running:
-                    self.mpc.running = False
-                    self.index = next(i for i, item in enumerate(self.schedule["stages"]) if item["phase"] == "squeeze")
+                    self.mpc.running = not self.mpc.complete
+                    if not scheduled_mpc:
+                        self.index = next(
+                            i for i, item in enumerate(self.schedule["stages"]) if item["phase"] == "squeeze"
+                        )
                 self.index += 1
                 if self.index == len(self.schedule["stages"]):
                     self.done = True

@@ -1,4 +1,4 @@
-"""Validate runtime carry copies with existing collision policies; never plan a path."""
+"""Checked runtime stage copies and adaptive Retreat through the existing planner."""
 
 from copy import deepcopy
 from pathlib import Path
@@ -15,7 +15,28 @@ def carry_stages(packet: dict, side: str, goal: list, limits: dict) -> list[dict
     end = next(i for i, stage in enumerate(stages) if stage["phase"] == "squeeze")
     result = []
     for original in stages[end + 1 :]:
+        if any(s["phase"] == "place" for s in stages) and original["phase"].startswith(("release", "retreat")):
+            break
         stage = runtime_stage(original, side, previous, held, packet=packet, limits=limits)
+        result.append(stage)
+        previous = np.asarray(stage["arms"][side]["positions_rad"])
+    return result
+
+
+def release_stages(packet: dict, side: str, goal: list, limits: dict) -> list[dict]:
+    """Connect release from the bounded placement command; Retreat awaits feedback."""
+    from .mpc_episode import runtime_stage
+
+    previous = np.asarray(goal)
+    stages = packet["schedule"]["stages"]
+    begin = next(i for i, stage in enumerate(stages) if stage["phase"] in ("release", "release_1"))
+    result = []
+    for original in stages[begin:]:
+        if not original["phase"].startswith("release"):
+            break
+        stage = runtime_stage(
+            original, side, previous, previous[6:], packet=packet, limits=limits, adaptive_release=True
+        )
         result.append(stage)
         previous = np.asarray(stage["arms"][side]["positions_rad"])
     return result
@@ -126,7 +147,9 @@ class CarryChecks:
         )
 
 
-def check_retreat(scene: object, stage: dict, start: np.ndarray, side: str, options: dict) -> np.ndarray:
+def check_retreat(
+    scene: object, stage: dict, start: np.ndarray, side: str, options: dict, canceled: object = lambda: False
+) -> np.ndarray:
     """Retain the existing whole-path initial separation rule and curve sample bounds."""
     import time
     from ada_grasp_ctrl.motion_planning.placement_collision import EdgePolicy
@@ -145,6 +168,7 @@ def check_retreat(scene: object, stage: dict, start: np.ndarray, side: str, opti
         full=True,
         resolution=min(options["resolution"], DEFAULTS["hand_step"]),
         deadline=time.monotonic() + options["timeout_s"],
+        canceled=canceled,
     )
     primitives = stage.get("rounded_path")
     if primitives is None:
@@ -177,4 +201,57 @@ def simulation_stage(executor: object, stage: dict) -> None:
     plan = deepcopy(executor.plan)
     plan["schedule"]["stages"] = [stage]
     check_reference(executor.scene.robot, executor.mpc_static, plan, executor.cancel.is_set, checked)
+    if (
+        executor.mpc.full_placement
+        and executor.mpc.completed
+        and stage["phase"] in ("release", "release_1", "release_2", "retreat", "retreat_lift", "return")
+    ):
+        from ada_grasp_ctrl.motion_planning.placement_collision import PlanningScene, contacts
+        from ada_grasp_ctrl.placement.observation import ObjectObservation, collision_scene
+        from ada_grasp_ctrl.robot_environment.model import side_slice
+        from .observation import read_observation
+        from .rrt_placement import settings, transition
+
+        # Use the same observation/nominal target scene as prepare_retreat. Actual
+        # object truth stays out of control and runtime collision geometry.
+        source = next(Path(p).parent for p in executor.plan["references"] if Path(p).name == "settled_state.npz")
+        _, points, _ = read_observation(source / "object")
+        observation = ObjectObservation.from_points(points)
+        target = executor.plan["target"]
+        plane = dict(normal_xyz=target["table_plane_world"][:3], d=target["table_plane_world"][3])
+        from .simulation_planning_state import planning_state
+
+        measured = planning_state(
+            executor.scene.robot,
+            executor.sim.configuration(),
+            phase=stage["phase"],
+            caller="simulation_stage",
+            records=executor.result.setdefault("planning_state_adjustments", []),
+        )
+        sim = collision_scene(executor.scene.robot, measured, observation, plane, target["table"])
+        scene = PlanningScene(sim, executor.mpc.side)
+        destination = np.asarray(target["Delta_T"]) @ observation.source_pose
+        options = settings(executor.config)
+        start = measured.copy()
+        block = side_slice(executor.mpc.side)
+        start[block] = stage["arms"][executor.mpc.side]["start_positions_rad"]
+        scene.configure(start, "grasp", destination)
+        pairs = set(contacts(scene.query(start).hand))
+        scene.configure(
+            start, "release" if stage["phase"].startswith("release") else "retreat", destination, allowed_pairs=pairs
+        )
+        if not np.array_equal(measured, start):
+            transition(scene, measured, start, options, executor.cancel.is_set)
+        if stage["phase"] in ("retreat", "retreat_lift", "return"):
+            check_retreat(scene, stage, start, executor.mpc.side, options)
+        else:
+            cursor = start
+            for point in stage["waypoints_rad"]:
+                goal = cursor.copy()
+                goal[block] = point[executor.mpc.side]
+                transition(scene, cursor, goal, options, executor.cancel.is_set)
+                cursor = goal
+        checked["adaptive_connection"] = dict(
+            status="success", attachment="unchanged_nominal", collision_queries=scene.queries
+        )
     executor.result.setdefault("mpc_runtime_stages", []).append(dict(stage=stage, checks=checked))

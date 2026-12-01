@@ -23,7 +23,8 @@ def main() -> None:
     from ada_grasp_ctrl.tactile_preview.kinematics import load_hand
     from ada_grasp_ctrl.mpc.offline import json_value
     from ada_grasp_ctrl.mpc.contracts import fresh
-    from ada_grasp_ctrl.pipeline.mpc_handoff import CarryChecks, carry_stages
+    from ada_grasp_ctrl.pipeline.mpc_handoff import CarryChecks, carry_stages, release_stages
+    from ada_grasp_ctrl.pipeline.mpc_retreat import hardware_retreat
 
     init = json.loads(sys.stdin.readline())
     with redirect_stdout(sys.stderr):
@@ -58,9 +59,21 @@ def main() -> None:
         now = request["now"]
         try:
             with redirect_stdout(sys.stderr):
-                if request.get("operation") == "validate_carry":
-                    stages = carry_stages(plan, side, request["goal"], request["limits"])
+                if request.get("operation") == "plan_retreat":
+                    stage, report = hardware_retreat(checks, request["feedback"], request["goal"], request["limits"])
+                    result = dict(stages=[stage], retreat_planning=report)
+                    result.update(request_id=request["request_id"], operation="plan_retreat")
+                    print(json.dumps(result, allow_nan=False), file=sys.__stdout__, flush=True)
+                    continue
+                if request.get("operation") in ("validate_carry", "validate_release"):
+                    builder = release_stages if request["operation"] == "validate_release" else carry_stages
+                    if request["operation"] == "validate_release":
+                        episode.finish_placement(
+                            now, np.asarray(request["goal"]), np.asarray(request["feedback"][side]["positions_rad"])
+                        )
+                    stages = builder(plan, side, request["goal"], request["limits"])
                     result = dict(stages=stages, carry_checked=checks.validate(stages, request["feedback"]))
+                    result.update(request_id=request["request_id"], operation=request["operation"])
                     print(json.dumps(result, allow_nan=False), file=sys.__stdout__, flush=True)
                     continue
                 fb = SimpleNamespace(**request["feedback"])
@@ -80,7 +93,14 @@ def main() -> None:
                 if errors:
                     observation = ContactObservation(now, (), "receipt_aligned_tactile", False, errors)
                 result = episode.step(
-                    now, np.asarray(fb.positions_rad), np.asarray(request["q_cmd"]), observation, hardware=True
+                    now,
+                    np.asarray(fb.positions_rad),
+                    np.asarray(request["q_cmd"]),
+                    observation,
+                    hardware=True,
+                    phase=request.get("phase"),
+                    reference=request.get("reference"),
+                    reference_time=request.get("reference_time_s"),
                 )
                 result["diagnostics"]["contact_provenance"] = estimate.provenance
                 result["diagnostics"]["adapter_snapshot"] = asdict(snapshot)
@@ -93,6 +113,7 @@ def main() -> None:
                 solver_degraded=episode.runner.grasp_ctrl.solver_degraded,
             )
         result.update(computed_at=now, solve_duration_s=time.monotonic() - began)
+        result.update(request_id=request.get("request_id"), operation=request.get("operation", "solve"))
         print(json.dumps(json_value(result), allow_nan=False), flush=True)
 
 

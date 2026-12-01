@@ -107,6 +107,7 @@ class SimulationExecutor:
         self.mpc_next = None
         self.mpc_target = self.mpc_anchor = self.mpc_held = None
         self.mpc_records = []
+        self.mpc_runtime_stages = {}
         self.latest = {}
         self.force_source = None
         self.force_snapshot = None
@@ -140,6 +141,7 @@ class SimulationExecutor:
         phase = stage["phase"]
         if self.mpc_running:
             self.mpc_solve()
+            nominal_q = q.copy()
             q = self.sim.targets.copy()
             if self.mpc_target is not None:
                 from ada_grasp_ctrl.mpc.reference import linear_reference
@@ -147,7 +149,14 @@ class SimulationExecutor:
                 q[side_slice(self.mpc.side)] = linear_reference(
                     self.mpc_anchor, self.mpc_target, float(self.sim.data.time) - self.mpc_started, 0.1
                 )
-            phase = "squeeze" if self.mpc.index >= len(self.mpc.runner.path_approach) else stage["phase"]
+            if self.mpc.grasp_complete and self.mpc.full_placement:
+                from .mpc_episode import scheduled_stage
+
+                if scheduled_stage(phase) == 3:
+                    block = side_slice(self.mpc.side)
+                    q[block][:6] = nominal_q[block][:6]
+            else:
+                phase = "squeeze" if self.mpc.index >= len(self.mpc.runner.path_approach) else stage["phase"]
         with self.lock:
             for side in self.plan["active_arms"]:
                 self.sim.set_target(q[side_slice(side)], side=side)
@@ -296,11 +305,17 @@ class SimulationExecutor:
             return
         block = side_slice(self.mpc.side)
         result = self.mpc.step(
-            now, self.sim.configuration()[block], self.sim.targets[block], self.mpc_contacts.observe()
+            now,
+            self.sim.configuration()[block],
+            self.sim.targets[block],
+            self.mpc_contacts.observe(),
+            phase=self.mpc_stage["phase"],
+            reference=reference(self.plan, self.mpc_stage, now - self.mpc_stage_began + 0.1)[block],
+            reference_time=now - self.mpc_stage_began + 0.1,
         )
         self.mpc_records.append(result)
         self.mpc_info.update(self.mpc.info)
-        if result["complete"]:
+        if result["complete"] or (result.get("grasp_complete") and result["command"] is None):
             self.mpc_held = self.mpc_target[6:].copy()
             self.mpc_info.update(
                 final_reference=self.mpc_target.tolist(), final_command=self.sim.targets[block].tolist()
@@ -365,21 +380,62 @@ class SimulationExecutor:
                     if self.mpc_info["active"]:
                         if self.mpc is None and stage["phase"] == self.mpc_info["start_stage"]:
                             self.begin_mpc()
-                        elif self.mpc is not None and self.mpc.completed:
+                        elif self.mpc is not None and self.mpc.grasp_complete:
                             if stage["phase"] in ("pregrasp", "grasp", "squeeze"):
                                 continue
-                            from .mpc_episode import runtime_stage
+                            from .mpc_episode import runtime_stage, scheduled_stage
 
-                            stage = runtime_stage(
-                                stage, self.mpc.side, self.sim.targets[side_slice(self.mpc.side)], self.mpc_held
-                            )
+                            if (
+                                self.mpc.full_placement
+                                and not self.mpc.completed
+                                and scheduled_stage(stage["phase"]) is None
+                            ):
+                                block = side_slice(self.mpc.side)
+                                self.mpc.finish_placement(
+                                    float(self.sim.data.time), self.sim.targets[block], self.sim.configuration()[block]
+                                )
+                                self.mpc_info.update(self.mpc.info)
+                                self.mpc_running = False
+                                self.mpc_held = self.sim.targets[block][6:].copy()
+                            if self.mpc.full_placement and not self.mpc.completed:
+                                if not self.mpc_runtime_stages:
+                                    previous = self.sim.targets[side_slice(self.mpc.side)]
+                                    scheduled = self.plan["schedule"]["stages"]
+                                    end = next(i for i, item in enumerate(scheduled) if item["phase"] == "squeeze")
+                                    for original in scheduled[end + 1 :]:
+                                        if scheduled_stage(original["phase"]) is None:
+                                            break
+                                        adapted = runtime_stage(original, self.mpc.side, previous, self.mpc_held)
+                                        self.mpc_runtime_stages[original["phase"]] = adapted
+                                        previous = np.asarray(adapted["arms"][self.mpc.side]["positions_rad"])
+                                stage = self.mpc_runtime_stages[stage["phase"]]
+                                if scheduled_stage(stage["phase"]) == 4 and self.mpc.controller.policy.stage == 3:
+                                    # Stage 3 arm targets belong to the executor clock.
+                                    # Do not replay the last solver's stale arm component.
+                                    arm = self.sim.targets[side_slice(self.mpc.side)][:6]
+                                    self.mpc_anchor[:6] = arm
+                                    self.mpc_target[:6] = arm
+                            elif self.mpc.full_placement and self.mpc.completed and stage["phase"] == "retreat":
+                                from .mpc_retreat import simulation_retreat
+
+                                stage = simulation_retreat(self)
+                            else:
+                                stage = runtime_stage(
+                                    stage,
+                                    self.mpc.side,
+                                    self.sim.targets[side_slice(self.mpc.side)],
+                                    self.mpc_held,
+                                    adaptive_release=self.mpc.full_placement and self.mpc.completed,
+                                )
                             from .mpc_handoff import simulation_stage
 
-                            simulation_stage(self, stage)
+                            if not (self.mpc.full_placement and self.mpc.completed and stage["phase"] == "retreat"):
+                                simulation_stage(self, stage)
                     if stage["phase"] == "lift":
                         self.pre_lift_pose = body_pose(self.sim)
                     began = float(self.sim.data.time)
-                    if self.planner:
+                    self.mpc_stage, self.mpc_stage_began = stage, began
+                    if self.planner or (self.mpc is not None and self.mpc.completed):
                         # Paused planning wall time must not cause a physics catch-up burst.
                         wall = time.monotonic() - (began - start)
                     settled = None
@@ -406,8 +462,15 @@ class SimulationExecutor:
                             event["interrupted_for_cleanup"] = True
                             break
                         if self.mpc_running:
-                            if self.mpc.completed:
-                                self.mpc_running = False
+                            if stage["phase"] in ("pregrasp", "grasp", "squeeze"):
+                                if self.mpc.grasp_complete:
+                                    self.mpc_running = not self.mpc.completed
+                                    break
+                                pace()
+                                continue
+                            # Carry and Place/Settle use their existing time schedule.
+                            if elapsed >= timed_duration - 1e-9:
+                                event["scheduled_completion_s"] = float(self.sim.data.time)
                                 break
                             pace()
                             continue

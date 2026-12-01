@@ -9,6 +9,15 @@ from ada_grasp_ctrl.experiments.right_ros_contract import side_names
 from ada_grasp_ctrl.ros_execution.shared_packet import stage_reference
 
 
+def scheduled_stage(phase: str) -> int | None:
+    """Map the existing carry/place schedule to isolated controller stages."""
+    if phase in ("lift", "reorient", "transport", "preplace"):
+        return 3
+    if phase in ("place", "settle"):
+        return 4
+    return None
+
+
 def settings(config: dict, override: dict | None = None) -> dict:
     """Resolve the isolated target with its existing validation, once per execution."""
     from ada_grasp_ctrl.dual_mpc.config import load_config
@@ -80,7 +89,7 @@ def episode_references(plan: dict, side: str, start_stage: str) -> tuple[np.ndar
 
 
 class Episode:
-    """One unchanged isolated policy, driven only by the caller's control clock."""
+    """One persistent isolated controller, driven only by the caller's control clock."""
 
     def __init__(self, scene: object, plan: dict, requested: dict, q56: np.ndarray) -> None:
         from ada_grasp_ctrl.robot_environment.model import side_slice
@@ -105,10 +114,22 @@ class Episode:
         self.controller.reset(self.runner)
         self.index = 0
         self.completed = False
+        self.grasp_complete = False
+        self.full_placement = any(s["phase"] == "place" for s in plan["schedule"]["stages"])
+        self.previous_command = None
         self.last = None
 
     def step(
-        self, now: float, measured: np.ndarray, commanded: np.ndarray, observation: object, *, hardware: bool = False
+        self,
+        now: float,
+        measured: np.ndarray,
+        commanded: np.ndarray,
+        observation: object,
+        *,
+        hardware: bool = False,
+        phase: str | None = None,
+        reference: np.ndarray | None = None,
+        reference_time: float | None = None,
     ) -> dict:
         """Evaluate real contacts and retain core completion, budget and failure decisions."""
         from ada_grasp_ctrl.tasks.control_eval_func.episode_runner import EpisodeStep
@@ -117,11 +138,12 @@ class Episode:
         if any(c["hand_side"] != self.side for c in contacts):
             raise ValueError("MPC contact side differs from selected side")
         forces = np.asarray([c["contact_force"][:3] for c in contacts]).reshape(-1, 3)
+        stage = scheduled_stage(phase) if self.full_placement and self.grasp_complete else None
         waypoint = min(self.index, len(self.runner.qpos_path) - 1)
         state = EpisodeStep(
             self.index,
             waypoint,
-            self.runner.qpos_path[waypoint],
+            self.runner.qpos_path[waypoint] if stage is None else np.asarray(reference),
             measured,
             commanded,
             contacts,
@@ -130,6 +152,8 @@ class Episode:
             float(forces[:, 0].sum()),
         )
         diagnostic = dict(
+            phase=phase,
+            reference_time_s=reference_time,
             index=self.index,
             time_s=now,
             current_sum_force=state.current_sum_force,
@@ -141,14 +165,32 @@ class Episode:
             max_steps=self.controller.max_steps(),
             final_sum_force=self.controller.policy.final_sum_force,
         )
-        if self.controller.should_stop(state):
-            self.completed = True
-            self.info.update(status="completed", end_s=now, final_measured=measured.tolist())
-            return dict(complete=True, command=None, diagnostics={**diagnostic, "termination": "native_complete"})
-        if self.index >= self.controller.max_steps():
+        if not self.grasp_complete and self.controller.should_stop(state):
+            self.grasp_complete = True
+            self.completed = not self.full_placement
+            self.previous_command = commanded.copy()
+            if self.completed:
+                self.info["end_s"] = now
+            self.info.update(
+                status="grasp_complete" if self.full_placement else "completed",
+                grasp_end_s=now,
+                final_measured=measured.tolist(),
+            )
+            return dict(
+                complete=self.completed,
+                grasp_complete=True,
+                command=None,
+                diagnostics={**diagnostic, "termination": "native_complete"},
+            )
+        if self.grasp_complete and stage is None:
+            return dict(complete=self.completed, grasp_complete=True, command=None, diagnostics=diagnostic)
+        if not self.grasp_complete and self.index >= self.controller.max_steps():
             raise ValueError("Ours native timeout: native termination not achieved")
         offset = len(self.runner.grasp_ctrl.r_data["solver_diagnostics"])
-        control = self.controller.step(state, observation, 0.1, timestamp=observation.timestamp)
+        if stage is not None and self.previous_command is not None:
+            self.controller.policy.last_delta_qpos_a = commanded - self.previous_command
+        self.previous_command = commanded.copy()
+        control = self.controller.step(state, observation, 0.1, timestamp=observation.timestamp, stage=stage)
         outcomes = self.runner.grasp_ctrl.r_data["solver_diagnostics"][offset:]
         diagnostic.update(
             control.diagnostics, solver_outcomes=outcomes, solver_degraded=self.runner.grasp_ctrl.solver_degraded
@@ -159,7 +201,20 @@ class Episode:
         self.last = control.target_qpos_a.copy()
         self.index += 1
         self.info.update(status="active", solver_degraded=self.runner.grasp_ctrl.solver_degraded)
-        return dict(complete=False, command=self.last.tolist(), diagnostics=diagnostic)
+        return dict(
+            complete=False, grasp_complete=self.grasp_complete, command=self.last.tolist(), diagnostics=diagnostic
+        )
+
+    def finish_placement(self, now: float, commanded: np.ndarray, measured: np.ndarray) -> None:
+        """End at the executor's Place/Settle boundary, with no force/arrival gate."""
+        self.completed = True
+        self.info.update(
+            status="completed",
+            end_s=now,
+            final_command=commanded.tolist(),
+            final_measured=measured.tolist(),
+            termination="placement_schedule_complete",
+        )
 
 
 def runtime_stage(
@@ -170,6 +225,7 @@ def runtime_stage(
     *,
     packet: dict | None = None,
     limits: dict | None = None,
+    adaptive_release: bool = False,
 ) -> dict:
     """Connect to retained nominal arm waypoints and keep fingers until normal Release.
 
@@ -185,6 +241,8 @@ def runtime_stage(
     data["start_positions_rad"] = list(previous)
     points = stage.get("waypoints_rad", [{side: data["positions_rad"].copy()}])
     for point in points:
+        if adaptive_release and phase in ("release", "release_1", "release_2"):
+            point[side][:6] = list(previous[:6])
         if holding:
             point[side][6:] = list(held)
     data["positions_rad"] = list(points[-1][side])

@@ -49,7 +49,15 @@ class Controller:
         """Retain original force-based stop separately from physical grasp success."""
         return bool(self.policy and self.policy.should_stop(self.runner, state))
 
-    def step(self, state: EpisodeStep, observation: ContactObservation, dt: float, *, timestamp: float) -> StepControl:
+    def step(
+        self,
+        state: EpisodeStep,
+        observation: ContactObservation,
+        dt: float,
+        *,
+        timestamp: float,
+        stage: int | None = None,
+    ) -> StepControl:
         """Compute a command from the current state and reference at exactly 10 Hz."""
         if dt != CONTROL_DT:
             raise ValueError("Controller timestep must be 0.1 seconds")
@@ -61,7 +69,11 @@ class Controller:
             state = replace(
                 state, contacts=contacts, contact_forces=forces, current_sum_force=float(forces[:, 0].sum())
             )
-            command = self.policy.control(self.runner, state)
+            command = (
+                self.policy.scheduled_control(self.runner, state, stage)
+                if stage in (3, 4)
+                else self.policy.control(self.runner, state)
+            )
         self._diagnostics = command.diagnostics.copy()
         return command
 
