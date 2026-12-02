@@ -314,7 +314,18 @@ class PairedGeometryTests(unittest.TestCase):
 class CheckedPairedTests(unittest.TestCase):
     """Exercise the default adapter, without claiming analytical fixtures grasp objects."""
 
-    def prepare(self, obstacle=None, flipped=False):
+    def test_paired_continuation_budget_is_independent_and_configurable(self):
+        from ada_grasp_ctrl.pipeline.paired_simulation_placement import continuation_settings
+
+        options = settings({})
+        self.assertEqual(continuation_settings({}, options)["timeout_s"], 60)
+        self.assertEqual(options["timeout_s"], 3)
+        self.assertEqual(continuation_settings(dict(simulation=dict(cartesian_timeout_s=20)), options)["timeout_s"], 20)
+        for invalid in (0, -1, float("inf"), float("nan"), True, "10"):
+            with self.assertRaises(ValueError):
+                continuation_settings(dict(simulation=dict(cartesian_timeout_s=invalid)), options)
+
+    def prepare(self, obstacle=None, flipped=False, placement_joint_offset=0.0):
         from test_nominal_hardware_placement import NominalScene, target_fixture, winner
         from ada_grasp_ctrl.pipeline.simulation_placement import prepare_branch
 
@@ -336,6 +347,8 @@ class CheckedPairedTests(unittest.TestCase):
         selected = winner(scene.sides, target)
         selected.update(selected_side="both", seed_index=0, candidate=paired())
         selected["candidate"]["candidate_id"] = selected["candidate_id"]
+        for index in (0, 28):
+            selected["placement"]["q56"][index] += placement_joint_offset
         for phase, x in (("pregrasp", 0.07), ("grasp", 0.08), ("squeeze", 0.09)):
             for side, factor in (("left", 1), ("right", 2)):
                 selected["stages"][phase]["q56"][side_slice(side).start] = x * factor
@@ -369,6 +382,12 @@ class CheckedPairedTests(unittest.TestCase):
         with patch("ada_grasp_ctrl.pipeline.paired_simulation_placement.PlanningScene", return_value=scene):
             plan = prepare_branch(engine, selected, target, object(), lambda: False)
         return plan, scene, samples
+
+    def test_forward_paired_path_does_not_depend_on_old_place_joint_branch(self):
+        original, _, _ = self.prepare()
+        changed, _, _ = self.prepare(placement_joint_offset=0.4)
+        for key in ("schedule", "nominal_endpoints", "accepted_place_q56", "attachments"):
+            self.assertEqual(original[key], changed[key])
 
     def test_prefix_adopts_both_branches_and_preserves_shared_geometry(self):
         from ada_grasp_ctrl.pipeline.simulation_plan import verify_plan, preview

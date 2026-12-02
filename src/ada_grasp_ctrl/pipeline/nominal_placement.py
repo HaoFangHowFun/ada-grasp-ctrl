@@ -14,6 +14,7 @@ import numpy as np
 from ada_grasp_ctrl.grasp_selection.types import jsonable
 from ada_grasp_ctrl.motion_planning.placement_collision import PlanningScene, contacts
 from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
+from ada_grasp_ctrl.motion_planning.progress import report_progress, failure_summary
 from ada_grasp_ctrl.motion_planning.corner_blend import smooth_checked_path
 from ada_grasp_ctrl.placement.target import digest
 from ada_grasp_ctrl.robot_environment.kinematics import residual, rigid
@@ -47,6 +48,7 @@ TRANSPORT_BLOCKER = (
 @contextmanager
 def planning_stage(phase: str) -> Iterator[None]:
     """Attribute only explicit search failures and deadlines to a retryable stage."""
+    report_progress(phase=phase)
     try:
         yield
     except CandidatePlanningFailure as error:
@@ -242,6 +244,7 @@ def default_approach_path(
     for offset_mm in range(0, 51, 10):
         if canceled():
             raise InterruptedError("Default Approach canceled")
+        report_progress(phase="approach", offset_mm=offset_mm, method="Approach goal IK")
         attempt = dict(offset_mm=offset_mm)
         attempts.append(attempt)
         try:
@@ -278,11 +281,15 @@ def default_approach_path(
             # Check both hands together, including the complete finger/arm connector.
             scene.configure(goal, "pregrasp", source)
             with planning_stage("pregrasp_connector"):
+                report_progress(method="Connector collision checks", budget_s=options["timeout_s"])
                 transition(scene, goal, connected, options, canceled)
             if resolve_pregrasp is None:
                 scene.configure(start, "approach", source)
                 path = search(goal, "approach")
         except (CandidatePlanningFailure, TimeoutError) as error:
+            report_progress(
+                last_failure=failure_summary(error.reason if isinstance(error, CandidatePlanningFailure) else error)
+            )
             attempt.update(
                 status="failed",
                 stage=error.stage if isinstance(error, CandidatePlanningFailure) else "approach_ik",

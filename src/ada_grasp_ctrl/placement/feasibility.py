@@ -5,6 +5,7 @@ import numpy as np
 from ada_grasp_ctrl.grasp_selection.multi_arm import SEEDS, forbidden_contacts
 from ada_grasp_ctrl.robot_environment.kinematics import rigid
 from ada_grasp_ctrl.robot_environment.model import side_slice
+from ada_grasp_ctrl.motion_planning.progress import report_progress
 from .face_coverage import FaceCoverage
 
 
@@ -27,6 +28,7 @@ class PlacementGate:
 
     def __call__(self, row: dict, side: str, held: np.ndarray) -> dict:
         """Test the adjusted terminal squeeze wrist, keeping its fingers and passive arm."""
+        report_progress(phase="place_ik", candidate_id=row["candidate_id"])
         if self.canceled():
             raise RuntimeError("Placement evaluation canceled")
         if side == "both":

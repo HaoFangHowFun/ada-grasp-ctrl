@@ -7,6 +7,7 @@ import numpy as np
 
 from ada_grasp_ctrl.grasp_selection.multi_arm import SEEDS
 from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
+from ada_grasp_ctrl.motion_planning.progress import report_progress
 from ada_grasp_ctrl.robot_environment.kinematics import residual
 from ada_grasp_ctrl.robot_environment.model import side_slice
 from ada_grasp_ctrl.robot_environment.posture import branch_score
@@ -60,6 +61,7 @@ def paired_continuations(
         return sum(branch_score(robot, q, previous, s) for s in sides)
 
     for step in range(1, count + 1):
+        report_progress(waypoint=step, waypoints=count)
         poses, next_paths = targets(step / count), []
         for path in paths:
             previous = path[-1]

@@ -7,7 +7,7 @@ from unittest.mock import patch
 import numpy as np
 
 from ada_grasp_ctrl.motion_planning.placement_collision import Observation
-from ada_grasp_ctrl.pipeline.cartesian_approach import approach_path
+from ada_grasp_ctrl.pipeline.cartesian_approach import approach_path, approach_results
 from ada_grasp_ctrl.pipeline.placement_schedule import planned_stage
 from ada_grasp_ctrl.pipeline.rrt_placement import settings
 from test_cartesian_carry import PostureRobot
@@ -28,6 +28,91 @@ def scene_fixture(robot=None, blocked=lambda q: False):
 
 
 class CartesianApproachTests(unittest.TestCase):
+    def test_cartesian_deadline_leaves_real_rrt_a_fresh_budget(self):
+        for paired in (False, True):
+            scene = scene_fixture()
+            scene.full = lambda q: np.r_[q, np.zeros(50)]
+            if paired:
+                scene.sides, scene.arm = ["left", "right"], np.r_[0:6, 28:34]
+
+                def full(q):
+                    result = np.zeros(56)
+                    result[scene.arm] = q
+                    return result
+
+                scene.full = full
+            goal = np.zeros(56)
+            goal[0] = 0.04
+            now = [100.0]
+
+            def timed_out(*args, **kwargs):
+                now[0] += 3.01
+                raise TimeoutError("Cartesian deadline")
+
+            target = (
+                "ada_grasp_ctrl.pipeline.paired_cartesian.wrist_paths"
+                if paired
+                else "ada_grasp_ctrl.pipeline.cartesian_approach.continuations"
+            )
+            with patch("time.monotonic", side_effect=lambda: now[0]), patch(target, side_effect=timed_out):
+                path, report = approach_path(scene, FakeSim(), goal, settings({}), lambda: False)
+            self.assertEqual(report["status"], "success")
+            self.assertGreater(report["edge_queries"], 0)
+            self.assertGreater(report["collision_queries"], 0)
+            self.assertGreater(report["cartesian_s"], 3)
+            np.testing.assert_array_equal(path[-1], goal)
+
+    def test_exact_query_reuse_is_isolated_and_cancelable(self):
+        scene = scene_fixture()
+        scene.pose, scene.pregrasp_approach = np.eye(4), True
+        goal = np.zeros(56)
+        goal[0] = 0.04
+        options = settings({})
+        target = "ada_grasp_ctrl.pipeline.cartesian_approach._search_approach"
+        from ada_grasp_ctrl.pipeline.cartesian_approach import _search_approach
+
+        with patch(target, wraps=_search_approach) as search:
+            with approach_results():
+                first, _ = approach_path(scene, FakeSim(), goal, options, lambda: False)
+                first[-1][0] = 99
+                reused, report = approach_path(scene, FakeSim(), goal, options, lambda: False)
+                self.assertTrue(report["cache_hit"])
+                self.assertEqual(reused[-1][0], goal[0])
+                self.assertEqual(search.call_count, 1)
+                with self.assertRaises(InterruptedError):
+                    approach_path(scene, FakeSim(), goal, options, lambda: True)
+                for change in ("pose", "start", "goal", "options"):
+                    if change == "pose":
+                        scene.pose[0, 3] += 0.01
+                    elif change == "start":
+                        scene.fixed[0] += 0.01
+                    elif change == "goal":
+                        goal[0] += 0.01
+                    else:
+                        options["seed"] += 1
+                    _, report = approach_path(scene, FakeSim(), goal, options, lambda: False)
+                    self.assertFalse(report.get("cache_hit", False))
+            self.assertEqual(search.call_count, 5)
+            with approach_results():
+                approach_path(scene, FakeSim(), goal, options, lambda: False)
+            self.assertEqual(search.call_count, 6)
+
+    def test_cached_timeout_remains_timeout_and_errors_are_not_cached(self):
+        scene = scene_fixture()
+        scene.pose, scene.pregrasp_approach = np.eye(4), True
+        target = "ada_grasp_ctrl.pipeline.cartesian_approach._search_approach"
+        with approach_results(), patch(target, return_value=([], dict(status="timeout", wall_s=6.0))) as search:
+            for _ in range(2):
+                path, report = approach_path(scene, FakeSim(), scene.fixed, settings({}), lambda: False)
+                self.assertFalse(path)
+                self.assertEqual(report["status"], "timeout")
+            search.assert_called_once()
+        with approach_results(), patch(target, side_effect=RuntimeError("solver")) as search:
+            for _ in range(2):
+                with self.assertRaisesRegex(RuntimeError, "solver"):
+                    approach_path(scene, FakeSim(), scene.fixed, settings({}), lambda: False)
+            self.assertEqual(search.call_count, 2)
+
     def test_sequential_seed_exact_endpoint_and_short_path(self):
         scene = scene_fixture()
         goal = scene.fixed.copy()

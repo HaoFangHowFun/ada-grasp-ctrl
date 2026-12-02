@@ -7,6 +7,7 @@ from collections.abc import Callable
 import numpy as np
 
 from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
+from ada_grasp_ctrl.motion_planning.progress import report_progress
 from ada_grasp_ctrl.motion_planning.placement_collision import EdgePolicy, PlanningScene, contacts
 from ada_grasp_ctrl.robot_environment.model import side_slice
 from ada_grasp_ctrl.ros_execution.settings import DEFAULTS
@@ -18,6 +19,14 @@ from .paired_cartesian import wrist_paths
 from .placement_execution import check_reference
 from .placement_schedule import PHASES, parameters, planned_stage
 from .rrt_placement import settings, transition
+
+
+def continuation_settings(config: dict, options: dict) -> dict:
+    """Allow both-arm IK and connector validation a separate simulation-only budget."""
+    timeout = config.get("simulation", {}).get("cartesian_timeout_s", 60.0)
+    if isinstance(timeout, bool) or not isinstance(timeout, (float, int)) or not np.isfinite(timeout) or timeout <= 0:
+        raise ValueError("simulation.cartesian_timeout_s must be positive and finite")
+    return dict(options, timeout_s=float(timeout))
 
 
 def prepare_paired_branch(
@@ -55,6 +64,7 @@ def prepare_paired_branch(
     targets = {p: {s: robot.fk(v, s) for s in sides} for p, v in endpoints.items()}
     options = settings(config)
     options["resolution"] = min(options["resolution"], DEFAULTS["arm_step"])
+    cartesian_options = continuation_settings(config, options)
     values = parameters(config.get("simulation", {}).get("placement", {}))
     scene = PlanningScene(sim, sides, simulation_planning=True)
     scene.pregrasp_approach = True
@@ -85,7 +95,7 @@ def prepare_paired_branch(
 
     def adopt(start: np.ndarray, phase: str) -> np.ndarray:
         scene.configure(start, phase, source)
-        deadline = time.monotonic() + options["timeout_s"]
+        deadline = time.monotonic() + cartesian_options["timeout_s"]
         policy = EdgePolicy(
             scene,
             start,
@@ -96,14 +106,19 @@ def prepare_paired_branch(
             canceled=canceled,
         )
         with planning_stage(phase):
+            report_progress(method="Cartesian", budget_s=cartesian_options["timeout_s"])
             paths, report = wrist_paths(robot, start, targets[phase], phase, canceled, deadline, policy)
             failures = []
             for path in paths:
+                report_progress(
+                    method=f"Checking finger/arm connector {len(failures) + 1}/{len(paths)}",
+                    budget_s=cartesian_options["timeout_s"],
+                )
                 endpoint = path[-1].copy()
                 endpoint[fingers] = endpoints[phase][fingers]
                 try:
                     # Execution uses this arm/finger connector, not the IK search path.
-                    transition(scene, start, endpoint, options, canceled)
+                    transition(scene, start, endpoint, cartesian_options, canceled)
                 except CandidatePlanningFailure as error:
                     failures.append(error.reason)
                     continue
@@ -146,7 +161,10 @@ def prepare_paired_branch(
         scene.configure(previous, "carry", pose, attachment=np.linalg.inv(attachments[sides[0]]), allowed_pairs=pairs)
         phase_began = time.monotonic()
         with planning_stage(phase):
-            points, report = paired_path(scene, previous, pose, goal, attachments, options, canceled, continuous=True)
+            report_progress(method="Cartesian + connector checks", budget_s=cartesian_options["timeout_s"])
+            points, report = paired_path(
+                scene, previous, pose, goal, attachments, cartesian_options, canceled, continuous=True
+            )
         carry[phase] = points
         endpoints[phase] = previous = points[-1]
         metrics[phase] = {
@@ -230,6 +248,9 @@ def prepare_paired_branch(
         nominal_endpoints={p: v.tolist() for p, v in endpoints.items()},
         release_grasp_fingers=endpoints["grasp"][fingers].tolist(),
         planning_reports=reports,
+        planning_budgets_s=dict(
+            approach_per_method=options["timeout_s"], paired_cartesian=cartesian_options["timeout_s"]
+        ),
         attachments={s: a.tolist() for s, a in attachments.items()},
         source_object_pose=source.tolist(),
         target_object_pose=destination.tolist(),

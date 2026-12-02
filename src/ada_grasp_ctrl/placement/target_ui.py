@@ -1,6 +1,7 @@
 """PlacementPanel extension for finite-table XY and static single-arm endpoint review."""
 
 import threading
+import time
 
 import numpy as np
 
@@ -9,6 +10,7 @@ from ada_grasp_ctrl.pipeline.placement_preview import PlacementPreview, LABEL
 from ada_grasp_ctrl.pipeline.simulation_processes import SimulationProcesses
 from ada_grasp_ctrl.pipeline.placement_execution import prepare_execution, preview_points, LABEL as EXECUTION_LABEL
 from ada_grasp_ctrl.pipeline.simulation_plan import preview_stage
+from ada_grasp_ctrl.motion_planning.progress import PlanningProgress, observe_planning, progress_markdown
 from .session import write_json
 from .target import TargetGeometry, transform_points
 from .ui import PlacementPanel
@@ -37,6 +39,7 @@ class PlacementTargetPanel(PlacementPanel):
         self.worker_lock = threading.Lock()
         self.geometry = geometry if geometry is not None else TargetGeometry(app.builder, app.scene, session)
         self.engine = None
+        self.planning_progress = None
         super().__init__(app.server, session, infer)
         # One lock orders app Reset and target callbacks; no panel/app lock inversion.
         self.lock = app.lock
@@ -110,7 +113,10 @@ class PlacementTargetPanel(PlacementPanel):
 
     def invalidate(self) -> None:
         """Invalidate derived state while retaining cached source/UOP predictions."""
+        if self.app.state == "PLACEMENT_PREPARING":
+            self.save_planning_progress("canceled")
         self.revision += 1
+        self.planning_progress = None
         self.endpoint = None
         self.app.plan = None
         self.app.plan_root = None
@@ -208,6 +214,9 @@ class PlacementTargetPanel(PlacementPanel):
                 self.confirm_button.disabled = True
                 self.edit_button.disabled = False
                 revision = self.revision
+                monitor = PlanningProgress()
+                self.planning_progress = (revision, destination, monitor)
+                self.progress_rendered_at = self.progress_saved_at = 0.0
                 simulation = self.app.scene.sim
                 self.app.transition("PLACEMENT_PREPARING", "Source inference / grasp feasibility / place endpoint IK")
                 self.refresh()
@@ -223,6 +232,7 @@ class PlacementTargetPanel(PlacementPanel):
                 with self.worker_lock:
                     if canceled():
                         return
+                    monitor.update(dict(phase="scene_setup"))
                     if self.engine is None:
                         self.engine = PlacementPreview(
                             getattr(self.app, "planning_config", self.app.builder.config),
@@ -231,9 +241,10 @@ class PlacementTargetPanel(PlacementPanel):
                             self.source_state,
                             self.processes,
                         )
-                    result = self.engine.prepare(
-                        target, destination, canceled, **({"sim": simulation} if self.execution_enabled else {})
-                    )
+                    with observe_planning(monitor):
+                        result = self.engine.prepare(
+                            target, destination, canceled, **({"sim": simulation} if self.execution_enabled else {})
+                        )
                     if canceled():
                         return
                     planner_args = (
@@ -252,6 +263,7 @@ class PlacementTargetPanel(PlacementPanel):
                 with self.lock:
                     if canceled():
                         return
+                    self.save_planning_progress("selected" if result else "no_plan")
                     self.endpoint = result
                     write_json(
                         self.session.root / "target_state.json",
@@ -265,9 +277,16 @@ class PlacementTargetPanel(PlacementPanel):
                     )
                     if result is None:
                         report = read_json(destination / "placement_selection_report.json")
+                        outcome = (
+                            "No complete checked grasp-to-place path found within this search."
+                            if report.get("status") == "no_motion_feasible_candidate"
+                            else "No feasible grasp-to-place endpoint in tested candidates."
+                        )
+                        last_failure = monitor.snapshot().get("last_failure", "endpoint checks failed")
                         self.notice.content = (
-                            f"No feasible grasp-to-place endpoint. Counts: {report['counts']}. "
+                            f"{outcome} Counts: {report['counts']}. "
                             f"Rejections: {report.get('rejection_counts', {})}. "
+                            f"Last planning result: {last_failure}. "
                             f"Edit orientation/XY and confirm again. Diagnostics: {destination}"
                         )
                         self.app.transition("PLACEMENT_NO_FEASIBLE_GRASP", self.notice.content)
@@ -308,6 +327,7 @@ class PlacementTargetPanel(PlacementPanel):
                 )
                 with self.lock:
                     if not canceled():
+                        self.save_planning_progress("error")
                         write_json(
                             self.session.root / "target_state.json",
                             dict(
@@ -325,6 +345,32 @@ class PlacementTargetPanel(PlacementPanel):
                 return
             self.app.worker = threading.Thread(target=prepare, daemon=True)
             self.app.worker.start()
+
+    def save_planning_progress(self, status: str = "planning") -> None:
+        """Persist only the current revision's diagnostics; caller holds the app lock."""
+        if self.planning_progress is None:
+            return
+        revision, destination, monitor = self.planning_progress
+        if not self.active or revision != self.revision:
+            return
+        write_json(
+            destination / "planning_progress.json", dict(**monitor.snapshot(), target_revision=revision, status=status)
+        )
+
+    def update_planning_progress(self) -> None:
+        """Refresh the sidebar clock without accessing or blocking solver state."""
+        if self.planning_progress is None or not self.active:
+            return
+        revision, _, monitor = self.planning_progress
+        if revision != self.revision or self.app.state != "PLACEMENT_PREPARING":
+            return
+        now = time.monotonic()
+        if now - self.progress_rendered_at >= 0.25:
+            self.app.planning_status.content = progress_markdown(monitor.snapshot())
+            self.progress_rendered_at = now
+        if now - self.progress_saved_at >= 1.0:
+            self.save_planning_progress()
+            self.progress_saved_at = now
 
     def preview_q(self) -> object:
         """Return the accepted solution exactly; rendering uses separate static state."""
@@ -350,6 +396,8 @@ class PlacementTargetPanel(PlacementPanel):
 
     def remove(self) -> None:
         """Remove scene handles; app owns folder removal and subprocess cancellation."""
+        if self.app.state == "PLACEMENT_PREPARING":
+            self.save_planning_progress("canceled")
         self.active = False
         write_json(
             self.session.root / "target_state.json",

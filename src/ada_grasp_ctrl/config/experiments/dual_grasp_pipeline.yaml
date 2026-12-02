@@ -50,6 +50,8 @@ inference_model:
 simulation:
   contact_profile: dexgraspbench
   reference_hz: 25
+  # Paired continuous IK and connector checks; approach RRT keeps its independent budget.
+  cartesian_timeout_s: 60.0
   # Use 2.0 for simulation; null restores automatic MPC=1.0 / nominal=2.0 selection.
   squeeze_extrapolate_ratio: 2.0
   stage_completion: timed

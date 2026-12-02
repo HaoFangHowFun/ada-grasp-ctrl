@@ -1,15 +1,33 @@
-"""Cartesian-first single-arm approach using the incumbent checked RRT fallback."""
+"""Cartesian-first approach with independent checked RRT time and scoped result reuse."""
 
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
+from copy import deepcopy
 from collections.abc import Callable
+from typing import Iterator
 
 import numpy as np
 
 from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
+from ada_grasp_ctrl.motion_planning.progress import report_progress, failure_summary
 from ada_grasp_ctrl.motion_planning.placement_collision import EdgePolicy
 from ada_grasp_ctrl.ros_execution.settings import DEFAULTS
 from .cartesian_carry import continuations, path_metrics
 from .rrt_placement import arm_path
+
+
+_cache = ContextVar("approach_results", default=None)
+
+
+@contextmanager
+def approach_results() -> Iterator[None]:
+    """Reuse exact approach queries only within one immutable target evaluation."""
+    token = _cache.set({})
+    try:
+        yield
+    finally:
+        _cache.reset(token)
 
 
 def approach_path(
@@ -21,14 +39,46 @@ def approach_path(
         scene: Configured simulation approach collision scene.
         static: Existing static robot/table planning checker.
         goal: Target pose hint and RRT endpoint, including passive and finger joints.
-        options: Existing planner budget, seed and edge-resolution settings.
+        options: Per-method planner budget, seed and edge-resolution settings.
         canceled: Existing owner's cancellation callback.
 
     Returns:
         Checked Cartesian or RRT path and its diagnostic report. Failure retains
         the existing empty-path/status convention; unexpected errors propagate.
     """
+    if canceled():
+        raise InterruptedError("Approach canceled")
+    cache = _cache.get()
+    key = None
+    if cache is not None:
+        # The owner supplies a fixed robot/object scene for the entire evaluation.
+        # Include every varying approach input, including fingers and passive arms.
+        key = (
+            tuple(scene.sides),
+            scene.mode,
+            scene.pregrasp_approach,
+            scene.fixed.tobytes(),
+            np.asarray(goal).tobytes(),
+            scene.pose.tobytes(),
+            tuple(sorted(options.items())),
+        )
+        if key in cache:
+            path, report = deepcopy(cache[key])
+            report.update(cache_hit=True, original_wall_s=report["wall_s"], wall_s=0.0)
+            report_progress(phase="approach", method="Cached approach", cache_hit=True)
+            return path, report
+    path, report = _search_approach(scene, static, goal, options, canceled)
+    if cache is not None and report.get("status") != "canceled":
+        cache[key] = deepcopy((path, report))
+    return path, report
+
+
+def _search_approach(
+    scene: object, static: object, goal: np.ndarray, options: dict, canceled: Callable[[], bool]
+) -> tuple[list, dict]:
+    """Give Cartesian continuation and its checked RRT fallback separate budgets."""
     began = time.monotonic()
+    report_progress(phase="approach", method="Cartesian", budget_s=options["timeout_s"], cache_hit=False)
     start = scene.fixed.copy()
     side = scene.sides[0]
     target = scene.robot.fk(goal, side)
@@ -74,9 +124,18 @@ def approach_path(
         path = paths[0]
         report.update(collision_queries=scene.queries - before)
     except (CandidatePlanningFailure, TimeoutError) as error:
-        # Cartesian work shares the original search deadline; no new retry budget.
-        path, report = arm_path(scene, goal, options, canceled, began)
-        report["cartesian_failure"] = error.reason if isinstance(error, CandidatePlanningFailure) else str(error)
+        reason = error.reason if isinstance(error, CandidatePlanningFailure) else str(error)
+        cartesian_s = time.monotonic() - began
+        cartesian_queries = scene.queries - before
+        report_progress(
+            phase="approach",
+            method="RRT-Connect",
+            budget_s=options["timeout_s"],
+            last_failure="Cartesian: " + failure_summary(reason),
+        )
+        # A Cartesian timeout must not consume the fallback's search budget.
+        path, report = arm_path(scene, goal, options, canceled, time.monotonic())
+        report.update(cartesian_failure=reason, cartesian_s=cartesian_s, cartesian_collision_queries=cartesian_queries)
         report["cartesian_collision"] = policy.last_failure
     if path:
         report["geometry_metrics"] = (

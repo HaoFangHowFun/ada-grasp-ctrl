@@ -11,6 +11,7 @@ from scipy.spatial.transform import Rotation
 from ada_grasp_ctrl.robot_environment.model import HAND_SUFFIXES, side_slice
 from ada_grasp_ctrl.robot_environment.kinematics import rigid
 from ada_grasp_ctrl.sharpa_mirror import SharpaHandMirror
+from ada_grasp_ctrl.motion_planning.progress import report_progress
 from .criteria.joint_effort import JointDisplacement
 
 STAGES = ("pregrasp", "grasp", "squeeze")
@@ -251,6 +252,7 @@ def select_paired_candidates(
         raise ValueError("Candidate IDs must be present and globally unique")
     evaluations, feasible = [], []
     for raw in rows:
+        report_progress(phase="grasp_ik", candidate_id=raw["candidate_id"], place_seed_index=None, offset_mm=None)
         result = dict(candidate_id=raw["candidate_id"], reasons=[], attempts=[])
         evaluations.append(result)
         try:
@@ -280,6 +282,7 @@ def select_paired_candidates(
         seeds = {s: [current[side_slice(s, True)], *SEEDS] for s in sorted(SIDES)}
         rejected_left_seeds = {}
         for index, pair in enumerate(product(seeds["left"], seeds["right"])):
+            report_progress(phase="grasp_ik", seed_index=index, place_seed_index=None)
             if canceled():
                 raise InterruptedError("Endpoint selection canceled")
             attempt = dict(seed_index=index, stages={}, reasons=[])
@@ -388,6 +391,7 @@ def select_candidates(
         raise ValueError("Candidate IDs must be present and globally unique")
     evaluations, feasible = [], []
     for raw in rows:
+        report_progress(phase="grasp_ik", candidate_id=raw["candidate_id"], place_seed_index=None, offset_mm=None)
         result = dict(candidate_id=raw["candidate_id"], reasons=[], attempts=[])
         evaluations.append(result)
         try:
@@ -411,6 +415,7 @@ def select_candidates(
             result["reasons"] = ["hand_joint_limits"]
             continue
         for index, seed in enumerate([current[arm], *SEEDS]):
+            report_progress(phase="grasp_ik", seed_index=index, place_seed_index=None)
             if canceled():
                 raise InterruptedError("Endpoint selection canceled")
             attempt = dict(seed_index=index, stages={}, reasons=[])

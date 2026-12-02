@@ -7,6 +7,7 @@ import numpy as np
 
 from ada_grasp_ctrl.grasp_selection.multi_arm import SEEDS, forbidden_contacts
 from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
+from ada_grasp_ctrl.motion_planning.progress import report_progress
 from ada_grasp_ctrl.motion_planning.placement_collision import PlanningScene, contacts
 from ada_grasp_ctrl.robot_environment.kinematics import residual
 from ada_grasp_ctrl.robot_environment.model import side_slice
@@ -58,6 +59,7 @@ def continuations(
     No angle wrapping, solver-error swallowing, or unchecked terminal snap occurs.
     """
     began = time.monotonic()
+    report_progress(phase=phase, method="Cartesian")
     arm = side_slice(side, True)
     frozen = np.ones(56, dtype=bool)
     frozen[arm] = False
@@ -76,6 +78,7 @@ def continuations(
         attempts=attempts,
     )
     for step in range(1, count + 1):
+        report_progress(waypoint=step, waypoints=count)
         target = interpolate_pose(origin, goal, step / count)
         next_paths = []
         for path in paths:

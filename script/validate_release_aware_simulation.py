@@ -82,7 +82,8 @@ def main() -> None:
         config["grasp_mode"] = args.grasp_mode
     state = read_json(source / "robot_state.json")
     robot, static = live_scene(Path(config["robot_snapshot"]), state, read_json(Path(config["table_plane"])))
-    selection = read_json(original / "placement_selection_report.json")
+    selection_path = original / "placement_selection_report.json"
+    selection = read_json(selection_path) if selection_path.exists() or not args.retry else dict(selected=None)
     chosen = selection["selected"]
     engine = SimpleNamespace(
         robot=robot,
@@ -113,7 +114,7 @@ def main() -> None:
         str(p): file_hash(p)
         for p in [
             original / "placement_target.json",
-            original / "placement_selection_report.json",
+            *([selection_path] if selection_path.exists() else []),
             source / "scene_config.yaml",
             source / "settled_state.npz",
             source / "robot_state.json",

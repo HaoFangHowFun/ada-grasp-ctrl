@@ -56,6 +56,7 @@ class SimulationApp:
         server.initial_camera.up = (0, 0, 1)
         self.object_handle = None
         self.status = server.gui.add_markdown("**EDITING**")
+        self.planning_status = server.gui.add_markdown("")
         with server.gui.add_folder("Scene Builder"):
             self.choice = server.gui.add_dropdown(
                 "Object", options=list(builder.entries), initial_value=self.requested["object_id"]
@@ -160,6 +161,8 @@ class SimulationApp:
         if state not in ("EXECUTING", "HOLDING", "COMPLETED"):
             self.render_forces()
         self.status.content = f"**{state}**\n\n{detail}"
+        if state != "PLACEMENT_PREPARING":
+            self.planning_status.content = ""
         for control in self.edit_controls:
             control.disabled = state != "EDITING"
         self.execute_button.disabled = (
@@ -492,6 +495,8 @@ class SimulationApp:
         while not self.closed.wait(1 / 30):
             with self.lock:
                 self.render_forces()
+                if self.state == "PLACEMENT_PREPARING" and self.panel is not None:
+                    self.panel.update_planning_progress()
                 if self.scene is None:
                     continue
                 sim = self.scene.sim

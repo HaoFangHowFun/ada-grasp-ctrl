@@ -10,6 +10,8 @@ from ada_grasp_ctrl.grasp_selection.types import jsonable
 from ada_grasp_ctrl.grasp_selection.adapters.dexlearn import read_json, file_hash
 from ada_grasp_ctrl.placement.feasibility import PlacementGate
 from ada_grasp_ctrl.placement.session import write_json
+from ada_grasp_ctrl.motion_planning.progress import report_progress, failure_summary
+from .cartesian_approach import approach_results
 from .dual_inference import infer_live_sides
 from .dual_scene import live_scene
 from .dual_selection import select_live_hierarchical
@@ -39,6 +41,12 @@ class PlacementPreview:
 
     def prepare(self, target: dict, destination: Path, canceled: object, *, sim: object = None) -> dict | None:
         """Infer once on the source and reevaluate endpoint IK for each confirmed target."""
+        with approach_results():
+            return self._prepare(target, destination, canceled, sim=sim)
+
+    def _prepare(self, target: dict, destination: Path, canceled: object, *, sim: object = None) -> dict | None:
+        """Evaluate one fixed source/target with a fresh approach-result cache."""
+        report_progress(phase="source_inference")
         if file_hash(self.root / "object/object.npz") != self.source_hash:
             raise ValueError("Original observation changed")
         if self.failure:
@@ -55,6 +63,7 @@ class PlacementPreview:
                 raise
         if canceled():
             raise RuntimeError("Placement evaluation canceled")
+        report_progress(phase="grasp_ik", candidate_total=len(self.rows))
         online = sim is not None and self.config.get("simulation", {}).get("placement_planner") != "rrt_connect"
         gate = PlacementGate(self.robot, self.static, target, canceled, simulation_branches=online)
         self.accepted_plan = None
@@ -62,13 +71,36 @@ class PlacementPreview:
 
         def try_branch(mode: str, branch: dict) -> bool:
             placements = branch["placement"].get("feasible_branches", [branch["placement"]])
-            for placement in placements:
+            for index, placement in enumerate(placements):
                 trial = deepcopy(branch)
                 trial["placement"].update(placement)
                 if try_place_branch(mode, trial):
                     # The selection report and endpoint hashes must name the actual accepted branch.
                     branch.update(trial)
                     return True
+                paired_forward = branch["required_arms"] == ["left", "right"]
+                if paired_forward or attempts[-1]["stage"] in (
+                    "hand_preshape",
+                    "approach",
+                    "pregrasp",
+                    "grasp",
+                    "squeeze",
+                ):
+                    # These phases depend on the source grasp, not the destination IK
+                    # branch. Changing only the latter cannot repair this prefix.
+                    # Paired carry also adopts forward IK from the source attachment;
+                    # unlike single-arm fallback, it never uses the old Place q56.
+                    skipped = [p.get("seed_index") for p in placements[index + 1 :]]
+                    attempts[-1].update(skipped_place_seed_indices=skipped, retry_scope="next_grasp_branch")
+                    write_json(destination / "planning_attempts.json", dict(attempts=jsonable(attempts)))
+                    if skipped:
+                        report_progress(
+                            last_failure=(
+                                f"{attempts[-1]['stage']}: {failure_summary(attempts[-1]['reason'])}; "
+                                f"skipping {len(skipped)} duplicate place-branch retries"
+                            )
+                        )
+                    break
             return False
 
         def try_place_branch(mode: str, branch: dict) -> bool:
@@ -87,10 +119,12 @@ class PlacementPreview:
                 effort=branch["effort"],
                 place_seed_index=branch["placement"].get("seed_index"),
             )
+            report_progress(phase="branch", **attempt, offset_mm=None)
             try:
                 planned = prepare_branch(self, chosen, target, sim, canceled)
             except CandidatePlanningFailure as error:
                 attempt.update(status="failed", stage=error.stage, reason=error.reason)
+                report_progress(phase="retry", last_failure=f"{error.stage}: {failure_summary(error.reason)}")
             else:
                 if canceled():
                     raise InterruptedError("Placement preparation canceled")

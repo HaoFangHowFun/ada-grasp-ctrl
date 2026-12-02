@@ -17,6 +17,36 @@ from test_phase2_pipeline import FakeRobot, FakeSim, candidate
 
 
 class SimulationRetryTests(unittest.TestCase):
+    def test_source_failure_skips_place_branches_but_transport_failure_retries_them(self):
+        from ada_grasp_ctrl.placement.feasibility import PlacementGate
+
+        original = PlacementGate.__call__
+
+        def multiple_places(gate, *args):
+            result = original(gate, *args)
+            if result.get("accepted"):
+                base = deepcopy(result.get("feasible_branches", [result])[0])
+                result["feasible_branches"] = [dict(base, seed_index=i) for i in range(3)]
+            return result
+
+        for paired_mode in (None, "auto"):
+            for phase in ("approach", "pregrasp", "transport"):
+                with patch.object(PlacementGate, "__call__", multiple_places):
+                    _, report, _, _, _, _ = self.run_selection(
+                        CandidatePlanningFailure(phase, "timeout"), paired_mode=paired_mode
+                    )
+                attempts = report["planning_attempts"]
+                groups = {}
+                for row in attempts:
+                    groups.setdefault((row["candidate_id"], row["seed_index"]), []).append(row)
+                self.assertTrue(groups)
+                repeats = phase == "transport" and paired_mode is None
+                for rows in groups.values():
+                    self.assertEqual(len(rows), 3 if repeats else 1)
+                    if not repeats:
+                        self.assertEqual(rows[0]["skipped_place_seed_indices"], [1, 2])
+                        self.assertEqual(rows[0]["reason"], "timeout")
+
     def run_selection(self, planner, selector="hierarchical", paired_mode=None, enabled=True, arms=None):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
