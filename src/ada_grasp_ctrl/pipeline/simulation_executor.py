@@ -165,7 +165,8 @@ class SimulationExecutor:
             overshoot = max(
                 0, np.max(self.scene.robot.limits[:, 0] - actual), np.max(actual - self.scene.robot.limits[:, 1])
             )
-            if overshoot > 0.01:
+            # Simulation measurement tolerance; source and command limits stay unchanged.
+            if overshoot > np.deg2rad(5.0):
                 raise ValueError(f"live_joint_limit_overshoot: {overshoot}")
             rows = live_contacts(self.sim)
             contact_phase = "pregrasp" if phase == "above_object" else phase

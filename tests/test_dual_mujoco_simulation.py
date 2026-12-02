@@ -145,6 +145,31 @@ class SceneContracts(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Settled xfrc_applied changed"):
                 SimulationExecutor(scene, idle_reference(scene, ["right"]), self.config, root)
 
+    def test_measured_joint_overshoot_allows_five_degrees_without_relaxing_commands(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scene, _, _ = self.scene(root)
+            executor = SimulationExecutor(scene, idle_reference(scene, ["right"]), self.config, root)
+            stage = executor.plan["schedule"]["stages"][0]
+            limits = scene.robot.limits.copy()
+            measured = scene.sim.configuration()
+            for joint in (7, 35):
+                for sign, boundary in ((-1, limits[joint, 0]), (1, limits[joint, 1])):
+                    for degrees in (1.0, 4.999, 5.001):
+                        with self.subTest(joint=joint, sign=sign, degrees=degrees):
+                            actual = measured.copy()
+                            actual[joint] = boundary + sign * np.deg2rad(degrees)
+                            # Inject only the observed state; actuator and model checks remain real.
+                            with patch.object(scene.sim, "configuration", return_value=actual):
+                                if degrees > 5:
+                                    with self.assertRaisesRegex(ValueError, "live_joint_limit_overshoot"):
+                                        executor.tick(stage, 0, io.StringIO())
+                                else:
+                                    executor.tick(stage, 0, io.StringIO())
+                            with self.assertRaisesRegex(ValueError, "source joint limits"):
+                                scene.robot.configuration(actual)
+            np.testing.assert_array_equal(scene.robot.limits, limits)
+
     def test_reviewed_control_rate_and_legacy_sampling(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
