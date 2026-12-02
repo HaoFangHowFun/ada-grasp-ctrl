@@ -128,7 +128,9 @@ def simulation_retreat(executor: object) -> dict:
     )
     actual_pose = executor.plan.get("runtime_tail") is not None
     if actual_pose:
-        scene = PlanningScene(executor.sim, executor.plan["active_arms"][0])
+        from ada_grasp_ctrl.motion_planning.simulation_tail_collision import SimulationTailScene
+
+        scene = SimulationTailScene(executor.sim, executor.plan["active_arms"][0])
         destination = scene.pose.copy()
     else:
         source = next(Path(p).parent for p in executor.plan["references"] if Path(p).name == "settled_state.npz")
@@ -150,7 +152,9 @@ def simulation_retreat(executor: object) -> dict:
         executor.cancel.is_set,
     )
     if actual_pose:
+        scene.require_clear_goal(report["goal_q56"])
         report.update(
+            hand_table_policy=scene.policy_report(),
             attachment="static_actual_placed_object",
             object_pose_source="actual_simulation_body_pose",
             object_pose_uncertainty="Actual simulation pose at post-release boundary",

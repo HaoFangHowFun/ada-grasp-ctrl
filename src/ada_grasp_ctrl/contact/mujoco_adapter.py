@@ -10,6 +10,15 @@ from .types import ContactObservation
 from .validation import validate_observation
 
 
+def simulation_body_sets(sim: object, side: str) -> dict:
+    """Share the authoritative whole-hand/object membership with simulation display."""
+    return dict(
+        hand_bodies={sim.model.body(i).name for i in sim.hand_body_ids if sim.body_labels[i] == side},
+        object_bodies={sim.model.body(i).name for i, label in sim.body_labels.items() if label == "object"},
+        hand_side=side,
+    )
+
+
 class MuJoCoContactAdapter:
     """Read exact named hand/object pairs, retaining every contact in MuJoCo order.
 

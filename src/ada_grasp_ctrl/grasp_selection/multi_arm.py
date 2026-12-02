@@ -414,6 +414,8 @@ def select_candidates(
                         break
                     stage_q[stage] = q.copy()
                 except (ValueError, RuntimeError) as exc:
+                    if getattr(endpoint_gate, "simulation_branches", False):
+                        raise
                     attempt["reasons"].append(f"{stage}:solver_error:{exc}")
                     break
             if attempt["reasons"]:

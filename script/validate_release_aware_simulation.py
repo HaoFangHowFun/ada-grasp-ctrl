@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 from types import SimpleNamespace
 import sys
+import traceback
 
 # Pinocchio's shared-library initialization in the maintained environment needs torch first.
 import torch  # noqa: F401
@@ -153,6 +154,38 @@ def main() -> None:
         if force is not None:
             overrides["target_normal_force"] = force
         executor = SimulationExecutor(scene, plan, config, output, mpc_settings=overrides)
+        original_configuration = scene.robot.configuration
+
+        def diagnosed_configuration(value: object, **kwargs: object) -> np.ndarray:
+            try:
+                return original_configuration(value, **kwargs)
+            except ValueError:
+                q = np.asarray(value, dtype=float)
+                if q.shape == (56,) and np.isfinite(q).all():
+                    bounds = scene.robot.limits
+                    outside = np.maximum(bounds[:, 0] - q, q - bounds[:, 1])
+                    with (output / "joint_validation_failures.jsonl").open("a") as failures:
+                        failures.write(
+                            json.dumps(
+                                dict(
+                                    timestamp=float(sim.data.time),
+                                    violations=[
+                                        dict(
+                                            joint=scene.robot.joint_names[i],
+                                            value=float(q[i]),
+                                            bounds=bounds[i].tolist(),
+                                            excess=float(outside[i]),
+                                        )
+                                        for i in np.flatnonzero(outside > 0)
+                                    ],
+                                    stack=traceback.format_stack(),
+                                )
+                            )
+                            + "\n"
+                        )
+                raise
+
+        scene.robot.configuration = diagnosed_configuration
         original_step = sim.step
         normal = np.asarray(plan["target"]["table_plane_world"][:3])
         initial_pose = body_pose(sim)
@@ -161,6 +194,48 @@ def main() -> None:
         seen, ticks = set(), 0
         object_id = sim.model.body("object").id
         truth = (output / "truth.jsonl").open("w")
+        force_evidence = (output / "force_evidence.jsonl").open("w")
+        from ada_grasp_ctrl.pipeline.fingertip_forces import FingertipForceSource
+        from ada_grasp_ctrl.contact.force_display import normal_load_totals
+
+        sensing_source = FingertipForceSource(sim.model, sim.data)
+
+        def record_forces(actual_mpc: dict | None = None) -> None:
+            snapshot = executor.force_source.sample()
+            equivalents = {}
+            if not snapshot.errors:
+                for side, adapter in executor.force_source.adapters.items():
+                    observation = adapter.observe()
+                    equivalents[side] = sum(c["normal_force"] for c in observation.contacts)
+            force_evidence.write(
+                json.dumps(
+                    jsonable(
+                        dict(
+                            timestamp=snapshot.timestamp,
+                            totals=snapshot.totals,
+                            errors=snapshot.errors,
+                            sensing_surface_totals=dict(
+                                zip(("left", "right"), normal_load_totals(sensing_source.sample()))
+                            ),
+                            mpc_equivalent=equivalents,
+                            actual_mpc=actual_mpc,
+                            contacts=[vars(c) for c in snapshot.contacts],
+                        )
+                    ),
+                    allow_nan=False,
+                )
+                + "\n"
+            )
+
+        original_mpc_solve = executor.mpc_solve
+
+        def record_mpc() -> None:
+            before = len(executor.mpc_records)
+            original_mpc_solve()
+            if len(executor.mpc_records) > before:
+                record_forces(executor.mpc_records[-1]["diagnostics"])
+
+        executor.mpc_solve = record_mpc
 
         def record_step() -> None:
             nonlocal ticks
@@ -180,6 +255,7 @@ def main() -> None:
             ticks += 1
             if ticks % executor.substeps:
                 return
+            record_forces()
             support, count = 0.0, 0
             for index, contact in enumerate(sim.data.contact):
                 bodies = [int(sim.model.geom_bodyid[g]) for g in contact.geom]
@@ -214,6 +290,7 @@ def main() -> None:
             result = executor.run(realtime=False, continue_hold=False)
         finally:
             truth.close()
+            force_evidence.close()
         case.update(status=result["status"], error=result.get("error"))
         write_json(output / "case.json", case)
         print(result["status"], result.get("error"), flush=True)

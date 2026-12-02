@@ -193,10 +193,12 @@ def planned_stage(
     *,
     fixed_duration: float | None = None,
     dwell: float = 0.0,
+    continuous_motion: bool = False,
 ) -> dict:
     """Project a checked full-configuration path onto the existing linear reference.
 
-    Each edge retains the existing motion-duration floor and velocity policy.
+    By default each edge retains the existing duration floor and velocity policy.
+    Opted-in dense carry applies the existing accumulated-travel policy once.
     The full frozen state is recorded for audit; passive commands remain unchanged.
     """
     from ada_grasp_ctrl.robot_environment.model import side_slice
@@ -217,7 +219,7 @@ def planned_stage(
         )
         for a, b in zip(points, points[1:])
     ]
-    if len(sides) == 2 and phase in ("lift", "transport", "place"):
+    if continuous_motion or (len(sides) == 2 and phase in ("lift", "transport", "place")):
         # Dense object-path samples are one motion, not separately stopped moves.
         # Apply the existing duration policy once to accumulated joint travel and
         # allocate a common clock using the larger arm increment on each edge.
@@ -234,6 +236,7 @@ def planned_stage(
         durations = [_duration(fixed_duration, phase)]
     duration = _duration(sum(durations), phase)
     return dict(
+        **({"continuous_motion": True} if continuous_motion else {}),
         phase=phase,
         stage_start_time=cursor,
         stage_end_time=cursor + duration,

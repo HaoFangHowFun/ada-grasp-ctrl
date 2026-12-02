@@ -20,7 +20,7 @@ from ada_grasp_ctrl.robot_environment.kinematics import residual
 from ada_grasp_ctrl.ros_execution.settings import DEFAULTS
 from ada_grasp_ctrl.ros_execution.motion import arrival_reached
 from .simulation_plan import reference, verify_plan
-from .fingertip_forces import FingertipForceSource, unavailable
+from ada_grasp_ctrl.contact.simulation_forces import SimulationForceSource, unavailable
 
 
 class SimulationExecutor:
@@ -113,7 +113,7 @@ class SimulationExecutor:
         self.force_snapshot = None
         self.force_error = ""
         try:
-            self.force_source = FingertipForceSource(self.sim.model, self.sim.data)
+            self.force_source = SimulationForceSource(self.sim)
         except Exception as error:
             self.force_error = f"Contact forces: {type(error).__name__}: {str(error)[:180]}"
         if self.placement:
@@ -364,7 +364,7 @@ class SimulationExecutor:
     def begin_mpc(self) -> None:
         """Bind actual selected-side kinematics and genuine live MuJoCo contacts."""
         from .mpc_episode import Episode
-        from ada_grasp_ctrl.contact.mujoco_adapter import MuJoCoContactAdapter
+        from ada_grasp_ctrl.contact.mujoco_adapter import MuJoCoContactAdapter, simulation_body_sets
 
         from .dual_scene import live_scene
         from ada_grasp_ctrl.grasp_selection.adapters.dexlearn import read_json
@@ -378,13 +378,7 @@ class SimulationExecutor:
         self.mpc_contacts = MuJoCoContactAdapter(
             self.sim.model,
             self.sim.data,
-            hand_bodies={
-                self.sim.model.body(i).name for i in self.sim.hand_body_ids if self.sim.body_labels[i] == self.mpc.side
-            },
-            object_bodies={
-                self.sim.model.body(i).name for i, label in self.sim.body_labels.items() if label == "object"
-            },
-            hand_side=self.mpc.side,
+            **simulation_body_sets(self.sim, self.mpc.side),
         )
         self.mpc_running = True
         self.mpc_next = float(self.sim.data.time)

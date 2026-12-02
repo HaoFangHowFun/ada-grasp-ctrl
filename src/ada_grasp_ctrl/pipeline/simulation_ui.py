@@ -13,7 +13,7 @@ from mjviser import ViserMujocoScene
 import yaml
 
 from ada_grasp_ctrl.calibration import calibrated_snapshot, DEFAULT_CALIBRATION
-from ada_grasp_ctrl.contact.force_display import ForceOverlay
+from ada_grasp_ctrl.contact.simulation_forces import SimulationForceOverlay
 from ada_grasp_ctrl.paths import resolve_from_root
 from ada_grasp_ctrl.placement.session import write_json
 from ada_grasp_ctrl.placement.workflow import prepare_simulation_session, run_uop
@@ -128,7 +128,7 @@ class SimulationApp:
         self.force_generation = None
         self.force_diagnostic = server.gui.add_markdown("")
         try:
-            self.force_overlay = ForceOverlay(server)
+            self.force_overlay = SimulationForceOverlay(server)
         except Exception as error:
             self.force_diagnostic.content = f"Contact forces unavailable: {type(error).__name__}: {str(error)[:180]}"
         self.edit_controls = [
@@ -467,6 +467,10 @@ class SimulationApp:
             and executor.result["status"] in ("executing", "holding", "completed")
         )
         try:
+            if active:
+                settings = getattr(executor, "mpc_settings", {})
+                self.force_overlay.target = settings.get("target_normal_force")
+                self.force_overlay.mpc_enabled = settings.get("enabled", False)
             self.force_overlay.update(executor.force_snapshot if active else None)
             self.force_diagnostic.content = ""
         except Exception as error:

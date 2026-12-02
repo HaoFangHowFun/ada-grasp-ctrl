@@ -57,12 +57,23 @@ class PlacementPreview:
                 raise
         if canceled():
             raise RuntimeError("Placement evaluation canceled")
-        gate = PlacementGate(self.robot, self.static, target, canceled)
         online = sim is not None and self.config.get("simulation", {}).get("placement_planner") != "rrt_connect"
+        gate = PlacementGate(self.robot, self.static, target, canceled, simulation_branches=online)
         self.accepted_plan = None
         attempts = []
 
         def try_branch(mode: str, branch: dict) -> bool:
+            placements = branch["placement"].get("feasible_branches", [branch["placement"]])
+            for placement in placements:
+                trial = deepcopy(branch)
+                trial["placement"].update(placement)
+                if try_place_branch(mode, trial):
+                    # The selection report and endpoint hashes must name the actual accepted branch.
+                    branch["placement"] = trial["placement"]
+                    return True
+            return False
+
+        def try_place_branch(mode: str, branch: dict) -> bool:
             from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
             from .simulation_placement import prepare_branch
 
@@ -72,7 +83,11 @@ class PlacementPreview:
             chosen = deepcopy(branch)
             chosen["candidate"] = next(row for row in self.rows if row["candidate_id"] == branch["candidate_id"])
             attempt = dict(
-                mode=mode, candidate_id=branch["candidate_id"], seed_index=branch["seed_index"], effort=branch["effort"]
+                mode=mode,
+                candidate_id=branch["candidate_id"],
+                seed_index=branch["seed_index"],
+                effort=branch["effort"],
+                place_seed_index=branch["placement"].get("seed_index"),
             )
             try:
                 planned = prepare_branch(self, chosen, target, sim, canceled)
@@ -117,7 +132,12 @@ class PlacementPreview:
             )
             if online:
                 selection["selected"] = None
-                for branch in selection.pop("feasible"):
+                from ada_grasp_ctrl.robot_environment.posture import order_branches
+                import numpy as np
+
+                for branch in order_branches(
+                    self.robot, selection.pop("feasible"), np.asarray(self.state["full_positions_rad"])
+                ):
                     if try_branch(branch["candidate"].get("mode", branch["selected_side"] + "_full"), branch):
                         selection["selected"] = branch
                         break

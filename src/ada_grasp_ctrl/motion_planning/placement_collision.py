@@ -1,6 +1,6 @@
 """Actual MuJoCo geometry, isolated planning data and directed contact boundaries."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import time
 from types import SimpleNamespace
 from typing import Callable
@@ -27,6 +27,7 @@ class Observation:
     support: dict[tuple[int, int], float]
     hand: dict[tuple[int, int], float]
     forbidden: list[dict]
+    hand_table: dict[tuple[int, int], float] = field(default_factory=dict)
 
 
 def contacts(values: dict) -> dict:
@@ -311,6 +312,10 @@ class PlanningScene:
                     result.hand[pair] = min(result.hand.get(pair, float("inf")), distance)
         return result
 
+    def edge_forbidden(self, current: Observation, previous: Observation | None) -> list[dict]:
+        """Return pointwise violations; specialized scenes may validate directed separation."""
+        return current.forbidden
+
     def _query(self, q: np.ndarray) -> Observation:
         """Run full mj_forward on isolated buffers with actual collision assets."""
         q = self.robot.configuration(q)
@@ -403,8 +408,13 @@ class EdgePolicy:
                 self.last_failure = str(error)
                 return False
             self.guard()
-            if observation.forbidden:
-                self.last_failure = observation.forbidden
+            forbidden = (
+                self.scene.edge_forbidden(observation, observations[-1] if observations else None)
+                if isinstance(self.scene, PlanningScene)
+                else observation.forbidden
+            )
+            if forbidden:
+                self.last_failure = forbidden
                 return False
             self.hand_pairs.update(contacts(observation.hand))
             observations.append(observation)

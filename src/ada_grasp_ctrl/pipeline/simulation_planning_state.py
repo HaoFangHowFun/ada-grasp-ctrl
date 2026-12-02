@@ -5,6 +5,7 @@ import numpy as np
 from ada_grasp_ctrl.robot_environment.model import JOINT_NAMES
 
 MEASURED_BOUNDARY_TOLERANCE_RAD = 1e-6
+MEASURED_LOWER_BOUNDARY_TOLERANCE_RAD = 1e-5
 
 
 def planning_state(robot: object, measured: object, *, phase: str, caller: str, records: list) -> np.ndarray:
@@ -22,7 +23,8 @@ def planning_state(robot: object, measured: object, *, phase: str, caller: str, 
         if bound is None:
             continue
         violation = raw - bound
-        adjusted = bool(abs(violation) <= MEASURED_BOUNDARY_TOLERANCE_RAD)
+        tolerance = MEASURED_LOWER_BOUNDARY_TOLERANCE_RAD if raw < lower else MEASURED_BOUNDARY_TOLERANCE_RAD
+        adjusted = bool(abs(violation) <= tolerance)
         records.append(
             dict(
                 joint=robot.joint_names[index],
@@ -30,6 +32,7 @@ def planning_state(robot: object, measured: object, *, phase: str, caller: str, 
                 raw_rad=raw,
                 bound_rad=float(bound),
                 signed_violation_rad=float(violation),
+                tolerance_rad=tolerance,
                 phase=phase,
                 caller=caller,
                 projected=adjusted,

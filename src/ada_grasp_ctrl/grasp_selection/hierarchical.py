@@ -218,7 +218,12 @@ def select_hierarchical(
         if branch_gate is not None:
             entry["endpoint_feasible_branch_count"] = len(winners)
         if winners:
-            for branch in sorted(winners, key=lambda row: (row["effort"], row["candidate_id"], row["seed_index"])):
+            ordered = sorted(winners, key=lambda row: (row["effort"], row["candidate_id"], row["seed_index"]))
+            if getattr(endpoint_gate, "simulation_branches", False):
+                from ada_grasp_ctrl.robot_environment.posture import order_branches
+
+                ordered = order_branches(robot, ordered, current)
+            for branch in ordered:
                 if canceled():
                     raise InterruptedError("Hierarchical selection canceled")
                 if branch_gate is None or branch_gate(mode, branch):

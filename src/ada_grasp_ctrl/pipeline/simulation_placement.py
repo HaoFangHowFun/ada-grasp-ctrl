@@ -12,10 +12,11 @@ from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
 from ada_grasp_ctrl.motion_planning.placement_collision import PlanningScene
 from ada_grasp_ctrl.robot_environment.model import side_slice
 from ada_grasp_ctrl.ros_execution.settings import DEFAULTS
+from .cartesian_carry import continuations, transport, path_metrics
 from .dual_scene import SideAdapter
 from .lift import LiftTargetError, lift_target
 from .nominal_placement import default_approach_path, planning_stage
-from .placement_execution import check_reference, endpoint_poses, solve_endpoint
+from .placement_execution import check_reference, endpoint_poses
 from .placement_schedule import PHASES, parameters, planned_stage
 from .rrt_placement import arm_path, settings, transition
 
@@ -91,37 +92,92 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
     approach_done = time.monotonic()
     adapter = SideAdapter(robot, engine.static, q, side)
     lift_height = config.get("simulation", {}).get("placement_lift_height_m", 0.15)
-    try:
-        lift = lift_target(
-            adapter,
-            endpoints["squeeze"][block],
-            lift_height,
-            max_inward_offset_m=config.get("endpoint_inward_offset_m", 0.0),
-            base_position_world=adapter.base_position_world if config.get("endpoint_inward_offset_m", 0.0) else None,
-        )
-    except LiftTargetError as error:
-        raise CandidatePlanningFailure("lift", str(error)) from error
-    endpoints["lift"] = q.copy()
-    endpoints["lift"][block] = lift["positions"]
+    lift_pose = robot.fk(endpoints["squeeze"], side)
+    lift_pose[:3, 3] += [0, 0, lift_height]
+    if config.get("endpoint_inward_offset_m", 0.0):
+        try:
+            lift = lift_target(
+                adapter,
+                endpoints["squeeze"][block],
+                lift_height,
+                max_inward_offset_m=config["endpoint_inward_offset_m"],
+                base_position_world=adapter.base_position_world,
+            )
+        except LiftTargetError as error:
+            raise CandidatePlanningFailure("lift", str(error)) from error
+        # Preserve the requested target, rather than the endpoint solver residual.
+        lift_pose[:3, 3] += [*lift["horizontal_adjustment"]["offset_world_xy_m"], 0]
     endpoint = dict(arm=side, placement=chosen["placement"], target=target)
     poses = endpoint_poses(endpoint, chosen["candidate"], values, legacy_retreat=False)
-    rotation = robot.fk(endpoints["lift"], side).copy()
+    rotation = lift_pose.copy()
     rotation[:3, :3] = poses["preplace"][:3, :3]
-    endpoints["reorient"] = solve_endpoint(
-        robot, engine.static, side, rotation, place, "reorient", canceled, checks, strict=True
+    lift_paths, lift_report = continuations(
+        robot, engine.static, side, endpoints["squeeze"], lift_pose, "lift", canceled
     )
-    endpoints["transport"] = solve_endpoint(
-        robot, engine.static, side, poses["preplace"], place, "preplace", canceled, checks, strict=True
+    backward_paths, place_report = continuations(
+        robot, engine.static, side, place, poses["preplace"], "place", canceled
     )
+    reports.extend([lift_report, place_report])
+    carry = None
+    failures = []
+    for lift_path in lift_paths:
+        try:
+            rotation_paths, rotation_report = continuations(
+                robot, engine.static, side, lift_path[-1], rotation, "reorient", canceled
+            )
+        except CandidatePlanningFailure as error:
+            failures.append(dict(phase=error.stage, reason=error.reason))
+            continue
+        for rotation_path in rotation_paths:
+            for backward in backward_paths:
+                try:
+                    connection, connection_report = transport(
+                        robot,
+                        engine.static,
+                        sim,
+                        side,
+                        rotation_path[-1],
+                        backward[-1],
+                        poses["preplace"],
+                        endpoints["squeeze"],
+                        source,
+                        options,
+                        canceled,
+                    )
+                except CandidatePlanningFailure as error:
+                    failures.append(dict(phase=error.stage, reason=error.reason))
+                    continue
+                carry = dict(lift=lift_path, reorient=rotation_path, transport=connection, place=backward[::-1])
+                reports.extend([rotation_report, connection_report])
+                break
+            if carry is not None:
+                break
+        if carry is not None:
+            break
+    if carry is None:
+        raise CandidatePlanningFailure("carry", dict(reason="no_connected_branch", attempts=failures))
+    checks["carry_branch_failures"] = failures
+    for phase, points in carry.items():
+        endpoints[phase] = points[-1]
     endpoints.update(place=place, settle=place)
+    desired = dict(
+        lift=(robot.fk(endpoints["squeeze"], side), lift_pose),
+        reorient=(lift_pose, rotation),
+        transport=(rotation, poses["preplace"]),
+        place=(poses["preplace"], np.asarray(chosen["placement"]["T_world_hand_place"])),
+    )
+    checks["cartesian_metrics"] = {
+        phase: path_metrics(robot, side, points, *desired[phase]) for phase, points in carry.items()
+    }
     stages = [planned_stage(side, "above_object", [q, *path], 0.0, dwell=DEFAULTS["settle_time"])]
     previous = approach
     for phase in PHASES[1:9]:
         stage = planned_stage(
             side,
             phase,
-            [previous, endpoints[phase]],
+            carry.get(phase, [previous, endpoints[phase]]),
             stages[-1]["settled_time"],
+            continuous_motion=phase in carry,
             fixed_duration=values["settle_s"] if phase == "settle" else None,
             dwell=0.0 if phase in ("place", "settle") else DEFAULTS["settle_time"],
         )
@@ -253,6 +309,7 @@ def validate_pending(plan: dict) -> None:
             phase,
             points,
             cursor,
+            continuous_motion=stage.get("continuous_motion", False),
             fixed_duration=schedule["parameters"]["settle_s"] if phase == "settle" else None,
             dwell=0.0 if phase in ("place", "settle") else DEFAULTS["settle_time"],
         )

@@ -436,7 +436,7 @@ class SceneContracts(unittest.TestCase):
                         not snapshot.errors
                         and snapshot.timestamp == executor.latest["time_s"]
                         and np.array_equal(sim.configuration(), executor.latest["q56"])
-                        and len(snapshot.fingers) == 10
+                        and set(snapshot.totals) == {"left", "right", "object_table", "robot_table"}
                     )
                     sampled_phases.add(executor.latest["phase"])
                     return snapshot
@@ -469,7 +469,7 @@ class SceneContracts(unittest.TestCase):
             with patch.object(executor.force_source, "sample", side_effect=RuntimeError("force-only failure")):
                 executor.tick(stage, 0, io.StringIO())
                 self.assertGreater(scene.sim.data.time, before)
-                self.assertTrue(all(r.status == "UNAVAILABLE" for r in executor.force_snapshot.fingers))
+                self.assertTrue(all(value is None for value in executor.force_snapshot.totals.values()))
                 self.assertIn("force-only failure", executor.force_snapshot.errors[0])
                 with patch(
                     "ada_grasp_ctrl.pipeline.simulation_executor.forbidden_contacts", return_value=["collision"]

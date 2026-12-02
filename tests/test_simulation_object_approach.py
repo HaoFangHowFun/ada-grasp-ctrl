@@ -25,6 +25,8 @@ class SimulationApproachTests(unittest.TestCase):
         target = geometry.resolve(session, [0.02, 0.01], 1)
         scene = NominalScene([side])
         scene.pose = obs.source_pose
+        original_fk = scene.robot.fk
+        scene.robot.fk = lambda q, side, frame=None: original_fk(q, side) if frame is None else np.eye(4)
         selected = winner([side], target)
         selected.update(selected_side=side, seed_index=0, candidate=candidate(side, 0.7))
         selected["candidate"]["candidate_id"] = selected["candidate_id"]

@@ -6,7 +6,8 @@ from typing import Callable, Iterator
 import numpy as np
 
 from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
-from ada_grasp_ctrl.motion_planning.placement_collision import EdgePolicy, PlanningScene
+from ada_grasp_ctrl.motion_planning.placement_collision import EdgePolicy
+from ada_grasp_ctrl.motion_planning.simulation_tail_collision import SimulationTailScene
 from ada_grasp_ctrl.robot_environment.model import side_slice
 from ada_grasp_ctrl.ros_execution.settings import DEFAULTS
 from .placement_schedule import planned_stage
@@ -236,6 +237,8 @@ def runtime_release(
         fallback=None,
     )
     try:
+        if isinstance(scene, SimulationTailScene):
+            scene.require_clear_goal(goal)
         transition(scene, start, middle, options, canceled)
         transition(scene, middle, goal, options, canceled)
     except CandidatePlanningFailure as error:
@@ -284,7 +287,7 @@ def runtime_release(
 
 def simulation_release(executor: object) -> list[dict]:
     """Use actual placed-object geometry in isolated buffers, without changing physics."""
-    scene = PlanningScene(executor.sim, executor.plan["active_arms"][0])
+    scene = SimulationTailScene(executor.sim, executor.plan["active_arms"][0])
     measured = planning_state(
         executor.scene.robot,
         executor.sim.configuration(),
@@ -292,7 +295,11 @@ def simulation_release(executor: object) -> list[dict]:
         caller="simulation_release",
         records=executor.result.setdefault("planning_state_adjustments", []),
     )
-    report = dict(object_pose_source="actual_simulation_body_pose", attachment="static_actual_placed_object")
+    report = dict(
+        object_pose_source="actual_simulation_body_pose",
+        attachment="static_actual_placed_object",
+        hand_table_policy=scene.policy_report(),
+    )
     executor.result["runtime_release"] = dict(planning=report)
     stages = runtime_release(
         scene,

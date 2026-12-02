@@ -11,8 +11,17 @@ from .face_coverage import FaceCoverage
 class PlacementGate:
     """Use the existing bounded IK and choose the solution closest to the held stage."""
 
-    def __init__(self, robot: object, static: object, target: dict, canceled: object = lambda: False) -> None:
+    def __init__(
+        self,
+        robot: object,
+        static: object,
+        target: dict,
+        canceled: object = lambda: False,
+        *,
+        simulation_branches: bool = False,
+    ) -> None:
         self.robot, self.static, self.target, self.canceled = robot, static, target, canceled
+        self.simulation_branches = simulation_branches
         self.delta = rigid(target["Delta_T"])
         self.face_coverage = FaceCoverage(static, target) if len(target.get("contact_patch_world_m", [])) >= 3 else None
 
@@ -67,6 +76,8 @@ class PlacementGate:
                     attempt["reason"] = "place_endpoint_ik_rejected"
                 attempts.append(attempt)
             except (ValueError, RuntimeError) as error:
+                if self.simulation_branches:
+                    raise
                 attempts.append(dict(seed_index=index, error=str(error), accepted=False))
         result = dict(
             accepted=bool(valid),
@@ -90,7 +101,26 @@ class PlacementGate:
             face_coverage=coverage,
         )
         if valid:
-            _, index, q, diagnostic = min(valid, key=lambda item: item[:2])
+            if self.simulation_branches:
+                from ada_grasp_ctrl.robot_environment.posture import branch_score, posture
+
+                valid.sort(key=lambda item: (branch_score(self.robot, item[2], held, side), item[1]))
+                unique = []
+                for item in valid:
+                    if not any(np.allclose(item[2], other[2], atol=1e-5, rtol=0) for other in unique):
+                        unique.append(item)
+                valid = unique
+                result["feasible_branches"] = [
+                    dict(
+                        q56=q.tolist(),
+                        arm_positions_rad=q[arm].tolist(),
+                        ik=diagnostic,
+                        seed_index=index,
+                        posture=posture(self.robot, q, side),
+                    )
+                    for _, index, q, diagnostic in valid
+                ]
+            _, index, q, diagnostic = valid[0] if self.simulation_branches else min(valid, key=lambda item: item[:2])
             result.update(q56=q.tolist(), arm_positions_rad=q[arm].tolist(), ik=diagnostic, seed_index=index)
         return result
 

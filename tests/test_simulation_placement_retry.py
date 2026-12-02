@@ -28,6 +28,7 @@ class SimulationRetryTests(unittest.TestCase):
             (root / name).write_bytes(b"source")
         robot = FakeRobot()
         robot.joint_names = JOINT_NAMES
+        robot.fk = lambda q, side, frame: np.eye(4)
         config = dict(
             robot_snapshot=str(root),
             table_plane=str(root / "table.json"),
