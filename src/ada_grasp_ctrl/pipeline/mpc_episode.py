@@ -18,6 +18,52 @@ def scheduled_stage(phase: str) -> int | None:
     return None
 
 
+def required_contact_fingers(mode: str, side: str) -> frozenset[str]:
+    """Resolve verified HUGS mode digits on the selected physical Sharpa hand.
+
+    Args:
+        mode: Effective execution mode after candidate mirroring.
+        side: Selected physical hand side.
+
+    Returns:
+        Side-qualified required digit identities.
+
+    Raises:
+        ValueError: On an unknown mode or a mode inconsistent with the active side.
+    """
+    from ada_grasp_ctrl.contact.force_display import FINGERS
+
+    modes = {f"{side}_{family}": FINGERS[:count] for family, count in (("two", 2), ("three", 3), ("full", 5))}
+    if side not in ("left", "right") or mode not in modes:
+        raise ValueError(f"Unsupported or ambiguous simulation MPC contact mapping: mode={mode!r}, side={side!r}")
+    return frozenset(f"{side}_{finger}" for finger in modes[mode])
+
+
+def object_contact_fingers(contacts: list[dict], side: str) -> frozenset[str]:
+    """Classify canonical whole-hand adapter contacts, including proximal links.
+
+    Args:
+        contacts: Validated contacts from the selected object's whole-hand adapter.
+        side: Selected physical hand side.
+
+    Returns:
+        Deduplicated side-qualified digits in this observation.
+
+    The adapter already excludes self, table, arm and other-object contacts and
+    canonicalizes body1 as the hand. Use its valid physical contacts directly,
+    without the force display's compressive-load cutoff or contact accumulation.
+    """
+    from ada_grasp_ctrl.contact.force_display import FINGERS
+
+    return frozenset(
+        f"{side}_{finger}"
+        for contact in contacts
+        if contact["hand_side"] == side
+        for finger in FINGERS
+        if contact["body1_name"].startswith(f"{side}_{finger}_")
+    )
+
+
 def settings(config: dict, override: dict | None = None) -> dict:
     """Resolve the isolated target with its existing validation, once per execution."""
     from ada_grasp_ctrl.dual_mpc.config import load_config
@@ -99,6 +145,8 @@ class Episode:
 
         self.info = dispatch(plan, requested)
         self.side = self.info["side"]
+        self.completion_mode = plan.get("execution_mode", self.info["mode"])
+        self.pose_adjustment = deepcopy(plan.get("pose_adjustment"))
         self.names = tuple(sum(side_names(self.side), ()))
         self.block = side_slice(self.side)
         robot = ActiveRobot(scene, self.side)
@@ -118,6 +166,7 @@ class Episode:
         self.full_placement = any(s["phase"] == "place" for s in plan["schedule"]["stages"])
         self.previous_command = None
         self.last = None
+        self.hand_posture_reference = None
 
     def step(
         self,
@@ -131,7 +180,7 @@ class Episode:
         reference: np.ndarray | None = None,
         reference_time: float | None = None,
     ) -> dict:
-        """Evaluate real contacts and retain core completion, budget and failure decisions."""
+        """Scope mode-aware completion and bounded timeout-to-Lift to simulation placement."""
         from ada_grasp_ctrl.tasks.control_eval_func.episode_runner import EpisodeStep
 
         contacts = observation.controller_contacts(observation.timestamp)
@@ -168,22 +217,58 @@ class Episode:
             max_steps=self.controller.max_steps(),
             final_sum_force=self.controller.policy.final_sum_force,
         )
-        if not self.grasp_complete and self.controller.should_stop(state):
+        termination = None
+        if not self.grasp_complete:
+            native_complete = self.controller.should_stop(state)
+            if self.full_placement and not hardware:
+                required = required_contact_fingers(self.completion_mode, self.side)
+                contacting = object_contact_fingers(contacts, self.side)
+                fingers_complete = required.issubset(contacting)
+                diagnostic.update(
+                    resolved_mode=self.completion_mode,
+                    active_hand_side=self.side,
+                    required_fingers=sorted(required),
+                    contacting_fingers=sorted(contacting),
+                    missing_fingers=sorted(required - contacting),
+                    reference_complete=self.index >= len(self.runner.qpos_path),
+                    force_complete=state.current_sum_force > self.controller.policy.final_sum_force,
+                    fingers_complete=fingers_complete,
+                    contact_timestamp=observation.timestamp,
+                    pose_adjustment=self.pose_adjustment,
+                )
+                native_complete = native_complete and fingers_complete
+                if not native_complete and self.index >= self.controller.max_steps():
+                    termination = "native_timeout_lift"
+            if native_complete:
+                termination = "native_complete"
+        if termination is not None:
+            # This flag ends the native phase; it does not certify physical grasp success.
             self.grasp_complete = True
             self.completed = not self.full_placement
             self.previous_command = commanded.copy()
+            if self.full_placement and not hardware:
+                mapping = self.runner.robot_adaptor.doa2dof_matrix[self.runner.robot.arm.n_dof :, :]
+                self.hand_posture_reference = (mapping @ commanded).copy()
+                self.hand_posture_reference.setflags(write=False)
+                self.info["hand_posture_capture"] = dict(
+                    source="last_applied_actuator_target",
+                    time_s=now,
+                    reference=self.hand_posture_reference.tolist(),
+                )
             if self.completed:
                 self.info["end_s"] = now
             self.info.update(
                 status="grasp_complete" if self.full_placement else "completed",
                 grasp_end_s=now,
+                native_termination=termination,
+                native_completion=deepcopy(diagnostic),
                 final_measured=measured.tolist(),
             )
             return dict(
                 complete=self.completed,
                 grasp_complete=True,
                 command=None,
-                diagnostics={**diagnostic, "termination": "native_complete"},
+                diagnostics={**diagnostic, "termination": termination},
             )
         if self.grasp_complete and stage is None:
             return dict(complete=self.completed, grasp_complete=True, command=None, diagnostics=diagnostic)
@@ -193,9 +278,29 @@ class Episode:
         if (stage is not None or not hardware) and self.previous_command is not None:
             self.controller.policy.last_delta_qpos_a = commanded - self.previous_command
         self.previous_command = commanded.copy()
+        hold = self.hand_posture_reference if not hardware and stage in (2, 4) and self.grasp_complete else None
         control = self.controller.step(
-            state, observation, 0.1, timestamp=observation.timestamp, stage=stage, extended_stage2=extended_stage2
+            state,
+            observation,
+            0.1,
+            timestamp=observation.timestamp,
+            stage=stage,
+            extended_stage2=extended_stage2,
+            hand_posture_reference=hold,
         )
+        if hold is not None:
+            mapping = self.runner.robot_adaptor.doa2dof_matrix[self.runner.robot.arm.n_dof :, :]
+            diagnostic["hand_posture_reference"] = hold.tolist()
+            for name, positions in (
+                ("applied", mapping @ commanded),
+                ("measured", measured[self.runner.robot.arm.n_dof :]),
+            ):
+                error = positions - hold
+                diagnostic[f"{name}_hand_posture"] = dict(
+                    positions=positions.tolist(),
+                    rms_rad=float(np.sqrt(np.mean(error**2))),
+                    max_abs_rad=float(np.max(np.abs(error))),
+                )
         outcomes = self.runner.grasp_ctrl.r_data["solver_diagnostics"][offset:]
         diagnostic.update(
             control.diagnostics, solver_outcomes=outcomes, solver_degraded=self.runner.grasp_ctrl.solver_degraded
@@ -214,6 +319,9 @@ class Episode:
         """End at the executor's Place/Settle boundary, with no force/arrival gate."""
         self.runner.grasp_ctrl.reset_placement_warm_start("stage_exit")
         self.completed = True
+        if self.hand_posture_reference is not None:
+            self.info["hand_posture_released_s"] = now
+        self.hand_posture_reference = None
         self.info.update(
             status="completed",
             end_s=now,

@@ -115,6 +115,7 @@ class ExtendedStage2Tests(unittest.TestCase):
             e.controller.reset(e.runner)
             e.side, e.info, e.index = "right", {}, 1000
             e.completed, e.grasp_complete, e.full_placement = False, True, True
+            e.hand_posture_reference = np.zeros(6) if not hardware else None
             e.previous_command = np.zeros(7)
             for phase in ("lift", "reorient", "transport", "preplace", "place", "settle"):
                 result = e.step(

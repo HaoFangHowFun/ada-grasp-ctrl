@@ -171,6 +171,7 @@ class WarmStartTests(unittest.TestCase):
 
         episode = Episode.__new__(Episode)
         episode.runner, episode.info = self.run, {}
+        episode.hand_posture_reference = None
         episode.finish_placement(1.0, np.zeros(7), np.zeros(7))
         self.assertIsNone(self.core._placement_warm)
 

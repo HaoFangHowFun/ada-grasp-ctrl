@@ -159,12 +159,16 @@ class ScheduledLifecycle(unittest.TestCase):
             episode.controller = Controller("ours")
             episode.controller.reset(run)
             episode.side, episode.info = "right", {}
+            episode.completion_mode, episode.pose_adjustment = "right_two", None
             episode.index = len(run.qpos_path)
             episode.completed = episode.grasp_complete = False
             episode.full_placement, episode.previous_command = full, None
             episode.last = np.zeros(7)
             original = episode.controller
-            result = episode.step(0.0, np.zeros(7), np.zeros(7), observation(force=8.0))
+            terminal = observation(force=8.0)
+            for contact, finger in zip(terminal.contacts, ("thumb", "index")):
+                contact["body1_name"] = f"right_{finger}_PP"
+            result = episode.step(0.0, np.zeros(7), np.zeros(7), terminal)
             self.assertTrue(result["grasp_complete"])
             self.assertEqual(result["complete"], not full)
             if not full:

@@ -156,7 +156,13 @@ class _CoordinatedWrenchPolicy:
         )
 
     def scheduled_control(
-        self, runner: DummyArmEpisodeRunner, step: EpisodeStep, stage: int, *, extended_stage2: bool = False
+        self,
+        runner: DummyArmEpisodeRunner,
+        step: EpisodeStep,
+        stage: int,
+        *,
+        extended_stage2: bool = False,
+        hand_posture_reference: np.ndarray | None = None,
     ) -> StepControl:
         """Continue the same solver history with a fixed target and timed reference."""
         self.stage = stage
@@ -177,8 +183,16 @@ class _CoordinatedWrenchPolicy:
             grasp_matrix=matrix,
             b_print_opt_details=self.debug,
             extended_stage2=extended_stage2,
+            hand_posture_reference=hand_posture_reference,
         )
         self.last_delta_qpos_a = result["dq_a"]
+        terms = {} if extended_stage2 else runner.grasp_ctrl.scheduled_terms.copy()
+        if hand_posture_reference is not None and (extended_stage2 or stage == 4):
+            hand_mapping = runner.robot_adaptor.doa2dof_matrix[runner.robot.arm.n_dof :, :]
+            error = hand_mapping @ result["q_a"] - hand_posture_reference
+            terms["hand_posture"] = float(
+                runner.grasp_ctrl._require_parameters().objective_weights.hand_joint_position * (error @ error)
+            )
         return StepControl(
             result["q_a"],
             diagnostics=dict(
@@ -191,7 +205,7 @@ class _CoordinatedWrenchPolicy:
                     if extended_stage2
                     else {}
                 ),
-                objective_terms={} if extended_stage2 else runner.grasp_ctrl.scheduled_terms.copy(),
+                objective_terms=terms,
                 measured_world_wrench=(matrix @ step.contact_forces.reshape(-1)).tolist(),
                 predicted_world_wrench=(matrix @ result["cf"].reshape(-1)).tolist(),
                 nominal_reference=step.target_qpos_f.tolist(),

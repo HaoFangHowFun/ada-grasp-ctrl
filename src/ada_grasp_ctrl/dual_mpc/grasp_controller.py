@@ -942,6 +942,7 @@ class GraspController:
         grasp_matrix: np.ndarray | None,
         use_arm_motion: bool,
         extended_stage2: bool = False,
+        hand_posture_reference: np.ndarray | None = None,
     ) -> _ControlProblemDefinition:
         """Build one shared SLSQP problem with policy-specific force terms.
 
@@ -958,7 +959,8 @@ class GraspController:
             contacts: Current hand-object contacts.
             grasp_matrix: Optional precomputed grasp matrix.
             use_arm_motion: Whether stage 1 may move the arm.
-            extended_stage2: Remove finger position tracking only for simulation carry.
+            extended_stage2: Use the original Stage 2 force problem during simulation carry.
+            hand_posture_reference: Fixed simulated carry/place joint target; None retains native behavior.
 
         Returns:
             Complete solver callbacks, constraints, bounds, and initial state.
@@ -1005,15 +1007,16 @@ class GraspController:
         w_wrench = np.diag(weights.control_wrench)
         w_equal_joint_force = weights.equal_joint_force * np.eye(n_hand_dof)
 
+        maintain_posture = hand_posture_reference is not None and (extended_stage2 or stage == 4)
         if stage == 2 and n_con:
             in_contact_q_indices = contact_jaco_all.any(axis=0)
             in_contact_qh_indices = contact_jaco_h.any(axis=0)
-            if self.stage2_incontact_force_only:
+            if self.stage2_incontact_force_only and not maintain_posture:
                 w_q_hand[in_contact_qh_indices, in_contact_qh_indices] = 0
             if self.stage2_penalize_contact_qda:
                 w_dqa[in_contact_q_indices, in_contact_q_indices] *= weights.in_contact_joint_velocity_multiplier
 
-        if extended_stage2:
+        if extended_stage2 and not maintain_posture:
             w_q_hand[:] = 0
 
         def objective(x: np.ndarray) -> float:
@@ -1031,7 +1034,7 @@ class GraspController:
             q_f = doa2dof_matrix @ q_a
             q_hand = q_f[n_arm_dof:]
 
-            target_q_hand = target_qpos_f[n_arm_dof:]
+            target_q_hand = hand_posture_reference if maintain_posture else target_qpos_f[n_arm_dof:]
             self.err_q_hand = err_q_hand = (q_hand - target_q_hand).reshape(-1, 1)
             cost_q_hand = err_q_hand.T @ w_q_hand @ err_q_hand
 
@@ -1392,7 +1395,14 @@ class GraspController:
         ] * n_con
         if stage >= 3:
             objective, jacobian = self._scheduled_objective(
-                context, stage, dt, current_qpos_a, last_delta_qpos_a, desired_sum_force, contact_grasp_matrix
+                context,
+                stage,
+                dt,
+                current_qpos_a,
+                last_delta_qpos_a,
+                desired_sum_force,
+                contact_grasp_matrix,
+                hand_posture_reference=hand_posture_reference if maintain_posture else None,
             )
         return _ControlProblemDefinition(
             objective=objective,
@@ -1413,6 +1423,8 @@ class GraspController:
         previous_delta: np.ndarray,
         force_target: float,
         grasp_matrix: np.ndarray | None,
+        *,
+        hand_posture_reference: np.ndarray | None = None,
     ) -> tuple[Callable, Callable]:
         """Build constant-force costs in world axes without changing native costs.
 
@@ -1496,6 +1508,11 @@ class GraspController:
                     inverse_left = np.eye(3) - 0.5 * cross + coefficient * cross @ cross
                     pose_jac = np.vstack([jac[:3], inverse_left @ jac[3:]])
                     gradient[:n] += 2 * pose_jac.T @ (palm_weights * error)
+            if stage == 4 and hand_posture_reference is not None:
+                hand_mapping = context.doa_to_dof[context.num_arm_dof :, :]
+                hand_error = hand_mapping @ (current + delta) - hand_posture_reference
+                terms["hand_posture"] = float(weights.hand_joint_position * (hand_error @ hand_error))
+                gradient[:n] += 2 * weights.hand_joint_position * hand_mapping.T @ hand_error
             self.scheduled_terms = terms
             return sum(terms.values()), gradient
 
@@ -1629,6 +1646,7 @@ class GraspController:
         use_arm_motion: bool,
         print_details: bool,
         extended_stage2: bool = False,
+        hand_posture_reference: np.ndarray | None = None,
     ) -> dict[str, np.ndarray]:
         """Prepare, build, solve, and validate either control policy.
 
@@ -1646,7 +1664,8 @@ class GraspController:
             contacts: Current hand-object contacts.
             grasp_matrix: Optional precomputed grasp matrix.
             use_arm_motion: Whether stage 1 may move the arm.
-            extended_stage2: Remove finger position tracking only for simulation carry.
+            extended_stage2: Use the original Stage 2 force problem during simulation carry.
+            hand_posture_reference: Fixed simulated carry/place joint target; None retains native behavior.
             print_details: Whether SciPy prints solver progress.
 
         Returns:
@@ -1684,6 +1703,7 @@ class GraspController:
             grasp_matrix=grasp_matrix,
             use_arm_motion=use_arm_motion,
             extended_stage2=extended_stage2,
+            hand_posture_reference=hand_posture_reference,
         )
         initial = problem.initial_variables
         if stage == 4:
@@ -1735,6 +1755,7 @@ class GraspController:
         b_use_arm_motion: bool = True,
         b_print_opt_details: bool = False,
         extended_stage2: bool = False,
+        hand_posture_reference: np.ndarray | None = None,
     ) -> dict[str, np.ndarray]:
         """Run coordinated wrench control through the shared optimizer.
 
@@ -1750,7 +1771,8 @@ class GraspController:
             grasp_matrix: Optional precomputed grasp matrix.
             b_use_arm_motion: Whether stage 1 may move the arm.
             b_print_opt_details: Whether SciPy prints solver progress.
-            extended_stage2: Remove finger position tracking only for simulation carry.
+            extended_stage2: Use the original Stage 2 force problem during simulation carry.
+            hand_posture_reference: Fixed simulated carry/place joint target; None retains native behavior.
 
         Returns:
             Policy-selected actuator, delta, and contact-force vectors.
@@ -1774,6 +1796,7 @@ class GraspController:
             use_arm_motion=b_use_arm_motion,
             print_details=b_print_opt_details,
             extended_stage2=extended_stage2,
+            hand_posture_reference=hand_posture_reference,
         )
 
     def ctrl_opt_bs3(
