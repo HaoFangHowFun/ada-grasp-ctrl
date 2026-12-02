@@ -62,7 +62,12 @@ class PlacementGate:
                 attempt = dict(seed_index=index, ik=diagnostic, q56=q.tolist(), accepted=False, collision_checked=False)
                 if diagnostic["accepted"]:
                     contacts = self.static.check_static_contacts(q)
-                    bad = forbidden_contacts(contacts, side, phase="squeeze")
+                    bad = forbidden_contacts(
+                        contacts,
+                        side,
+                        phase="squeeze",
+                        simulation_planning=getattr(self.static, "simulation_planning", False),
+                    )
                     attempt.update(
                         contacts=contacts,
                         forbidden_contacts=bad,
@@ -164,7 +169,9 @@ class PlacementGate:
             for side, branch in zip(sides, (left, right)):
                 q[side_slice(side, True)] = branch[0]
             rows = self.static.check_static_contacts(q)
-            bad = forbidden_contacts(rows, sides, phase="squeeze")
+            bad = forbidden_contacts(
+                rows, sides, phase="squeeze", simulation_planning=getattr(self.static, "simulation_planning", False)
+            )
             combined.append(dict(forbidden_contacts=bad, accepted=not bad))
             if not bad:
                 effort = sum(float(np.sum((q[side_slice(s, True)] - held[side_slice(s, True)]) ** 2)) for s in sides)

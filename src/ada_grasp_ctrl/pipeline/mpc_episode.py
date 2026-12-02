@@ -139,6 +139,9 @@ class Episode:
             raise ValueError("MPC contact side differs from selected side")
         forces = np.asarray([c["contact_force"][:3] for c in contacts]).reshape(-1, 3)
         stage = scheduled_stage(phase) if self.full_placement and self.grasp_complete else None
+        extended_stage2 = stage == 3 and not hardware
+        if extended_stage2:
+            stage = 2
         waypoint = min(self.index, len(self.runner.qpos_path) - 1)
         state = EpisodeStep(
             self.index,
@@ -187,10 +190,12 @@ class Episode:
         if not self.grasp_complete and self.index >= self.controller.max_steps():
             raise ValueError("Ours native timeout: native termination not achieved")
         offset = len(self.runner.grasp_ctrl.r_data["solver_diagnostics"])
-        if stage is not None and self.previous_command is not None:
+        if (stage is not None or not hardware) and self.previous_command is not None:
             self.controller.policy.last_delta_qpos_a = commanded - self.previous_command
         self.previous_command = commanded.copy()
-        control = self.controller.step(state, observation, 0.1, timestamp=observation.timestamp, stage=stage)
+        control = self.controller.step(
+            state, observation, 0.1, timestamp=observation.timestamp, stage=stage, extended_stage2=extended_stage2
+        )
         outcomes = self.runner.grasp_ctrl.r_data["solver_diagnostics"][offset:]
         diagnostic.update(
             control.diagnostics, solver_outcomes=outcomes, solver_degraded=self.runner.grasp_ctrl.solver_degraded

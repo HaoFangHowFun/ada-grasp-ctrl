@@ -1,6 +1,7 @@
 """Sampled Cartesian continuation for the default single-arm simulation route."""
 
 import time
+from collections.abc import Callable
 
 import numpy as np
 
@@ -28,7 +29,12 @@ def checked_edge(robot: object, static: object, side: str, a: np.ndarray, b: np.
         if canceled():
             raise InterruptedError("Cartesian carry canceled")
         q = robot.configuration(a + alpha * (b - a))
-        if forbidden_contacts(static.check_static_contacts(q), side, phase="squeeze"):
+        if forbidden_contacts(
+            static.check_static_contacts(q),
+            side,
+            phase="squeeze",
+            simulation_planning=getattr(static, "simulation_planning", False),
+        ):
             return False
     return True
 
@@ -43,6 +49,7 @@ def continuations(
     canceled: object,
     *,
     endpoint: np.ndarray | None = None,
+    edge_checker: Callable[[np.ndarray, np.ndarray], bool] | None = None,
 ) -> tuple[list[list[np.ndarray]], dict]:
     """Keep bounded seed lanes, warm-start each, and require the exact retained branch.
 
@@ -97,8 +104,17 @@ def continuations(
                     else:
                         q = robot.configuration(endpoint)
                         accepted = np.max(np.abs(q[arm] - previous[arm])) <= MAX_JOINT_STEP
-                if accepted and not checked_edge(robot, static, side, previous, q, canceled):
-                    accepted, reason = False, "static_edge_collision"
+                if accepted:
+                    clear = (
+                        edge_checker(previous, q)
+                        if edge_checker is not None
+                        else checked_edge(robot, static, side, previous, q, canceled)
+                    )
+                    if not clear:
+                        accepted, reason = (
+                            False,
+                            "edge_collision" if edge_checker is not None else "static_edge_collision",
+                        )
                 attempts.append(
                     dict(
                         step=step,
@@ -146,7 +162,7 @@ def transport(
         return paths[0], record
     except CandidatePlanningFailure as error:
         failure = error.reason
-    scene = PlanningScene(sim, side, static=static)
+    scene = PlanningScene(sim, side, static=static, simulation_planning=True)
     scene.configure(squeeze, "squeeze", source)
     pairs = contacts(scene.query(squeeze).hand)
     attachment = np.linalg.solve(robot.fk(squeeze, side), source)

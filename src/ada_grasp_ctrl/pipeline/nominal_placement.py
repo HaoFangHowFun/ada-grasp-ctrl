@@ -134,6 +134,8 @@ def default_approach_path(
     options: dict,
     canceled: Callable[[], bool],
     search: Callable[[np.ndarray, str], list],
+    *,
+    resolve_pregrasp: Callable[[np.ndarray], np.ndarray] | None = None,
 ) -> tuple[np.ndarray, list, dict]:
     """Find a checked default-hand approach and joint-linear Pregrasp connector.
 
@@ -145,6 +147,7 @@ def default_approach_path(
         options: Existing IK/search and transition validation settings.
         canceled: Cancellation callback; cancellation always propagates.
         search: Checked arm-only search from the configured scene start.
+        resolve_pregrasp: Simulation-only forward endpoint adoption, when supplied.
 
     Returns:
         Default-hand goal, checked Approach path, and all bounded offset attempts.
@@ -185,12 +188,23 @@ def default_approach_path(
                 )
                 previous = goal.copy()
             attempt["goal_q56"] = goal.tolist()
+            if resolve_pregrasp is not None:
+                # Adopt the forward IK branch before validating its actual connector.
+                scene.configure(start, "approach", source)
+                path = search(goal, "approach")
+                goal = path[-1].copy()
+                connected = resolve_pregrasp(goal)
+                attempt["resolved_pregrasp_q56"] = connected.tolist()
+                attempt["goal_q56"] = goal.tolist()
+            else:
+                connected = pregrasp
             # Check both hands together, including the complete finger/arm connector.
             scene.configure(goal, "pregrasp", source)
             with planning_stage("pregrasp_connector"):
-                transition(scene, goal, pregrasp, options, canceled)
-            scene.configure(start, "approach", source)
-            path = search(goal, "approach")
+                transition(scene, goal, connected, options, canceled)
+            if resolve_pregrasp is None:
+                scene.configure(start, "approach", source)
+                path = search(goal, "approach")
         except (CandidatePlanningFailure, TimeoutError) as error:
             attempt.update(
                 status="failed",

@@ -79,7 +79,9 @@ def solve_endpoint(
             attempt = dict(seed_index=index, ik=diagnostic, accepted=False)
             if diagnostic["accepted"]:
                 contacts = static.check_static_contacts(q)
-                bad = forbidden_contacts(contacts, side, phase="squeeze")
+                bad = forbidden_contacts(
+                    contacts, side, phase="squeeze", simulation_planning=getattr(static, "simulation_planning", False)
+                )
                 attempt.update(contacts=contacts, forbidden_contacts=bad, accepted=not bad, q56=q.tolist())
                 if not bad:
                     valid.append((float(np.sum((q[arm] - held[arm]) ** 2)), index, q))
@@ -127,7 +129,12 @@ def check_reference(robot: object, static: object, plan: dict, canceled: object,
                 raise RuntimeError("Placement preparation canceled")
             q = robot.configuration(reference(plan, stage, float(alpha * stage["duration_s"])))
             phase = "pregrasp" if stage["phase"] in ("above_object", "pregrasp") else "squeeze"
-            bad = forbidden_contacts(static.check_static_contacts(q), side, phase=phase)
+            bad = forbidden_contacts(
+                static.check_static_contacts(q),
+                side,
+                phase=phase,
+                simulation_planning=getattr(static, "simulation_planning", False),
+            )
             record["sampled_configurations"] += 1
             if bad:
                 record.update(alpha=float(alpha), forbidden_contacts=bad)
@@ -156,7 +163,9 @@ def prepare_retreat(
     target = endpoint["target"]
     plane = dict(normal_xyz=target["table_plane_world"][:3], d=target["table_plane_world"][3])
     sim = collision_scene(engine.robot, initial, observation, plane, target["table"])
-    scene = PlanningScene(sim, endpoint["arm"])
+    scene = PlanningScene(
+        sim, endpoint["arm"], simulation_planning=getattr(engine.static, "simulation_planning", False)
+    )
     destination = rigid(target["Delta_T"]) @ observation.source_pose
     options = settings(engine.config)
     place = np.asarray(endpoint["place_q56"])

@@ -17,7 +17,7 @@ class SimulationTailScene(PlanningScene):
     """
 
     def __init__(self, sim: object, side: str) -> None:
-        super().__init__(sim, side)
+        super().__init__(sim, side, simulation_planning=True)
         self.initial_hand_table = self.observe(sim.data).hand_table.copy()
 
     def observe(self, data: object) -> Observation:

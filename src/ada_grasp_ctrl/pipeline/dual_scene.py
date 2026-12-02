@@ -14,7 +14,9 @@ from ada_grasp_ctrl.robot_environment.model import side_slice
 from ada_grasp_ctrl.experiments.simulated_object_cloud import exclude_adjacent_base_contacts
 
 
-def live_scene(snapshot: Path, state: dict, plane: dict) -> tuple[DualArmModel, DualArmSimulation]:
+def live_scene(
+    snapshot: Path, state: dict, plane: dict, *, simulation_planning: bool = False
+) -> tuple[DualArmModel, DualArmSimulation]:
     """Use measured 56-axis state and table plane; a partial cloud is not a collision solid."""
     robot = DualArmModel.load(snapshot)
     if state.get("full_joint_names") != list(robot.joint_names):
@@ -44,6 +46,7 @@ def live_scene(snapshot: Path, state: dict, plane: dict) -> tuple[DualArmModel, 
     )
     sim = DualArmSimulation(robot, scene_spec=spec, table_bodies=("live_table", "calibration_table_surface"))
     sim.reset(q)
+    sim.simulation_planning = simulation_planning
     return robot, sim
 
 

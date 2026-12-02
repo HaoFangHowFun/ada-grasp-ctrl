@@ -103,6 +103,23 @@ class SimulationRetryTests(unittest.TestCase):
             inference.assert_called_once()
             bind.assert_not_called()
 
+    def test_resolved_endpoints_replace_published_selection_and_preview(self):
+        def plan(engine, chosen, *args):
+            resolved = deepcopy({k: chosen[k] for k in ("stages", "placement", "effort")})
+            resolved["stages"]["grasp"]["q56"][28] = 0.35
+            resolved["placement"]["q56"][28] = 0.45
+            resolved["placement"]["source_held_q56"][28] = 0.36
+            resolved["effort"] = 0.35**2
+            return dict(resolved_branch=resolved)
+
+        for selector in ("hierarchical", "legacy"):
+            preview, report, engine, _, _, _ = self.run_selection(plan, selector)
+            self.assertEqual(report["selected"]["stages"]["grasp"]["q56"][28], 0.35)
+            self.assertEqual(preview["place_q56"][28], 0.45)
+            self.assertEqual(preview["grasp_q56"][28], 0.36)
+            self.assertEqual(preview["effort"], 0.35**2)
+            self.assertEqual(engine.accepted_plan["resolved_branch"]["placement"], preview["placement"])
+
     def test_cancellation_and_unexpected_errors_propagate(self):
         for error in (InterruptedError("canceled"), RuntimeError("solver bug"), ValueError("corrupt state")):
             with self.assertRaisesRegex(type(error), str(error)):

@@ -225,7 +225,7 @@ class PlacementTargetPanel(PlacementPanel):
                         return
                     if self.engine is None:
                         self.engine = PlacementPreview(
-                            self.app.builder.config,
+                            getattr(self.app, "planning_config", self.app.builder.config),
                             self.app.args.selector,
                             self.attempt,
                             self.source_state,

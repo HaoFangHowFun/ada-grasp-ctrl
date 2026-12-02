@@ -941,6 +941,7 @@ class GraspController:
         contacts: list[dict[str, Any]] | None,
         grasp_matrix: np.ndarray | None,
         use_arm_motion: bool,
+        extended_stage2: bool = False,
     ) -> _ControlProblemDefinition:
         """Build one shared SLSQP problem with policy-specific force terms.
 
@@ -957,6 +958,7 @@ class GraspController:
             contacts: Current hand-object contacts.
             grasp_matrix: Optional precomputed grasp matrix.
             use_arm_motion: Whether stage 1 may move the arm.
+            extended_stage2: Remove finger position tracking only for simulation carry.
 
         Returns:
             Complete solver callbacks, constraints, bounds, and initial state.
@@ -1010,6 +1012,9 @@ class GraspController:
                 w_q_hand[in_contact_qh_indices, in_contact_qh_indices] = 0
             if self.stage2_penalize_contact_qda:
                 w_dqa[in_contact_q_indices, in_contact_q_indices] *= weights.in_contact_joint_velocity_multiplier
+
+        if extended_stage2:
+            w_q_hand[:] = 0
 
         def objective(x: np.ndarray) -> float:
             """Evaluate the common objective plus policy-specific force costs.
@@ -1623,6 +1628,7 @@ class GraspController:
         grasp_matrix: np.ndarray | None,
         use_arm_motion: bool,
         print_details: bool,
+        extended_stage2: bool = False,
     ) -> dict[str, np.ndarray]:
         """Prepare, build, solve, and validate either control policy.
 
@@ -1640,6 +1646,7 @@ class GraspController:
             contacts: Current hand-object contacts.
             grasp_matrix: Optional precomputed grasp matrix.
             use_arm_motion: Whether stage 1 may move the arm.
+            extended_stage2: Remove finger position tracking only for simulation carry.
             print_details: Whether SciPy prints solver progress.
 
         Returns:
@@ -1676,6 +1683,7 @@ class GraspController:
             contacts=contacts,
             grasp_matrix=grasp_matrix,
             use_arm_motion=use_arm_motion,
+            extended_stage2=extended_stage2,
         )
         initial = problem.initial_variables
         if stage == 4:
@@ -1726,6 +1734,7 @@ class GraspController:
         grasp_matrix: np.ndarray | None = None,
         b_use_arm_motion: bool = True,
         b_print_opt_details: bool = False,
+        extended_stage2: bool = False,
     ) -> dict[str, np.ndarray]:
         """Run coordinated wrench control through the shared optimizer.
 
@@ -1741,6 +1750,7 @@ class GraspController:
             grasp_matrix: Optional precomputed grasp matrix.
             b_use_arm_motion: Whether stage 1 may move the arm.
             b_print_opt_details: Whether SciPy prints solver progress.
+            extended_stage2: Remove finger position tracking only for simulation carry.
 
         Returns:
             Policy-selected actuator, delta, and contact-force vectors.
@@ -1763,6 +1773,7 @@ class GraspController:
             grasp_matrix=grasp_matrix,
             use_arm_motion=b_use_arm_motion,
             print_details=b_print_opt_details,
+            extended_stage2=extended_stage2,
         )
 
     def ctrl_opt_bs3(

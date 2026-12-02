@@ -183,7 +183,7 @@ class ScheduledLifecycle(unittest.TestCase):
                 )
                 self.assertFalse(result["complete"])
                 self.assertEqual(result["diagnostics"]["desired_sum_force"], 15.0)
-                self.assertEqual(result["diagnostics"]["stage"], 4 if phase in ("place", "settle") else 3)
+                self.assertEqual(result["diagnostics"]["stage"], 4 if phase in ("place", "settle") else 2)
                 self.assertIs(episode.controller, original)
                 command = np.asarray(result["command"])
             episode.finish_placement(3.0, command, np.zeros(7))

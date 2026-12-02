@@ -58,13 +58,33 @@ def adjust_squeeze_candidates(rows: list[dict], ratio: float) -> list[dict]:
     return adjusted
 
 
+def simulation_candidates(rows: list[dict], config: dict) -> list[dict]:
+    """Resolve each candidate's actual dispatch before IK; explicit ratios win.
+
+    Paired candidates dispatch nominally even when MPC is requested. Resolve
+    per candidate so selection, preview, execution and provenance share targets.
+    """
+    from .mpc_episode import dispatch, settings
+
+    requested = settings(config)
+    explicit = config.get("simulation", {}).get("squeeze_extrapolate_ratio")
+    result = []
+    for row in rows:
+        active = dispatch(dict(active_arms=row["required_arms"]), requested)["active"]
+        ratio = explicit if explicit is not None else 1.0 if active else 2.0
+        result.extend(adjust_squeeze_candidates([row], ratio))
+    return result
+
+
 def prepare_plan(config: dict, selector: str, root: Path, processes: object, state: dict) -> dict | None:
     """Run the unchanged inference and selector against an object-free static scene."""
     obj = root / "object"
     rows = infer_live_sides(obj, config, processes, root)
-    rows = adjust_squeeze_candidates(rows, config.get("simulation", {}).get("squeeze_extrapolate_ratio", 2.0))
+    rows = simulation_candidates(rows, config)
     write_json(root / "simulation_candidates.json", dict(schema_version=1, candidates=rows))
-    robot, static = live_scene(Path(config["robot_snapshot"]), state, read_json(Path(config["table_plane"])))
+    robot, static = live_scene(
+        Path(config["robot_snapshot"]), state, read_json(Path(config["table_plane"])), simulation_planning=True
+    )
     if selector == "hierarchical":
         native = read_json(root / "candidates.json") if config["grasp_model"] == "native_multimode" else None
         if native is not None:

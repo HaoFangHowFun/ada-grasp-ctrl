@@ -180,7 +180,7 @@ def prepare_execution(engine: object, endpoint: dict, destination: Path, cancele
     if not np.array_equal(initial, engine.state["full_positions_rad"]):
         raise ValueError("Settled initial configuration changed")
     options = settings(engine.config)
-    scene = PlanningScene(sim, side, engine.static)
+    scene = PlanningScene(sim, side, engine.static, simulation_planning=True)
     source_pose = scene.body_pose(sim.data, scene.object_body)
     scene.configure(initial, "approach", source_pose)
     endpoints = {
@@ -294,7 +294,7 @@ class PlacementPlanner:
     def __init__(self, executor: object, static: object) -> None:
         self.executor, self.plan = executor, executor.plan
         self.side = self.plan["active_arms"][0]
-        self.scene = PlanningScene(executor.sim, self.sides, static)
+        self.scene = PlanningScene(executor.sim, self.sides, static, simulation_planning=True)
         self.attachments = None
         self.options = self.plan["planner_settings"]
         self.arm, self.block = self.scene.arm, side_slice(self.side)

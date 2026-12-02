@@ -139,7 +139,7 @@ def simulation_retreat(executor: object) -> dict:
         target = executor.plan["target"]
         plane = dict(normal_xyz=target["table_plane_world"][:3], d=target["table_plane_world"][3])
         sim = collision_scene(executor.scene.robot, measured, observation, plane, target["table"])
-        scene = PlanningScene(sim, executor.mpc.side)
+        scene = PlanningScene(sim, executor.mpc.side, simulation_planning=True)
         destination = np.asarray(target["Delta_T"]) @ observation.source_pose
     setup = time.monotonic()
     stage, report = runtime_retreat(

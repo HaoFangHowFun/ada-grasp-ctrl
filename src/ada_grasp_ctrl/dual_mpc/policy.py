@@ -155,7 +155,9 @@ class _CoordinatedWrenchPolicy:
             },
         )
 
-    def scheduled_control(self, runner: DummyArmEpisodeRunner, step: EpisodeStep, stage: int) -> StepControl:
+    def scheduled_control(
+        self, runner: DummyArmEpisodeRunner, step: EpisodeStep, stage: int, *, extended_stage2: bool = False
+    ) -> StepControl:
         """Continue the same solver history with a fixed target and timed reference."""
         self.stage = stage
         self.desired_sum_force = self.final_sum_force
@@ -174,6 +176,7 @@ class _CoordinatedWrenchPolicy:
             ho_contacts=step.contacts,
             grasp_matrix=matrix,
             b_print_opt_details=self.debug,
+            extended_stage2=extended_stage2,
         )
         self.last_delta_qpos_a = result["dq_a"]
         return StepControl(
@@ -183,7 +186,12 @@ class _CoordinatedWrenchPolicy:
                 desired_sum_force=self.final_sum_force,
                 opt_res=result,
                 t_ctrl_opt=time.monotonic() - began,
-                objective_terms=runner.grasp_ctrl.scheduled_terms.copy(),
+                **(
+                    dict(control_mode="extended_stage2", force_equality_available=bool(step.contacts))
+                    if extended_stage2
+                    else {}
+                ),
+                objective_terms={} if extended_stage2 else runner.grasp_ctrl.scheduled_terms.copy(),
                 measured_world_wrench=(matrix @ step.contact_forces.reshape(-1)).tolist(),
                 predicted_world_wrench=(matrix @ result["cf"].reshape(-1)).tolist(),
                 nominal_reference=step.target_qpos_f.tolist(),

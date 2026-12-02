@@ -194,6 +194,7 @@ def planned_stage(
     fixed_duration: float | None = None,
     dwell: float = 0.0,
     continuous_motion: bool = False,
+    continuous_motion_start: int = 0,
 ) -> dict:
     """Project a checked full-configuration path onto the existing linear reference.
 
@@ -223,13 +224,16 @@ def planned_stage(
         # Dense object-path samples are one motion, not separately stopped moves.
         # Apply the existing duration policy once to accumulated joint travel and
         # allocate a common clock using the larger arm increment on each edge.
-        travel = np.sum(np.abs(np.diff(points, axis=0)), axis=0)
+        # Keep the original preshape edge duration before a dense arm approach.
+        prefix = durations[:continuous_motion_start]
+        moving = points[continuous_motion_start:]
+        travel = np.sum(np.abs(np.diff(moving, axis=0)), axis=0)
         total = max(
             motion_duration(np.zeros(28), travel[side_slice(s)], argparse.Namespace(**policies[s])) for s in sides
         )
-        weights = np.max(np.abs(np.diff(points, axis=0)), axis=1)
+        weights = np.max(np.abs(np.diff(moving, axis=0)), axis=1)
         weights = np.maximum(weights, 1e-12)
-        durations = (total * weights / weights.sum()).tolist()
+        durations = prefix + (total * weights / weights.sum()).tolist()
     if fixed_duration is not None:
         if len(durations) != 1:
             raise ValueError("Fixed duration is only for existing settle/release transitions")
@@ -237,6 +241,7 @@ def planned_stage(
     duration = _duration(sum(durations), phase)
     return dict(
         **({"continuous_motion": True} if continuous_motion else {}),
+        **({"continuous_motion_start": continuous_motion_start} if continuous_motion_start else {}),
         phase=phase,
         stage_start_time=cursor,
         stage_end_time=cursor + duration,

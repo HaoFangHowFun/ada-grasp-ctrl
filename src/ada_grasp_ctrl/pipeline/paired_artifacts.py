@@ -103,7 +103,12 @@ def paired_schedule(
             for alpha in np.linspace(0, 1, samples):
                 sample = robot.configuration(previous + alpha * (end - previous))
                 contact_phase = phase if phase in ("grasp", "squeeze", "lift", "hold") else "pregrasp"
-                bad = forbidden_contacts(sim.check_static_contacts(sample), list(SIDES), phase=contact_phase)
+                bad = forbidden_contacts(
+                    sim.check_static_contacts(sample),
+                    list(SIDES),
+                    phase=contact_phase,
+                    simulation_planning=getattr(sim, "simulation_planning", False),
+                )
                 if bad:
                     raise ValueError(f"Paired {phase} nominal path collision at {alpha:.3f}: {bad}")
                 count += 1

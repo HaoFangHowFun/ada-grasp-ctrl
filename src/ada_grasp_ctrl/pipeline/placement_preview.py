@@ -13,7 +13,7 @@ from ada_grasp_ctrl.placement.session import write_json
 from .dual_inference import infer_live_sides
 from .dual_scene import live_scene
 from .dual_selection import select_live_hierarchical
-from .simulation_plan import adjust_squeeze_candidates
+from .simulation_plan import simulation_candidates
 
 LABEL = "Endpoint IK preview — transport path / placement stability not validated"
 
@@ -33,7 +33,7 @@ class PlacementPreview:
         self.accepted_plan = None
         self.failure = None
         self.robot, self.static = live_scene(
-            Path(config["robot_snapshot"]), state, read_json(Path(config["table_plane"]))
+            Path(config["robot_snapshot"]), state, read_json(Path(config["table_plane"])), simulation_planning=True
         )
         self.source_hash = file_hash(root / "object/object.npz")
 
@@ -46,9 +46,7 @@ class PlacementPreview:
         if self.rows is None:
             try:
                 rows = infer_live_sides(self.root / "object", self.config, self.processes, self.root)
-                self.rows = adjust_squeeze_candidates(
-                    rows, self.config.get("simulation", {}).get("squeeze_extrapolate_ratio", 2.0)
-                )
+                self.rows = simulation_candidates(rows, self.config)
                 write_json(self.root / "simulation_candidates.json", dict(schema_version=1, candidates=self.rows))
                 if self.config["grasp_model"] == "native_multimode":
                     self.native = read_json(self.root / "candidates.json")
@@ -69,7 +67,7 @@ class PlacementPreview:
                 trial["placement"].update(placement)
                 if try_place_branch(mode, trial):
                     # The selection report and endpoint hashes must name the actual accepted branch.
-                    branch["placement"] = trial["placement"]
+                    branch.update(trial)
                     return True
             return False
 
@@ -97,6 +95,7 @@ class PlacementPreview:
                 if canceled():
                     raise InterruptedError("Placement preparation canceled")
                 self.accepted_plan = planned
+                branch.update(deepcopy(planned.get("resolved_branch", {})))
                 attempt.update(status="success", stage="through_settle", reason=None)
             attempt["elapsed_s"] = time.monotonic() - began
             attempts.append(attempt)

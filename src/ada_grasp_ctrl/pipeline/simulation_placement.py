@@ -13,12 +13,14 @@ from ada_grasp_ctrl.motion_planning.placement_collision import PlanningScene
 from ada_grasp_ctrl.robot_environment.model import side_slice
 from ada_grasp_ctrl.ros_execution.settings import DEFAULTS
 from .cartesian_carry import continuations, transport, path_metrics
+from .cartesian_approach import approach_path
+from .continuous_branch import grasp_endpoint, forward_placement, resolved_branch, check_placement_fallback
 from .dual_scene import SideAdapter
 from .lift import LiftTargetError, lift_target
 from .nominal_placement import default_approach_path, planning_stage
 from .placement_execution import check_reference, endpoint_poses
 from .placement_schedule import PHASES, parameters, planned_stage
-from .rrt_placement import arm_path, settings, transition
+from .rrt_placement import settings, transition
 
 PENDING = ["release_1", "release_2", "retreat"]
 POLICY = "measured_release_aware"
@@ -38,6 +40,7 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
     """
     began = time.monotonic()
     robot, config = engine.robot, engine.config
+    engine.static.simulation_planning = True
     side = chosen["selected_side"]
     if chosen["required_arms"] != [side]:
         raise ValueError("Deferred release requires a single active arm")
@@ -46,13 +49,14 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
     fingers = slice(block.start + 6, block.stop)
     endpoints = {p: robot.configuration(chosen["stages"][p]["q56"]) for p in ("pregrasp", "grasp", "squeeze")}
     place = robot.configuration(chosen["placement"]["q56"])
+    endpoint_targets = {phase: robot.fk(value, side) for phase, value in endpoints.items()}
     passive = side_slice("right" if side == "left" else "left")
     if any(not np.array_equal(v[passive], q[passive]) for v in [place, *endpoints.values()]):
         raise ValueError("Selected endpoints changed the passive side")
     if not np.array_equal(place[fingers], endpoints["squeeze"][fingers]):
         raise ValueError("Place changed the held hand")
     options, values = settings(config), parameters(config.get("simulation", {}).get("placement", {}))
-    scene = PlanningScene(sim, side)
+    scene = PlanningScene(sim, side, simulation_planning=True)
     scene.pregrasp_approach = True
     source = scene.pose.copy()
     reports = []
@@ -72,7 +76,7 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
         transition(scene, q, preshape, options, canceled)
 
     def search(goal: np.ndarray, phase: str) -> list:
-        path, record = arm_path(scene, goal, options, canceled, time.monotonic())
+        path, record = approach_path(scene, engine.static, goal, options, canceled)
         reports.append(dict(segment=phase, **record))
         if canceled() or record["status"] == "canceled":
             raise InterruptedError("Approach canceled")
@@ -85,10 +89,51 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
             raise ValueError("Approach changed fixed joints")
         return path
 
+    grasp_reports = {}
+
+    def resolve_pregrasp(start: np.ndarray) -> np.ndarray:
+        endpoint, report = grasp_endpoint(
+            scene,
+            engine.static,
+            start,
+            endpoints["pregrasp"],
+            endpoint_targets["pregrasp"],
+            "pregrasp",
+            source,
+            options,
+            canceled,
+        )
+        endpoints["pregrasp"] = endpoint
+        grasp_reports["pregrasp"] = report
+        return endpoint
+
     approach, path, diagnostic = default_approach_path(
-        scene, preshape, endpoints["pregrasp"], source, options, canceled, search
+        scene,
+        preshape,
+        endpoints["pregrasp"],
+        source,
+        options,
+        canceled,
+        search,
+        resolve_pregrasp=resolve_pregrasp,
     )
     reports.append(diagnostic)
+    previous = endpoints["pregrasp"]
+    for phase in ("grasp", "squeeze"):
+        with planning_stage(phase):
+            endpoints[phase], grasp_reports[phase] = grasp_endpoint(
+                scene,
+                engine.static,
+                previous,
+                endpoints[phase],
+                endpoint_targets[phase],
+                phase,
+                source,
+                options,
+                canceled,
+            )
+        previous = endpoints[phase]
+    reports.extend(grasp_reports.values())
     approach_done = time.monotonic()
     adapter = SideAdapter(robot, engine.static, q, side)
     lift_height = config.get("simulation", {}).get("placement_lift_height_m", 0.15)
@@ -114,10 +159,8 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
     lift_paths, lift_report = continuations(
         robot, engine.static, side, endpoints["squeeze"], lift_pose, "lift", canceled
     )
-    backward_paths, place_report = continuations(
-        robot, engine.static, side, place, poses["preplace"], "place", canceled
-    )
-    reports.extend([lift_report, place_report])
+    backward_paths = None
+    reports.append(lift_report)
     carry = None
     failures = []
     for lift_path in lift_paths:
@@ -129,6 +172,43 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
             failures.append(dict(phase=error.stage, reason=error.reason))
             continue
         for rotation_path in rotation_paths:
+            try:
+                forward, forward_reports = forward_placement(
+                    scene,
+                    engine.static,
+                    rotation_path[-1],
+                    poses["preplace"],
+                    np.asarray(chosen["placement"]["T_world_hand_place"]),
+                    endpoints["squeeze"],
+                    source,
+                    options,
+                    canceled,
+                )
+            except (CandidatePlanningFailure, TimeoutError) as error:
+                failures.append(
+                    dict(
+                        phase=error.stage if isinstance(error, CandidatePlanningFailure) else "carry",
+                        method="forward_cartesian",
+                        reason=error.reason if isinstance(error, CandidatePlanningFailure) else str(error),
+                    )
+                )
+            else:
+                carry = dict(lift=lift_path, reorient=rotation_path, **forward)
+                place = forward["place"][-1]
+                reports.extend([rotation_report, *forward_reports])
+                break
+            # A blocked Cartesian route may still use the incumbent checked RRT.
+            # The old Place branch is only a fallback, never a prerequisite for IK.
+            if backward_paths is None:
+                try:
+                    backward_paths, place_report = continuations(
+                        robot, engine.static, side, place, poses["preplace"], "place", canceled
+                    )
+                except CandidatePlanningFailure as error:
+                    failures.append(dict(phase=error.stage, reason=error.reason))
+                    backward_paths = []
+                else:
+                    reports.append(place_report)
             for backward in backward_paths:
                 try:
                     connection, connection_report = transport(
@@ -144,6 +224,15 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
                         options,
                         canceled,
                     )
+                    with planning_stage("carry"):
+                        check_placement_fallback(
+                            scene,
+                            dict(transport=connection, place=backward[::-1]),
+                            endpoints["squeeze"],
+                            source,
+                            options,
+                            canceled,
+                        )
                 except CandidatePlanningFailure as error:
                     failures.append(dict(phase=error.stage, reason=error.reason))
                     continue
@@ -160,6 +249,12 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
     for phase, points in carry.items():
         endpoints[phase] = points[-1]
     endpoints.update(place=place, settle=place)
+    place_method = (
+        "forward_cartesian"
+        if any(r.get("segment") == "place" and r.get("endpoint_policy") == "forward_cartesian" for r in reports)
+        else "retained_rrt_fallback"
+    )
+    resolved = resolved_branch(robot, engine.static, chosen, endpoints, q, side, place_method)
     desired = dict(
         lift=(robot.fk(endpoints["squeeze"], side), lift_pose),
         reorient=(lift_pose, rotation),
@@ -169,7 +264,21 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
     checks["cartesian_metrics"] = {
         phase: path_metrics(robot, side, points, *desired[phase]) for phase, points in carry.items()
     }
-    stages = [planned_stage(side, "above_object", [q, *path], 0.0, dwell=DEFAULTS["settle_time"])]
+    cartesian_approach = (
+        next(r for r in reversed(reports) if r.get("segment") == "approach" and r.get("status") == "success")["method"]
+        == "cartesian"
+    )
+    stages = [
+        planned_stage(
+            side,
+            "above_object",
+            [q, *path],
+            0.0,
+            dwell=DEFAULTS["settle_time"],
+            continuous_motion=cartesian_approach,
+            continuous_motion_start=1 if cartesian_approach else 0,
+        )
+    ]
     previous = approach
     for phase in PHASES[1:9]:
         stage = planned_stage(
@@ -206,7 +315,8 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
         candidate_id=chosen["candidate_id"],
         seed_index=chosen["seed_index"],
         active_arms=[side],
-        effort=chosen["effort"],
+        effort=resolved["effort"],
+        resolved_branch=resolved,
         source_mode=chosen["candidate"].get("mode", side + "_full"),
         execution_mode=chosen["candidate"].get("execution_mode", side + "_full"),
         pose_adjustment=chosen["candidate"]["provenance"].get("simulation_pose_adjustment"),
@@ -214,7 +324,7 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
         target_revision=target["target_revision"],
         target_sha256=target["target_sha256"],
         source_sha256=engine.source_hash,
-        T_world_hand_source_held=chosen["placement"]["T_world_hand_source_held"],
+        T_world_hand_source_held=resolved["placement"]["T_world_hand_source_held"],
         accepted_place_q56=place.tolist(),
         nominal_endpoints={p: v.tolist() for p, v in endpoints.items()},
         release_grasp_fingers=endpoints["grasp"][fingers].tolist(),
@@ -243,6 +353,27 @@ def bind_plan(engine: object, plan: dict, endpoint: dict, destination: Path) -> 
     from .simulation_plan import verify_plan
 
     plan = deepcopy(plan)
+    endpoint = deepcopy(endpoint)
+    if "resolved_branch" in plan:
+        from ada_grasp_ctrl.grasp_selection.adapters.dexlearn import read_json
+
+        selection_path = destination / "placement_selection_report.json"
+        selection = read_json(selection_path)
+        selection["selected"].update(deepcopy(plan["resolved_branch"]))
+        hierarchy = selection.get("hierarchical_report")
+        if hierarchy is not None and hierarchy.get("selected") is not None:
+            hierarchy["selected"].update(deepcopy(plan["resolved_branch"]))
+            hierarchy["effort"] = plan["effort"]
+        write_json(selection_path, selection)
+        place = plan["resolved_branch"]["placement"]
+        endpoint.update(
+            placement=place,
+            grasp_q56=place["source_held_q56"],
+            place_q56=place["q56"],
+            effort=plan["effort"],
+            endpoint_resolution=plan["resolved_branch"]["endpoint_resolution"],
+        )
+        write_json(destination / "placement_endpoint_preview.json", endpoint)
     plan["references"] = deepcopy(endpoint["references"])
     for path in (
         destination / "placement_endpoint_preview.json",
@@ -310,6 +441,7 @@ def validate_pending(plan: dict) -> None:
             points,
             cursor,
             continuous_motion=stage.get("continuous_motion", False),
+            continuous_motion_start=stage.get("continuous_motion_start", 0),
             fixed_duration=schedule["parameters"]["settle_s"] if phase == "settle" else None,
             dwell=0.0 if phase in ("place", "settle") else DEFAULTS["settle_time"],
         )

@@ -280,6 +280,11 @@ class SimulationApp:
             processes = SimulationProcesses(root)
             self.processes = processes
             request = deepcopy(self.requested)
+            # Geometry depends on dispatch. Freeze only activation before planning;
+            # force is independent of the nominal squeeze reference.
+            self.planning_config = deepcopy(self.builder.config)
+            self.planning_config.setdefault("mpc", {})["enabled"] = bool(self.mpc_controls.enabled.value)
+            self.mpc_controls.enabled.disabled = True
             self.transition("SETTLING")
 
         def prepare() -> None:
@@ -312,7 +317,7 @@ class SimulationApp:
                         self.transition("PLACEMENT_EDITING" if self.placement_aware else "PLACEMENT_READY")
                         return
                     self.transition("INFERENCE/PLANNING")
-                plan = prepare_plan(self.builder.config, self.args.selector, root, processes, state)
+                plan = prepare_plan(self.planning_config, self.args.selector, root, processes, state)
                 with self.lock:
                     if generation != self.generation:
                         return

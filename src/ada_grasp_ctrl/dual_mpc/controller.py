@@ -58,6 +58,7 @@ class Controller:
         *,
         timestamp: float,
         stage: int | None = None,
+        extended_stage2: bool = False,
     ) -> StepControl:
         """Compute a command from the current state and reference at exactly 10 Hz."""
         if stage != 4:
@@ -73,8 +74,8 @@ class Controller:
                 state, contacts=contacts, contact_forces=forces, current_sum_force=float(forces[:, 0].sum())
             )
             command = (
-                self.policy.scheduled_control(self.runner, state, stage)
-                if stage in (3, 4)
+                self.policy.scheduled_control(self.runner, state, stage, extended_stage2=extended_stage2)
+                if extended_stage2 or stage in (3, 4)
                 else self.policy.control(self.runner, state)
             )
         self._diagnostics = command.diagnostics.copy()

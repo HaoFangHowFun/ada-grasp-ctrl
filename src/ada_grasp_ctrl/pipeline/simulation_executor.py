@@ -132,6 +132,7 @@ class SimulationExecutor:
                 self.scene.robot.directory,
                 dict(full_joint_names=list(self.scene.robot.joint_names), full_positions_rad=self.sim.configuration()),
                 read_json(Path(config["table_plane"])),
+                simulation_planning=True,
             )
             self.planner = PlacementPlanner(self, static)
 
@@ -139,34 +140,22 @@ class SimulationExecutor:
         """Set every active target before the common step and record actual physical state."""
         q = reference(self.plan, stage, elapsed)
         phase = stage["phase"]
-        if self.mpc_running:
-            self.mpc_solve()
-            nominal_q = q.copy()
-            q = self.sim.targets.copy()
-            if self.mpc_target is not None:
-                from ada_grasp_ctrl.mpc.reference import linear_reference
-
-                q[side_slice(self.mpc.side)] = linear_reference(
-                    self.mpc_anchor, self.mpc_target, float(self.sim.data.time) - self.mpc_started, 0.1
-                )
-            if self.mpc.grasp_complete and self.mpc.full_placement:
-                from .mpc_episode import scheduled_stage
-
-                if scheduled_stage(phase) == 3:
-                    block = side_slice(self.mpc.side)
-                    q[block][:6] = nominal_q[block][:6]
-            else:
-                phase = "squeeze" if self.mpc.index >= len(self.mpc.runner.path_approach) else stage["phase"]
+        nominal_q = q.copy()
         with self.lock:
-            for side in self.plan["active_arms"]:
-                self.sim.set_target(q[side_slice(side)], side=side)
-            for side in set(("left", "right")) - set(self.plan["active_arms"]):
-                block = side_slice(side)
-                if not np.array_equal(self.sim.targets[block], self.initial_targets[block]):
-                    raise ValueError("Passive command changed")
-            for _ in range(self.substeps):
+            if not self.mpc_running:
+                for side in self.plan["active_arms"]:
+                    self.sim.set_target(q[side_slice(side)], side=side)
+            for index in range(self.substeps):
                 if self.mpc_running:
                     self.mpc_solve()
+                    self.apply_mpc_command(nominal_q, nominal_tick=index == 0)
+                    q = self.sim.targets.copy()
+                    if not (self.mpc.grasp_complete and self.mpc.full_placement):
+                        phase = "squeeze" if self.mpc.index >= len(self.mpc.runner.path_approach) else stage["phase"]
+                for side in set(("left", "right")) - set(self.plan["active_arms"]):
+                    block = side_slice(side)
+                    if not np.array_equal(self.sim.targets[block], self.initial_targets[block]):
+                        raise ValueError("Passive command changed")
                 self.scene.apply_forces()
                 self.sim.step()
                 if np.any(self.sim.data.warning.number != self.warning_start):
@@ -298,6 +287,36 @@ class SimulationExecutor:
             stream.write(json.dumps(self.latest, allow_nan=False) + "\n")
             return arrived
 
+    def apply_mpc_command(self, nominal: np.ndarray, *, nominal_tick: bool) -> None:
+        """Compose independent 25 Hz arm and 50 Hz MPC targets before physics.
+
+        Five increments each hold for five 4 ms steps. The endpoint is therefore
+        applied for the last 20 ms before the next 10 Hz observation/solve.
+        """
+        from .mpc_episode import scheduled_stage
+
+        if self.mpc_target is None:
+            return
+        steps = round((float(self.sim.data.time) - self.mpc_started) / self.dt)
+        group_steps = round(0.02 / self.dt)
+        increment = min(5, steps // group_steps + 1)
+        command_tick = steps % group_steps == 0 and steps < round(0.1 / self.dt)
+        carry = self.mpc.grasp_complete and self.mpc.full_placement and scheduled_stage(self.mpc_stage["phase"]) == 3
+        if not command_tick and not (carry and nominal_tick):
+            return
+        block = side_slice(self.mpc.side)
+        command = self.sim.targets[block].copy()
+        if command_tick:
+            command = (
+                self.mpc_target.copy()
+                if increment == 5
+                else self.mpc_anchor + (increment / 5) * (self.mpc_target - self.mpc_anchor)
+            )
+        if carry:
+            # The nominal clock owns arms; the MPC clock owns fingers.
+            command[:6] = nominal[block][:6]
+        self.sim.set_target(command, side=self.mpc.side)
+
     def _bounded_mpc_target(self, value: object) -> np.ndarray:
         """Snap solver roundoff to source bounds before interpolation and handoff.
 
@@ -347,10 +366,14 @@ class SimulationExecutor:
             reference=reference(self.plan, self.mpc_stage, now - self.mpc_stage_began + 0.1)[block],
             reference_time=now - self.mpc_stage_began + 0.1,
         )
+        result.setdefault("diagnostics", {}).update(
+            applied_command=self.sim.targets[block].tolist(),
+            measured_configuration=self.sim.configuration()[block].tolist(),
+        )
         self.mpc_records.append(result)
         self.mpc_info.update(self.mpc.info)
         if result["complete"] or (result.get("grasp_complete") and result["command"] is None):
-            self.mpc_held = self.mpc_target[6:].copy()
+            self.mpc_held = self.sim.targets[block][6:].copy()
             self.mpc_info.update(
                 final_reference=self.mpc_target.tolist(), final_command=self.sim.targets[block].tolist()
             )
@@ -373,6 +396,7 @@ class SimulationExecutor:
             self.scene.robot.directory,
             dict(full_joint_names=list(self.scene.robot.joint_names), full_positions_rad=self.sim.configuration()),
             read_json(Path(self.config["table_plane"])),
+            simulation_planning=True,
         )
         self.mpc = Episode(self.scene, self.plan, self.mpc_settings, self.sim.configuration())
         self.mpc_contacts = MuJoCoContactAdapter(
@@ -437,7 +461,9 @@ class SimulationExecutor:
                                 self.mpc_held = self.sim.targets[block][6:].copy()
                             if self.mpc.full_placement and not self.mpc.completed:
                                 if not self.mpc_runtime_stages:
-                                    previous = self.sim.targets[side_slice(self.mpc.side)]
+                                    from .mpc_handoff import simulation_grasp_state
+
+                                    previous, self.mpc_held_geometry = simulation_grasp_state(self)
                                     scheduled = self.plan["schedule"]["stages"]
                                     end = next(i for i, item in enumerate(scheduled) if item["phase"] == "squeeze")
                                     for original in scheduled[end + 1 :]:
@@ -447,12 +473,12 @@ class SimulationExecutor:
                                         self.mpc_runtime_stages[original["phase"]] = adapted
                                         previous = np.asarray(adapted["arms"][self.mpc.side]["positions_rad"])
                                 stage = self.mpc_runtime_stages[stage["phase"]]
-                                if scheduled_stage(stage["phase"]) == 4 and self.mpc.controller.policy.stage == 3:
-                                    # Stage 3 arm targets belong to the executor clock.
-                                    # Do not replay the last solver's stale arm component.
-                                    arm = self.sim.targets[side_slice(self.mpc.side)][:6]
-                                    self.mpc_anchor[:6] = arm
-                                    self.mpc_target[:6] = arm
+                                if scheduled_stage(stage["phase"]) == 4 and self.mpc.controller.policy.stage in (2, 3):
+                                    # An interrupted carry interval ends at the actual command.
+                                    # Keep the solver clock and Stage 4 warm-start lifecycle.
+                                    applied = self.sim.targets[side_slice(self.mpc.side)].copy()
+                                    self.mpc_anchor = self.mpc_target = applied
+                                    self.mpc_started = float(self.sim.data.time)
                             elif self.mpc.full_placement and self.mpc.completed and stage["phase"] == "retreat":
                                 from .mpc_retreat import simulation_retreat
 

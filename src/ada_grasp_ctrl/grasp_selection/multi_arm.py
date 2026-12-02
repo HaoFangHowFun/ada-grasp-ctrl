@@ -128,7 +128,21 @@ def from_right_record(row: dict, provenance: dict, *, side: str = "right", plane
     )
 
 
-def forbidden_contacts(rows: list[dict], active_side: str | list[str], *, phase: str = "pregrasp") -> list[dict]:
+def same_hand_contact(row: dict) -> bool:
+    """Classify using authoritative compiled hand subtrees and side ownership."""
+    bodies = row.get("bodies", [])
+    return bool(
+        len(bodies) == 2
+        and row.get("category") == "within_robot"
+        and len(row.get("sides", [])) == 1
+        and row["sides"][0] in SIDES
+        and set(bodies) <= set(row.get("hand_bodies", []))
+    )
+
+
+def forbidden_contacts(
+    rows: list[dict], active_side: str | list[str], *, phase: str = "pregrasp", simulation_planning: bool = False
+) -> list[dict]:
     """Apply stage-aware hand/object checks and retain other legacy collision gates.
 
     Arm penetration may reach 10 micrometers. Same-hand self and hand/table
@@ -157,6 +171,8 @@ def forbidden_contacts(rows: list[dict], active_side: str | list[str], *, phase:
         raise ValueError(f"Unknown contact-check phase: {phase}")
     rejected = []
     for row in rows:
+        if simulation_planning and same_hand_contact(row):
+            continue
         bodies = set(row["bodies"])
         category = row["category"]
         single_side = len(row["sides"]) == 1 and row["sides"][0] in SIDES
@@ -284,7 +300,12 @@ def select_paired_candidates(
                         robot, q, {s: row["targets"][s][stage]["T_world_hand"] for s in hands}, max_nfev=max_nfev
                     )
                     contacts = sim.check_static_contacts(q)
-                    bad = forbidden_contacts(contacts, ["left", "right"], phase=stage)
+                    bad = forbidden_contacts(
+                        contacts,
+                        ["left", "right"],
+                        phase=stage,
+                        simulation_planning=getattr(sim, "simulation_planning", False),
+                    )
                     attempt["stages"][stage] = dict(ik=diag, contacts=contacts, forbidden_contacts=bad, q56=q.tolist())
                     if bad:
                         raise ValueError(f"{stage}:collision")
@@ -407,7 +428,9 @@ def select_candidates(
                     ):
                         raise ValueError("IK changed the passive robot state")
                     contacts = sim.check_static_contacts(q)
-                    bad = forbidden_contacts(contacts, side, phase=stage)
+                    bad = forbidden_contacts(
+                        contacts, side, phase=stage, simulation_planning=getattr(sim, "simulation_planning", False)
+                    )
                     attempt["stages"][stage] = dict(ik=diag, contacts=contacts, forbidden_contacts=bad, q56=q.tolist())
                     if not diag["accepted"] or bad:
                         attempt["reasons"].append(stage + (":ik_rejected" if not diag["accepted"] else ":collision"))

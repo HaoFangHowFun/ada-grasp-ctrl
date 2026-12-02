@@ -43,8 +43,13 @@ def separating(previous: dict, current: dict) -> bool:
 class PlanningScene:
     """Reuse a compiled physics model with independent MjData; never step live data."""
 
-    def __init__(self, sim: object, side: str | list[str], static: object | None = None) -> None:
+    simulation_planning = False
+
+    def __init__(
+        self, sim: object, side: str | list[str], static: object | None = None, *, simulation_planning: bool = False
+    ) -> None:
         self.sim, self.model, self.robot, self.side, self.static = sim, sim.model, sim.robot, side, static
+        self.simulation_planning = simulation_planning
         self.data = mujoco.MjData(self.model)
         self.proxy = SimpleNamespace(
             model=self.model,
@@ -272,7 +277,14 @@ class PlanningScene:
                 bad.append(dict(category="object_table", pair=pair, distance_m=distance))
         for row, pair in zip(rows, raw_robot):
             if row["category"] != "robot_object":
-                bad.extend(forbidden_contacts([row], self.side, phase="squeeze"))
+                bad.extend(
+                    forbidden_contacts(
+                        [row],
+                        self.side,
+                        phase="squeeze",
+                        simulation_planning=self.simulation_planning and data is self.data,
+                    )
+                )
                 continue
             intended = bool(
                 len(row["sides"]) == 1
@@ -339,7 +351,12 @@ class PlanningScene:
         result.forbidden.extend(self.table_clearance_violations(self.data))
         if self.static is not None:
             result.forbidden.extend(
-                forbidden_contacts(self.static.check_static_contacts(q), self.side, phase="squeeze")
+                forbidden_contacts(
+                    self.static.check_static_contacts(q),
+                    self.side,
+                    phase="squeeze",
+                    simulation_planning=self.simulation_planning,
+                )
             )
         return result
 

@@ -193,6 +193,31 @@ def check_retreat(
     return goal
 
 
+def simulation_grasp_state(executor: object) -> tuple[np.ndarray, np.ndarray]:
+    """Keep measured planning geometry distinct from the applied motor deflection."""
+    from .simulation_planning_state import planning_state
+    from ada_grasp_ctrl.robot_environment.model import side_slice
+
+    measured = planning_state(
+        executor.scene.robot,
+        executor.sim.configuration(),
+        phase="lift",
+        caller="mpc_grasp_handoff",
+        records=executor.result.setdefault("planning_state_adjustments", []),
+    )
+    block = side_slice(executor.mpc.side)
+    applied = executor.sim.targets[block].copy()
+    previous = applied.copy()
+    previous[:6] = measured[block][:6]
+    executor.result["mpc_grasp_handoff"] = dict(
+        measured_q56=measured.tolist(),
+        applied_command=applied.tolist(),
+        planning_geometry="measured",
+        control_hand="last_applied_command",
+    )
+    return previous, measured
+
+
 def simulation_stage(executor: object, stage: dict) -> None:
     """Reuse nominal static checks on each changed simulation carry/release stage."""
     from .placement_execution import check_reference
@@ -201,6 +226,22 @@ def simulation_stage(executor: object, stage: dict) -> None:
     plan = deepcopy(executor.plan)
     plan["schedule"]["stages"] = [stage]
     check_reference(executor.scene.robot, executor.mpc_static, plan, executor.cancel.is_set, checked)
+    if executor.mpc.full_placement and not executor.mpc.completed:
+        # Retain commanded/reference checks above, and use the measured held
+        # snapshot for planning geometry without resetting motor deflection.
+        from ada_grasp_ctrl.robot_environment.model import side_slice
+
+        held = executor.mpc_held_geometry[side_slice(executor.mpc.side)][6:]
+        geometry = deepcopy(plan)
+        measured_stage = geometry["schedule"]["stages"][0]
+        arm = measured_stage["arms"][executor.mpc.side]
+        arm["start_positions_rad"][6:] = held.tolist()
+        arm["positions_rad"][6:] = held.tolist()
+        for point in measured_stage.get("waypoints_rad", []):
+            point[executor.mpc.side][6:] = held.tolist()
+        actual_checks = {}
+        check_reference(executor.scene.robot, executor.mpc_static, geometry, executor.cancel.is_set, actual_checks)
+        checked["measured_held_geometry"] = actual_checks
     if (
         executor.mpc.full_placement
         and executor.mpc.completed
@@ -229,7 +270,7 @@ def simulation_stage(executor: object, stage: dict) -> None:
             records=executor.result.setdefault("planning_state_adjustments", []),
         )
         sim = collision_scene(executor.scene.robot, measured, observation, plane, target["table"])
-        scene = PlanningScene(sim, executor.mpc.side)
+        scene = PlanningScene(sim, executor.mpc.side, simulation_planning=True)
         destination = np.asarray(target["Delta_T"]) @ observation.source_pose
         options = settings(executor.config)
         start = measured.copy()
