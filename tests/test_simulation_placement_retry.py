@@ -17,7 +17,7 @@ from test_phase2_pipeline import FakeRobot, FakeSim, candidate
 
 
 class SimulationRetryTests(unittest.TestCase):
-    def run_selection(self, planner, selector="hierarchical"):
+    def run_selection(self, planner, selector="hierarchical", paired_mode=None, enabled=True, arms=None):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
@@ -43,8 +43,27 @@ class SimulationRetryTests(unittest.TestCase):
         for row in rows:
             row["provenance"].update(generator="right_full", checkpoint="test", metadata="test")
 
+        native = {}
+        if paired_mode:
+            from test_native_paired import paired
+            from ada_grasp_ctrl.pipeline.grasp_models import SOURCE_MODES
+
+            config.update(
+                grasp_model="native_multimode",
+                enabled_arms=arms or ["left", "right"],
+                grasp_mode=paired_mode,
+                mpc=dict(enabled=enabled),
+            )
+            rows = [paired(0.1, 0.1), paired(0.2, 0.2)]
+            for row, name in zip(rows, ("a", "b")):
+                row["candidate_id"] = "both_full:" + name
+            native = dict(
+                availability_scores={s: float(s == "both_full") for s in SOURCE_MODES},
+                ranked_available_modes=["both_full"],
+            )
+
         def infer(*args):
-            write_json(root / "candidates.json", dict(candidates=rows))
+            write_json(root / "candidates.json", dict(candidates=rows, **native))
             return deepcopy(rows)
 
         destination = root / "target"
@@ -124,3 +143,41 @@ class SimulationRetryTests(unittest.TestCase):
         for error in (InterruptedError("canceled"), RuntimeError("solver bug"), ValueError("corrupt state")):
             with self.assertRaisesRegex(type(error), str(error)):
                 self.run_selection(error)
+
+
+class PairedRetryTests(unittest.TestCase):
+    run_selection = SimulationRetryTests.run_selection
+
+    def test_paired_default_and_both_only_retry_without_inference_duplication(self):
+        def plan(engine, chosen, *args):
+            self.assertEqual(chosen["required_arms"], ["left", "right"])
+            if chosen["candidate_id"] == "both_full:a":
+                raise CandidatePlanningFailure("transport", "relative drift")
+            return dict(unique="paired accepted")
+
+        for enabled in (False, True):
+            for mode in ("auto", "both_only"):
+                result, report, engine, inference, planning, bind = self.run_selection(
+                    plan, paired_mode=mode, enabled=enabled
+                )
+                self.assertEqual(result["candidate_id"], "both_full:b")
+                self.assertEqual(result["active_arms"], ["left", "right"])
+                self.assertEqual(report["counts"]["evaluated"], 2)
+                self.assertEqual(report["planning_attempts"][0]["candidate_id"], "both_full:a")
+                self.assertEqual(report["planning_attempts"][0]["stage"], "transport")
+                self.assertEqual(engine.accepted_plan, dict(unique="paired accepted"))
+                inference.assert_called_once()
+                bind.assert_called_once()
+                self.assertGreaterEqual(planning.call_count, 2)
+
+    def test_disabled_side_and_unexpected_paired_planning_errors(self):
+        result, report, _, inference, planning, _ = self.run_selection(
+            AssertionError("disabled pair reached planning"), paired_mode="auto", arms=["right"]
+        )
+        self.assertIsNone(result)
+        self.assertEqual(report["counts"]["evaluated"], 0)
+        planning.assert_not_called()
+        inference.assert_called_once()
+        for error in (InterruptedError("canceled"), RuntimeError("solver bug"), ValueError("bad solver state")):
+            with self.assertRaisesRegex(type(error), str(error)):
+                self.run_selection(error, paired_mode="auto")

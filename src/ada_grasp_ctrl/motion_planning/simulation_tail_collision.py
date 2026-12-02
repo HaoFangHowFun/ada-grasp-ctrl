@@ -1,4 +1,4 @@
-"""Strict active-hand/table planning for the single-arm simulation release tail."""
+"""Strict active-hand/table planning for the active-arm simulation release tail."""
 
 from .failure import CandidatePlanningFailure
 from .placement_collision import NUMERICAL_EPS, ROBOT_TOLERANCE, Observation, PlanningScene
@@ -12,11 +12,11 @@ class SimulationTailScene(PlanningScene):
 
     Only the live boundary's existing geom pairs may temporarily exceed that
     tolerance along an edge, with nonincreasing penetration. Point/goal queries
-    remain strict. This class is instantiated only by single-arm simulation tail
+    remain strict. This class is instantiated only by active-arm simulation tail
     planning; neither controller contacts nor hardware collision policies change.
     """
 
-    def __init__(self, sim: object, side: str) -> None:
+    def __init__(self, sim: object, side: str | list[str]) -> None:
         super().__init__(sim, side, simulation_planning=True)
         self.initial_hand_table = self.observe(sim.data).hand_table.copy()
 
@@ -28,15 +28,21 @@ class SimulationTailScene(PlanningScene):
         result.forbidden = [
             row
             for row in result.forbidden
-            if not (row.get("category") == "robot_table" and row.get("sides") == [self.side] and row.get("hand_bodies"))
+            if not (
+                row.get("category") == "robot_table"
+                and len(row.get("sides", [])) == 1
+                and row["sides"][0] in self.sides
+                and row.get("hand_bodies")
+            )
         ]
         for contact in data.contact:
             geoms = tuple(sorted(int(g) for g in contact.geom))
             bodies = [int(self.model.geom_bodyid[g]) for g in geoms]
             labels = [self.sim.body_labels[b] for b in bodies]
-            if set(labels) != {self.side, "table"}:
+            active = set(labels) & set(self.sides)
+            if "table" not in labels or not active:
                 continue
-            hand = bodies[labels.index(self.side)]
+            hand = bodies[labels.index(next(iter(active)))]
             if hand not in self.sim.hand_body_ids:
                 continue
             distance = float(contact.dist)

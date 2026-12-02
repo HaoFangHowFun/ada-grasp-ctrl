@@ -14,12 +14,14 @@ from ada_grasp_ctrl.robot_environment.model import DualArmModel, side_slice
 
 
 class Scene:
-    """Six-dimensional collision fixture exercising the real edge policy and RRT."""
+    """Single/paired collision fixture exercising the real edge policy and RRT."""
 
     def __init__(self, side, obstacle="none"):
         self.robot = object.__new__(DualArmModel)
         self.robot.limits = np.tile([-2.0, 2.0], (56, 1))
-        self.sides, self.arm, self.queries = [side], side_slice(side, True), 0
+        self.sides = [side] if isinstance(side, str) else list(side)
+        self.arm = np.concatenate([np.arange(56)[side_slice(s, True)] for s in self.sides])
+        self.queries = 0
         self.obstacle, self.mode = obstacle, "grasp"
 
     def configure(self, fixed, mode, pose, **kwargs):
@@ -95,6 +97,44 @@ class RuntimeRetreatTests(unittest.TestCase):
             self.run_path(canceled=lambda: True)
         with self.assertRaisesRegex(CandidatePlanningFailure, "timeout"):
             self.run_path(obstacle="barrier", timeout=0.01)
+
+    def test_paired_return_uses_checked_rrt_without_cartesian_lift(self):
+        arms = np.r_[0:6, 28:34]
+        fingers = np.r_[6:28, 34:56]
+        measured = np.zeros(56)
+        measured[fingers] = 0.01
+        command = np.zeros(56)
+        command[[0, 28]] = -0.01
+        initial = np.full(56, 0.2)
+        initial[arms] = 0.0
+        initial[[0, 28]] = 1.0
+        for obstacle, method in (("none", "direct"), ("wall", "rrt_connect")):
+            with self.subTest(obstacle=obstacle):
+                # This model has no FK/IK data: returning must use joint-space planning.
+                scene = Scene(["left", "right"], obstacle)
+                stage, report = runtime_retreat(
+                    scene, measured, command, initial, np.eye(4), settings({}), lambda: False
+                )
+                self.assertEqual(report["method"], method)
+                self.assertNotIn("retreat_lift", report)
+                self.assertEqual(set(stage["arms"]), {"left", "right"})
+                self.assertEqual(stage["completion"], "arrival")
+                path = np.asarray(report["execution_path_q56"])
+                np.testing.assert_array_equal(path[0], command)
+                np.testing.assert_array_equal(path[-1, arms], initial[arms])
+                np.testing.assert_array_equal(path[:, fingers], 0.0)
+                for side in scene.sides:
+                    self.assertEqual(stage["arms"][side]["start_positions_rad"], command[side_slice(side)].tolist())
+        with self.assertRaises(CandidatePlanningFailure):
+            runtime_retreat(
+                Scene(["left", "right"], "impossible"),
+                measured,
+                command,
+                initial,
+                np.eye(4),
+                settings({}),
+                lambda: False,
+            )
 
     def test_hardware_retiming_and_packet_immutable(self):
         from test_timed_trajectory import placement_packet

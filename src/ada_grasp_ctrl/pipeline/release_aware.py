@@ -1,4 +1,4 @@
-"""Direct-first release with a bounded local, forward-only seven-dimensional RRT."""
+"""Direct-first release with bounded arm search and one forward-only opening progress."""
 
 import time
 from typing import Callable, Iterator
@@ -16,17 +16,16 @@ from .simulation_planning_state import planning_state
 
 
 class ReleaseGuide:
-    """Decode six arm joints and monotone progress along the original two finger targets."""
+    """Decode active arm joints and common progress along the original two finger targets."""
 
     def __init__(self, scene: object, start: np.ndarray, grasp: np.ndarray) -> None:
         self.scene = scene
         self.start = scene.robot.configuration(start)
-        self.arm = side_slice(scene.sides[0], True)
-        block = side_slice(scene.sides[0])
-        self.fingers = slice(block.start + 6, block.stop)
+        self.arm = np.concatenate([np.arange(56)[side_slice(s, True)] for s in scene.sides])
+        self.fingers = np.concatenate([np.arange(56)[side_slice(s)][6:] for s in scene.sides])
         self.middle = np.asarray(grasp, dtype=float)
-        if self.middle.shape != (22,) or not np.isfinite(self.middle).all():
-            raise ValueError("Expected 22 finite Release 1 finger joints")
+        if self.middle.shape != (len(self.fingers),) or not np.isfinite(self.middle).all():
+            raise ValueError("Expected finite Release 1 joints for every active hand")
         for alpha in (0.0, 0.5, 1.0):
             self.decode(np.r_[self.start[self.arm], alpha])
         travel = np.abs(self.middle - self.start[self.fingers]) + np.abs(self.middle)
@@ -35,10 +34,10 @@ class ReleaseGuide:
     def decode(self, x: np.ndarray) -> np.ndarray:
         """Retain exact endpoints and all passive joints; reject malformed reduced states."""
         x = np.asarray(x, dtype=float)
-        if x.shape != (7,) or not np.isfinite(x).all() or not 0 <= x[-1] <= 1:
+        if x.shape != (len(self.arm) + 1,) or not np.isfinite(x).all() or not 0 <= x[-1] <= 1:
             raise ValueError("Invalid reduced release state")
         q, alpha = self.start.copy(), float(x[-1])
-        q[self.arm] = x[:6]
+        q[self.arm] = x[:-1]
         q[self.fingers] = (
             (1 - 2 * alpha) * self.start[self.fingers] + 2 * alpha * self.middle
             if alpha <= 0.5
@@ -87,7 +86,12 @@ def reduced_search(
         deadline=deadline,
         canceled=canceled,
     )
-    report.update(method="forward_directed_rrt_7d", alpha_metric_scale=guide.scale, goal_attempts=[], iterations=0)
+    report.update(
+        method=f"forward_directed_rrt_{len(guide.arm) + 1}d",
+        alpha_metric_scale=guide.scale,
+        goal_attempts=[],
+        iterations=0,
+    )
     wrist = scene.robot.fk(guide.start, scene.sides[0])
     normal = np.asarray(normal, dtype=float)
     if normal.shape != (3,) or not np.isfinite(normal).all() or np.linalg.norm(normal) < 1e-10:
@@ -100,14 +104,37 @@ def reduced_search(
     goals, solution = [], None
 
     def nearby() -> Iterator[tuple[float, int, np.ndarray]]:
-        yield 0.0, 0, guide.decode(np.r_[start[:6], 1.0])
+        yield 0.0, 0, guide.decode(np.r_[start[:-1], 1.0])
         for mm in range(10, 51, 10):
             for index, direction in enumerate(directions):
                 policy.guard()
-                pose = wrist.copy()
-                pose[:3, 3] += mm / 1000 * direction
-                seed = guide.decode(np.r_[start[:6], 1.0])
-                q, ik = scene.robot.solve_arm_ik(seed, scene.sides[0], pose)
+                seed = guide.decode(np.r_[start[:-1], 1.0])
+                poses = {}
+                for side in scene.sides:
+                    pose = scene.robot.fk(guide.start, side)
+                    vector = direction
+                    if index:
+                        outward_side = pose[:3, 3] - scene.pose[:3, 3]
+                        vector = (
+                            outward_side / np.linalg.norm(outward_side)
+                            if np.linalg.norm(outward_side) > 1e-10
+                            else normal
+                        )
+                    pose[:3, 3] += mm / 1000 * vector
+                    poses[side] = pose
+                if len(scene.sides) == 1:
+                    q, ik = scene.robot.solve_arm_ik(seed, scene.sides[0], poses[scene.sides[0]])
+                else:
+                    from .bimanual_placement import solve_waypoint
+
+                    try:
+                        q, diagnostics = solve_waypoint(
+                            scene.robot, seed, poses, canceled, deadline=deadline, propagate_errors=True
+                        )
+                    except CandidatePlanningFailure as error:
+                        report["goal_attempts"].append(dict(offset_mm=mm, direction_index=index, reason=error.reason))
+                        continue
+                    ik = dict(accepted=True, arms=diagnostics)
                 policy.guard()
                 record = dict(offset_mm=mm, direction_index=index, ik=ik, accepted=False)
                 report["goal_attempts"].append(record)
@@ -137,12 +164,12 @@ def reduced_search(
             goals.append(goal)
             if guide.edge(start, goal, policy):
                 solution = [start, goal]
-                report["method"] = "direct_coordinated_7d"
+                report["method"] = f"direct_coordinated_{len(guide.arm) + 1}d"
                 break
         if solution is None and goals:
             rng = np.random.default_rng(options["seed"])
             nodes, parents = [start], [-1]
-            scale = np.r_[np.ones(6), guide.scale]
+            scale = np.r_[np.ones(len(guide.arm)), guide.scale]
             bounds = scene.robot.limits[guide.arm]
             for iteration in range(options["max_iterations"]):
                 policy.guard()
@@ -212,9 +239,9 @@ def runtime_release(
 ) -> list[dict]:
     """Validate the actual boundary and both old transitions before considering a search."""
     began = time.monotonic()
-    robot, side = scene.robot, scene.sides[0]
+    robot, sides = scene.robot, scene.sides
     measured, commanded = map(robot.configuration, (measured, commanded))
-    block = side_slice(side)
+    block = np.concatenate([np.arange(56)[side_slice(s)] for s in sides])
     # Retain the last bounded command as the executable boundary, checking the
     # measured-to-command connector under both passive geometries first.
     start = measured.copy()
@@ -269,7 +296,7 @@ def runtime_release(
             for a, b in zip(checked, checked[1:]):
                 transition(scene, a, b, options, canceled)
         stage = planned_stage(
-            side,
+            sides,
             phase,
             execution,
             cursor,
@@ -287,7 +314,7 @@ def runtime_release(
 
 def simulation_release(executor: object) -> list[dict]:
     """Use actual placed-object geometry in isolated buffers, without changing physics."""
-    scene = SimulationTailScene(executor.sim, executor.plan["active_arms"][0])
+    scene = SimulationTailScene(executor.sim, executor.plan["active_arms"])
     measured = planning_state(
         executor.scene.robot,
         executor.sim.configuration(),

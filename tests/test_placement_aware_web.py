@@ -117,6 +117,53 @@ class PlacementAwareWebTests(unittest.TestCase):
                         )
                     ),
                 )
+            if getattr(self, "checked_paired", False):
+                from test_dual_mujoco_simulation import idle_reference
+                from ada_grasp_ctrl.pipeline.placement_schedule import PHASES, parameters, planned_stage
+                from ada_grasp_ctrl.pipeline.simulation_placement import POLICY, PENDING
+                from ada_grasp_ctrl.robot_environment.model import side_slice
+
+                sides = ["left", "right"]
+                stages, cursor = [], 0.0
+                for phase in PHASES[:9]:
+                    stage = planned_stage(
+                        sides,
+                        phase,
+                        [q, q],
+                        cursor,
+                        fixed_duration=0.5 if phase == "settle" else None,
+                        dwell=0.0 if phase in ("place", "settle") else 0.3,
+                    )
+                    stages.append(stage)
+                    cursor = stage["settled_time"]
+                plan = idle_reference(app.scene, sides)
+                plan.update(
+                    workflow="grasp_to_place",
+                    runtime_tail=POLICY,
+                    pending_segments=PENDING.copy(),
+                    execution_mode="both_full",
+                    source_mode="both_full",
+                    stage_completion="timed",
+                    execution_phases=list(PHASES[:9]),
+                    nominal_endpoints={p: q for p in PHASES[:9]},
+                    accepted_place_q56=q,
+                    target=target,
+                    target_revision=target["target_revision"],
+                    target_sha256=target["target_sha256"],
+                    preparation_s=0.1,
+                    release_grasp_fingers=[v for side in sides for v in q[side_slice(side)][6:]],
+                    T_world_hand_source_held={side: engine.robot.fk(np.array(q), side).tolist() for side in sides},
+                    schedule=dict(
+                        active_arms=sides,
+                        stages=stages,
+                        parameters=parameters({}),
+                        end_time=cursor,
+                        retreat_policy="initial_arm_rrt_connect",
+                    ),
+                    label="Synthetic checked paired UI contract; no physical grasp evidence",
+                )
+                engine.accepted_plan = plan
+                write_json(destination / "simulation_plan.json", plan)
             write_json(destination / "placement_endpoint_preview.json", result)
             return result
 
@@ -304,6 +351,49 @@ class PlacementAwareWebTests(unittest.TestCase):
                 self.assertTrue(app.object_handle.visible)
                 self.assertFalse(app.panel.cloud.visible)
                 owner = app.executor
+                self.reset_scene(root)
+                self.assertTrue(owner.cancel.is_set())
+                self.assertEqual(app.state, "EDITING")
+
+    def test_default_paired_cached_review_mpc_dispatch_edit_and_reset(self):
+        self.checked_paired = self.paired = self.placement_execute = True
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with (
+                self.viewer(root) as app,
+                patch(
+                    "ada_grasp_ctrl.placement.target_ui.prepare_execution",
+                    side_effect=AssertionError("Replanned cached branch"),
+                ),
+            ):
+                self.confirm_scene(root, "PLACEMENT_EDITING")
+                self.wait_for(lambda: "Confirm Placement Target" in self.gui)
+                self.release.set()
+                self.update("Confirm Placement Target", True)
+                self.wait_for(lambda: app.state in ("PREVIEW_READY", "PLACEMENT_ERROR"))
+                self.assertEqual(app.state, "PREVIEW_READY", app.status.content)
+                self.assertIs(app.plan, app.panel.engine.accepted_plan)
+                self.assertEqual(app.plan["active_arms"], ["left", "right"])
+                self.assertEqual(app.plan["execution_phases"][-1], "settle")
+                initial = app.scene.sim.data.qpos.copy()
+                for phase in app.plan["execution_phases"]:
+                    self.update("Phase", phase)
+                    self.wait_for(lambda: app.phase.value == phase)
+                    np.testing.assert_array_equal(app.scene.sim.data.qpos, initial)
+                # Requested MPC remains visible; the paired episode is explicitly nominal.
+                app.mpc_controls.enabled.value = True
+                app.mpc_controls.preview(app.plan)
+                self.assertIn("bimanual_nominal", app.mpc_controls.status.content)
+                self.update("Destination X (m)", 0.43)
+                self.wait_for(lambda: app.state == "PLACEMENT_EDITING")
+                self.assertIsNone(app.plan)
+                self.update("Confirm Placement Target", True)
+                self.wait_for(lambda: app.state == "PREVIEW_READY")
+                self.update("Execute Grasp-to-Place", True)
+                self.wait_for(lambda: app.state == "EXECUTING")
+                owner = app.executor
+                self.assertFalse(owner.mpc_info["active"])
+                self.assertEqual(owner.mpc_info["reason"], "bimanual_nominal")
                 self.reset_scene(root)
                 self.assertTrue(owner.cancel.is_set())
                 self.assertEqual(app.state, "EDITING")

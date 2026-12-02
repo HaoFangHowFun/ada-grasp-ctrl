@@ -160,6 +160,8 @@ class PlacementGate:
                     if diagnostic["accepted"] and not any(np.allclose(q[arm], b[0]) for b in branches[side]):
                         branches[side].append((q[arm].copy(), diagnostic, index))
                 except (ValueError, RuntimeError) as error:
+                    if self.simulation_branches:
+                        raise
                     attempts.append(dict(side=side, seed_index=index, error=str(error)))
         valid, combined = [], []
         for left, right in product(branches["left"], branches["right"]):
@@ -190,6 +192,16 @@ class PlacementGate:
             target_sha256=self.target["target_sha256"],
         )
         if valid:
-            _, q, diagnostic = min(valid, key=lambda item: item[0])
+            if self.simulation_branches:
+                from ada_grasp_ctrl.robot_environment.posture import branch_score
+
+                valid.sort(key=lambda item: sum(branch_score(self.robot, item[1], held, s) for s in sides))
+                result["feasible_branches"] = [
+                    dict(q56=q.tolist(), ik=diagnostic, seed_index=i) for i, (_, q, diagnostic) in enumerate(valid)
+                ]
+                _, q, diagnostic = valid[0]
+                result["seed_index"] = 0
+            else:
+                _, q, diagnostic = min(valid, key=lambda item: item[0])
             result.update(q56=q.tolist(), ik=diagnostic)
         return result

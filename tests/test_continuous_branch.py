@@ -79,6 +79,8 @@ class ForwardBranchTests(unittest.TestCase):
         fixture = approach_tests.SimulationApproachTests()
         self.addCleanup(fixture.doCleanups)
         plan, _, _ = fixture.prepare(flipped=True)
+        # Real forward-carry reports retain tuple geom pairs before JSON serialization.
+        plan["planning_reports"].append(dict(segment="transport", allowed_pairs=[(97, 147), (99, 147)]))
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "object").mkdir()
@@ -97,6 +99,10 @@ class ForwardBranchTests(unittest.TestCase):
             )
             bound = bind_plan(engine, plan, endpoint, root)
             verify_plan(bound)
+            saved = json.loads((root / "simulation_plan.json").read_text())
+            self.assertEqual(bound, saved)  # Execute compares the entire reviewed plan.
+            self.assertEqual(bound["planning_reports"][-1]["allowed_pairs"], [[97, 147], [99, 147]])
+            self.assertEqual(plan["planning_reports"][-1]["allowed_pairs"], [(97, 147), (99, 147)])
             selection = json.loads((root / "placement_selection_report.json").read_text())
             preview = json.loads((root / "placement_endpoint_preview.json").read_text())
             self.assertEqual(selection["selected"]["placement"]["q56"], bound["accepted_place_q56"])
@@ -107,6 +113,9 @@ class ForwardBranchTests(unittest.TestCase):
                 self.assertEqual(bound["references"][str(root / name)], file_hash(root / name))
             self.assertEqual(endpoint["place_q56"], [99] * 56)
             self.assertFalse(plan["references"])
+            (root / "placement_endpoint_preview.json").write_text("{}")
+            with self.assertRaisesRegex(ValueError, "Stale reviewed source"):
+                verify_plan(bound)
 
 
 if __name__ == "__main__":

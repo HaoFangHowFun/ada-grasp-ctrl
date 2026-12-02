@@ -47,13 +47,22 @@ def main() -> None:
     parser.add_argument("--planning-only", action="store_true")
     parser.add_argument("--release-geometry", action="store_true")
     parser.add_argument("--retry", action="store_true")
+    parser.add_argument("--grasp-mode", choices=("auto", "both_only"))
     parser.add_argument("--use-plan", type=Path, help="Execute a previously checked new plan without planning it again")
     args = parser.parse_args()
     sys.meta_path.insert(0, NoROS())
     output, original = args.output.resolve(), args.target.resolve()
     output.mkdir(parents=True, exist_ok=False)
-    endpoint = read_json(original / "placement_endpoint_preview.json")
-    source = next(Path(p).parent for p in endpoint["references"] if Path(p).name == "settled_state.npz")
+    endpoint_path = original / "placement_endpoint_preview.json"
+    endpoint = read_json(endpoint_path) if endpoint_path.exists() else None
+    if endpoint is None and not (args.retry or args.use_plan):
+        raise ValueError("A rejected source target requires --retry")
+    source = (
+        next(Path(p).parent for p in endpoint["references"] if Path(p).name == "settled_state.npz")
+        if endpoint
+        else original.parent.parent
+    )
+    target = read_json(original / "placement_target.json")
     scene = ObjectScene(yaml.safe_load((source / "scene_config.yaml").read_text()), output)
     sim = scene.sim
     with np.load(source / "settled_state.npz", allow_pickle=False) as snapshot:
@@ -69,6 +78,8 @@ def main() -> None:
     )
     if effective is not None:
         config = yaml.safe_load(effective.read_text())
+    if args.grasp_mode:
+        config["grasp_mode"] = args.grasp_mode
     state = read_json(source / "robot_state.json")
     robot, static = live_scene(Path(config["robot_snapshot"]), state, read_json(Path(config["table_plane"])))
     selection = read_json(original / "placement_selection_report.json")
@@ -88,8 +99,8 @@ def main() -> None:
     case = dict(
         source=str(source),
         original_target=str(original),
-        candidate_id=chosen["candidate_id"],
-        seed_index=chosen["seed_index"],
+        candidate_id=chosen["candidate_id"] if chosen else None,
+        seed_index=chosen["seed_index"] if chosen else None,
         mpc=args.mpc,
         target_force_n=force,
         evidence="nominal_boundary_geometry"
@@ -98,6 +109,21 @@ def main() -> None:
         if args.planning_only
         else "physics",
     )
+    case["input_hashes"] = {
+        str(p): file_hash(p)
+        for p in [
+            original / "placement_target.json",
+            original / "placement_selection_report.json",
+            source / "scene_config.yaml",
+            source / "settled_state.npz",
+            source / "robot_state.json",
+            source / "simulation_candidates.json",
+            source / "candidates.json",
+            source / "object/object.npz",
+            *([effective] if effective else []),
+        ]
+    }
+    case["grasp_mode"] = config.get("grasp_mode", "auto")
     write_json(output / "case.json", case)
     try:
         if args.release_geometry:
@@ -124,7 +150,8 @@ def main() -> None:
                 write_json(output / "release_geometry.json", jsonable(report))
             return
         for name in ("placement_target.json", "placement_endpoint_preview.json", "placement_selection_report.json"):
-            shutil.copy2(original / name, output / name)
+            if (original / name).exists():
+                shutil.copy2(original / name, output / name)
         if args.use_plan:
             plan = read_json(args.use_plan)
             write_json(output / "simulation_plan.json", plan)
@@ -132,7 +159,7 @@ def main() -> None:
             preview = PlacementPreview(config, "hierarchical", source, state, None)
             preview.rows = read_json(source / "simulation_candidates.json")["candidates"]
             preview.native = read_json(source / "candidates.json")
-            result = preview.prepare(endpoint["target"], output, lambda: False, sim=sim)
+            result = preview.prepare(target, output, lambda: False, sim=sim)
             if result is None:
                 raise ValueError("No motion-feasible branch in saved candidate set")
             plan = preview.accepted_plan
@@ -145,6 +172,13 @@ def main() -> None:
             plan_source=str(args.use_plan) if args.use_plan else str(output / "simulation_plan.json"),
             effective_config=str(effective),
         )
+        write_json(output / "case.json", case)
+        from ada_grasp_ctrl.pipeline.mpc_episode import validate_execution, settings as mpc_settings
+
+        case["dispatch"] = {
+            str(enabled): validate_execution(plan, mpc_settings(config, dict(enabled=enabled)))
+            for enabled in (False, True)
+        }
         write_json(output / "case.json", case)
         if args.planning_only:
             return

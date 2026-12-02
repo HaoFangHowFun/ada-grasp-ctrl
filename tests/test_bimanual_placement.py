@@ -51,8 +51,6 @@ class PairedPlacementTests(unittest.TestCase):
             "simulation",
             "--placement-aware",
             "--placement-execute",
-            "--placement-planner",
-            "rrt_connect",
             "--selector",
             "hierarchical",
             "--grasp-model",
@@ -61,8 +59,8 @@ class PairedPlacementTests(unittest.TestCase):
             "/tmp/unused-paired-cli-test",
         ]
         with patch("ada_grasp_ctrl.pipeline.simulation_ui.run_simulation", return_value=0) as run:
-            for mode in ("auto", "both_only"):
-                self.assertEqual(dual_runner.main([*base, "--arms", mode]), 0)
+            for extra, mode in (([], "auto"), ([], "both_only"), (["--placement-planner", "rrt_connect"], "both_only")):
+                self.assertEqual(dual_runner.main([*base, *extra, "--arms", mode]), 0)
                 config = run.call_args.args[1]
                 self.assertEqual(config["grasp_mode"], mode)
                 self.assertEqual(config["enabled_arms"], ["left", "right"])
@@ -311,6 +309,285 @@ class PairedGeometryTests(unittest.TestCase):
             checker.query(q)
             np.testing.assert_allclose(checker.body_pose(checker.data, checker.object_body), shared, atol=1e-12)
             np.testing.assert_array_equal(scene.sim.data.qpos, before)
+
+
+class CheckedPairedTests(unittest.TestCase):
+    """Exercise the default adapter, without claiming analytical fixtures grasp objects."""
+
+    def prepare(self, obstacle=None, flipped=False):
+        from test_nominal_hardware_placement import NominalScene, target_fixture, winner
+        from ada_grasp_ctrl.pipeline.simulation_placement import prepare_branch
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        obs, geometry, session = target_fixture(temp.name)
+        target = geometry.resolve(session, [0.02, 0.01], 1)
+        scene = NominalScene(["left", "right"])
+        scene.pose = obs.source_pose
+        fk = scene.robot.fk
+
+        def frames(q, side, frame=None):
+            q = q.copy()
+            if flipped:
+                q[side_slice(side).start + 5] = 0
+            return fk(q, side) if frame is None else np.eye(4)
+
+        scene.robot.fk = frames
+        selected = winner(scene.sides, target)
+        selected.update(selected_side="both", seed_index=0, candidate=paired())
+        selected["candidate"]["candidate_id"] = selected["candidate_id"]
+        for phase, x in (("pregrasp", 0.07), ("grasp", 0.08), ("squeeze", 0.09)):
+            for side, factor in (("left", 1), ("right", 2)):
+                selected["stages"][phase]["q56"][side_slice(side).start] = x * factor
+                selected["stages"][phase]["q56"][side_slice(side).start + 6 : side_slice(side).stop] = [
+                    {"pregrasp": 0.1, "grasp": 0.2, "squeeze": 0.3}[phase]
+                ] * 22
+                if flipped:
+                    selected["stages"][phase]["q56"][side_slice(side).start + 5] = 0.2
+        held = np.asarray(selected["stages"]["squeeze"]["q56"])
+        selected["placement"].update(
+            T_world_hand_source_held={s: frames(held, s).tolist() for s in scene.sides},
+            T_world_hand_place={s: (np.asarray(target["Delta_T"]) @ frames(held, s)).tolist() for s in scene.sides},
+        )
+        engine = SimpleNamespace(
+            robot=scene.robot,
+            static=FakeSim(),
+            state=dict(full_positions_rad=[0.0] * 56),
+            config=dict(above_object_open_hand=True, above_object_hand_factor=1.5, simulation={}),
+            source_hash="fixture",
+        )
+        samples = []
+
+        def query(q):
+            scene.queries += 1
+            samples.append((scene.mode, q.copy(), scene.object_path_pose))
+            bad = obstacle == "connector" and scene.mode == "pregrasp" and 0.04 < q[34] < 0.08
+            bad |= obstacle == "carry" and scene.mode == "carry"
+            return Observation({}, {}, [dict(category="inter_robot")] if bad else [])
+
+        scene.query = query
+        with patch("ada_grasp_ctrl.pipeline.paired_simulation_placement.PlanningScene", return_value=scene):
+            plan = prepare_branch(engine, selected, target, object(), lambda: False)
+        return plan, scene, samples
+
+    def test_prefix_adopts_both_branches_and_preserves_shared_geometry(self):
+        from ada_grasp_ctrl.pipeline.simulation_plan import verify_plan, preview
+        from ada_grasp_ctrl.pipeline.placement_execution import preview_points
+        from ada_grasp_ctrl.pipeline.mpc_episode import validate_execution, settings as mpc_settings
+
+        plan, scene, samples = self.prepare(flipped=True)
+        verify_plan(plan)
+        for phase in ("pregrasp", "grasp", "squeeze", "place"):
+            self.assertEqual(plan["nominal_endpoints"][phase][5], 0)
+            self.assertEqual(plan["nominal_endpoints"][phase][33], 0)
+        for stage in plan["schedule"]["stages"]:
+            self.assertEqual(set(stage["arms"]), {"left", "right"})
+            self.assertEqual(stage["required_durations_s"]["left"], stage["required_durations_s"]["right"])
+        for mode, q, _ in samples:
+            if mode == "approach":
+                self.assertAlmostEqual(q[28], 2 * q[0], places=8)
+        for report in plan["planning_reports"]:
+            if report.get("maximum_relative_wrist_residual"):
+                self.assertLess(report["maximum_relative_wrist_residual"]["position_m"], 0.001)
+        for side in plan["active_arms"]:
+            place = plan["resolved_branch"]["placement"]
+            np.testing.assert_allclose(
+                place["T_world_hand_place"][side],
+                np.asarray(plan["target"]["Delta_T"]) @ np.asarray(place["T_world_hand_source_held"][side]),
+            )
+        q = preview(plan, 100)
+        np.testing.assert_allclose(q, plan["accepted_place_q56"])
+        preview_points(plan, scene.robot, np.zeros((2, 3)), q, "place")
+        for enabled in (False, True):
+            info = validate_execution(plan, mpc_settings({}, dict(enabled=enabled)))
+            self.assertFalse(info["active"])
+            if enabled:
+                self.assertEqual(info["reason"], "bimanual_nominal")
+        broken = deepcopy(plan)
+        broken["schedule"]["stages"][5]["waypoints_rad"][-1]["right"][6] += 0.01
+        with self.assertRaisesRegex(ValueError, "held fingers"):
+            verify_plan(broken)
+
+    def test_forbidden_joint_connector_and_carry_fail_without_fallback(self):
+        from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
+
+        for obstacle in ("connector", "carry"):
+            with self.assertRaises(CandidatePlanningFailure):
+                self.prepare(obstacle=obstacle)
+
+    def test_paired_release_and_retreat_use_measured_state_and_full_commands(self):
+        from test_nominal_hardware_placement import NominalScene
+        from ada_grasp_ctrl.pipeline.release_aware import runtime_release
+        from ada_grasp_ctrl.pipeline.mpc_retreat import runtime_retreat
+        from ada_grasp_ctrl.pipeline.placement_schedule import parameters
+
+        scene = NominalScene(["left", "right"])
+        fk = scene.robot.fk
+        scene.robot.fk = lambda q, s, frame=None: fk(q, s) if frame is None else np.eye(4)
+        measured, command = np.zeros(56), np.zeros(56)
+        measured[np.r_[6:28, 34:56]] = 0.09
+        command[np.r_[6:28, 34:56]] = 0.1
+        report = {}
+        stages = runtime_release(
+            scene,
+            measured,
+            command,
+            np.full(44, 0.05),
+            np.eye(4),
+            np.array([0.0, 0.0, 1.0]),
+            settings({}),
+            parameters({}),
+            lambda: False,
+            report,
+        )
+        self.assertEqual([s["duration_s"] for s in stages], [0.5, 1.0])
+        self.assertEqual(report["measured_start_q56"], measured.tolist())
+        for stage in stages:
+            self.assertEqual(set(stage["arms"]), {"left", "right"})
+        stage, report = runtime_retreat(
+            scene,
+            np.zeros(56),
+            np.zeros(56),
+            np.zeros(56),
+            np.eye(4),
+            settings({}),
+            lambda: False,
+        )
+        self.assertEqual(set(stage["arms"]), {"left", "right"})
+        self.assertEqual(report["goal_q56"], [0.0] * 56)
+        self.assertNotIn("retreat_lift", report)
+        self.assertTrue(all(attachment is None for _, _, attachment in scene.history))
+
+    def test_paired_coordinated_release_uses_one_monotone_opening_progress(self):
+        from test_nominal_hardware_placement import NominalScene
+        from ada_grasp_ctrl.pipeline.release_aware import runtime_release
+        from ada_grasp_ctrl.pipeline.placement_schedule import parameters
+
+        scene = NominalScene(["left", "right"])
+        start = np.zeros(56)
+        start[np.r_[6:28, 34:56]] = 0.8
+
+        def query(q):
+            scene.queries += 1
+            blocked = any(
+                q[offset + 2] < depth * (1 - q[offset + 6] / 0.8) - 1e-9 for offset, depth in ((0, 0.018), (28, 0.027))
+            )
+            return Observation({}, {}, [dict(category="robot_table")] if blocked else [])
+
+        scene.query = query
+        report = {}
+        stages = runtime_release(
+            scene,
+            start,
+            start,
+            np.full(44, 0.4),
+            np.eye(4),
+            np.array([0.0, 0.0, 1.0]),
+            settings({}),
+            parameters({}),
+            lambda: False,
+            report,
+        )
+        self.assertEqual(report["method"], "direct_coordinated_13d")
+        self.assertEqual(report["alpha"], [0.0, 0.5, 1.0])
+        for point in report["path_q56"]:
+            np.testing.assert_array_equal(point[6:28], point[34:56])
+        self.assertEqual(set(stages[-1]["arms"]), {"left", "right"})
+        self.assertGreaterEqual(report["path_q56"][-1][2], 0.027)
+        self.assertGreaterEqual(report["path_q56"][-1][30], 0.027)
+
+    def test_cartesian_collision_uses_checked_twelve_dof_rrt_and_propagates_cancel(self):
+        from test_nominal_hardware_placement import NominalScene
+        from ada_grasp_ctrl.pipeline.cartesian_approach import approach_path
+
+        scene = NominalScene(["left", "right"])
+        fk = scene.robot.fk
+        scene.robot.fk = lambda q, s, frame=None: fk(q, s) if frame is None else np.eye(4)
+        start, goal = np.zeros(56), np.zeros(56)
+        goal[0], goal[28] = 0.07, 0.14
+        scene.configure(start, "approach", np.eye(4))
+        samples = []
+
+        def query(q):
+            scene.queries += 1
+            samples.append(q.copy())
+            bad = 0.02 < q[0] < 0.05 and abs(q[1]) < 0.02
+            return Observation({}, {}, [dict(category="inter_robot")] if bad else [])
+
+        scene.query = query
+        path, report = approach_path(scene, FakeSim(), goal, settings({}), lambda: False)
+        self.assertEqual(report["method"], "rrt_connect")
+        self.assertEqual(report["status"], "success")
+        np.testing.assert_array_equal(path[-1], goal)
+        self.assertGreater(len(samples), len(path))
+        self.assertFalse(report.get("fallback_applied", False))
+        with self.assertRaises(InterruptedError):
+            approach_path(scene, FakeSim(), goal, settings({}), lambda: True)
+        scene.query = lambda q: Observation({}, {}, [dict(category="inter_robot")])
+        path, report = approach_path(scene, FakeSim(), goal, settings({}), lambda: False)
+        self.assertFalse(path)
+        self.assertNotEqual(report["status"], "success")
+
+    def test_relative_drift_on_executable_connector_is_rejected(self):
+        from test_nominal_hardware_placement import NominalScene
+        from ada_grasp_ctrl.pipeline.nominal_placement import paired_path, check_paired_connectors
+        from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
+
+        scene = NominalScene(["left", "right"])
+        start, goal = np.zeros(56), np.eye(4)
+        goal[0, 3] = 0.01
+        scene.configure(start, "carry", np.eye(4), attachment=np.eye(4))
+        attachments = {s: np.eye(4) for s in scene.sides}
+        path, report = paired_path(scene, start, np.eye(4), goal, attachments, settings({}), lambda: False)
+        self.assertLess(report["maximum_relative_wrist_residual"]["position_m"], 0.001)
+        path[-1][28] += 0.003
+        with self.assertRaisesRegex(CandidatePlanningFailure, "reference drift"):
+            check_paired_connectors(
+                scene,
+                path,
+                [np.array(p) for p in report["object_waypoints"]],
+                attachments,
+                settings({}),
+                lambda: False,
+                float("inf"),
+            )
+
+    def test_paired_binding_hashes_published_endpoints_and_rejects_stale_revision(self):
+        from ada_grasp_ctrl.pipeline.simulation_placement import bind_plan
+        from ada_grasp_ctrl.pipeline.simulation_plan import verify_plan
+
+        plan, _, _ = self.prepare(flipped=True)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "object").mkdir()
+            for name in ("object/object.json", "scene_config.yaml", "model.urdf", "manifest.json", "table.json"):
+                (root / name).write_text("{}")
+            (root / "placement_target.json").write_text(json.dumps(plan["target"]))
+            (root / "placement_selection_report.json").write_text(json.dumps(dict(selected={})))
+            from ada_grasp_ctrl.grasp_selection.adapters.dexlearn import file_hash
+
+            plan["references"] = {str(root / "placement_target.json"): file_hash(root / "placement_target.json")}
+            endpoint = dict(
+                references=plan["references"],
+                active_arms=plan["active_arms"],
+                target_revision=plan["target_revision"],
+                target_sha256=plan["target_sha256"],
+            )
+            engine = SimpleNamespace(
+                root=root,
+                config=dict(table_plane=str(root / "table.json")),
+                robot=SimpleNamespace(urdf_path=root / "model.urdf", directory=root),
+            )
+            bound = bind_plan(engine, plan, endpoint, root)
+            verify_plan(bound)
+            self.assertEqual(bound, json.loads((root / "simulation_plan.json").read_text()))
+            endpoint = json.loads((root / "placement_endpoint_preview.json").read_text())
+            self.assertEqual(endpoint["place_q56"], bound["accepted_place_q56"])
+            self.assertEqual(endpoint["grasp_q56"], bound["nominal_endpoints"]["squeeze"])
+            self.assertEqual(set(endpoint["placement"]["ik"]), {"left", "right"})
+            (root / "placement_target.json").write_text(json.dumps({**plan["target"], "target_revision": 2}))
+            with self.assertRaisesRegex(ValueError, "Stale reviewed source"):
+                verify_plan(bound)
 
 
 if __name__ == "__main__":

@@ -150,7 +150,7 @@ def resolved_branch(
     chosen: dict,
     endpoints: dict,
     current: np.ndarray,
-    side: str,
+    side: str | list[str],
     place_method: str,
 ) -> dict:
     """Refresh actual endpoint records while retaining original seed provenance.
@@ -170,7 +170,30 @@ def resolved_branch(
     Raises:
         CandidatePlanningFailure: A resolved endpoint fails the existing collision policy.
     """
-    arm = side_slice(side, True)
+    sides = [side] if isinstance(side, str) else side
+    paired = len(sides) == 2
+    arm = np.concatenate([np.arange(56)[side_slice(s, True)] for s in sides])
+
+    def wrists(q: np.ndarray) -> object:
+        values = {s: robot.fk(q, s).tolist() for s in sides}
+        return values if paired else values[sides[0]]
+
+    def diagnostics(q: np.ndarray, target: object, method: str) -> dict:
+        values = {
+            s: dict(
+                accepted=True,
+                **residual(robot.fk(q, s), np.asarray(target[s] if paired else target)),
+                method=method,
+                collision_checked=True,
+            )
+            for s in sides
+        }
+        return values if paired else values[sides[0]]
+
+    def postures(q: np.ndarray) -> dict:
+        values = {s: posture(robot, q, s) for s in sides}
+        return values if paired else values[sides[0]]
+
     result = dict(stages={})
     for phase in ("pregrasp", "grasp", "squeeze"):
         q = endpoints[phase]
@@ -178,14 +201,12 @@ def resolved_branch(
         bad = forbidden_contacts(rows, side, phase=phase, simulation_planning=True)
         if bad:
             raise CandidatePlanningFailure(phase, dict(reason="resolved_endpoint_collision", contacts=bad))
-        target = robot.fk(np.asarray(chosen["stages"][phase]["q56"]), side)
+        target = wrists(np.asarray(chosen["stages"][phase]["q56"]))
         result["stages"][phase] = dict(
             q56=q.tolist(),
             contacts=rows,
             forbidden_contacts=bad,
-            ik=dict(
-                accepted=True, **residual(robot.fk(q, side), target), method="forward_cartesian", collision_checked=True
-            ),
+            ik=diagnostics(q, target, "forward_cartesian"),
         )
     place = deepcopy(chosen["placement"])
     q = endpoints["place"]
@@ -197,18 +218,13 @@ def resolved_branch(
         q56=q.tolist(),
         arm_positions_rad=q[arm].tolist(),
         seed_index=place.get("seed_index"),
-        posture=posture(robot, q, side),
-        ik=dict(
-            accepted=True,
-            **residual(robot.fk(q, side), np.asarray(place["T_world_hand_place"])),
-            method=place_method,
-            collision_checked=True,
-        ),
+        posture=postures(q),
+        ik=diagnostics(q, place["T_world_hand_place"], place_method),
     )
     place.update(
         **entry,
         source_held_q56=endpoints["squeeze"].tolist(),
-        T_world_hand_source_held=robot.fk(endpoints["squeeze"], side).tolist(),
+        T_world_hand_source_held=wrists(endpoints["squeeze"]),
         attempts=[dict(**entry, accepted=True, reason="accepted", contacts=rows, forbidden_contacts=bad)],
         feasible_branches=[entry],
         endpoint_policy=place_method,
@@ -217,10 +233,18 @@ def resolved_branch(
     result.update(
         placement=place,
         effort=float(delta @ delta),
-        delta_rad=delta.tolist(),
-        crx_target_rad=endpoints["grasp"][arm].tolist(),
-        branch_score=branch_score(robot, endpoints["grasp"], current, side),
-        posture=posture(robot, endpoints["grasp"], side),
+        delta_rad=(
+            {s: (endpoints["grasp"][side_slice(s, True)] - current[side_slice(s, True)]).tolist() for s in sides}
+            if paired
+            else delta.tolist()
+        ),
+        crx_target_rad=(
+            {s: endpoints["grasp"][side_slice(s, True)].tolist() for s in sides}
+            if paired
+            else endpoints["grasp"][arm].tolist()
+        ),
+        branch_score=sum(branch_score(robot, endpoints["grasp"], current, s) for s in sides),
+        posture=postures(endpoints["grasp"]),
         endpoint_resolution=dict(
             method="forward_cartesian",
             original_seed_index=chosen["seed_index"],

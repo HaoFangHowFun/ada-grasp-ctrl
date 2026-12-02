@@ -48,16 +48,29 @@ def approach_path(
 
     before = scene.queries
     try:
-        paths, report = continuations(
-            scene.robot,
-            static,
-            side,
-            start,
-            target,
-            "approach",
-            guarded_cancel,
-            edge_checker=policy,
-        )
+        if len(scene.sides) == 2:
+            from .paired_cartesian import wrist_paths
+
+            paths, report = wrist_paths(
+                scene.robot,
+                start,
+                {s: scene.robot.fk(goal, s) for s in scene.sides},
+                "approach",
+                canceled,
+                began + options["timeout_s"],
+                policy,
+            )
+        else:
+            paths, report = continuations(
+                scene.robot,
+                static,
+                side,
+                start,
+                target,
+                "approach",
+                guarded_cancel,
+                edge_checker=policy,
+            )
         path = paths[0]
         report.update(collision_queries=scene.queries - before)
     except (CandidatePlanningFailure, TimeoutError) as error:
@@ -66,7 +79,14 @@ def approach_path(
         report["cartesian_failure"] = error.reason if isinstance(error, CandidatePlanningFailure) else str(error)
         report["cartesian_collision"] = policy.last_failure
     if path:
-        report["geometry_metrics"] = path_metrics(scene.robot, side, path, scene.robot.fk(start, side), target)
+        report["geometry_metrics"] = (
+            {
+                s: path_metrics(scene.robot, s, path, scene.robot.fk(start, s), scene.robot.fk(goal, s))
+                for s in scene.sides
+            }
+            if len(scene.sides) == 2
+            else path_metrics(scene.robot, side, path, scene.robot.fk(start, side), target)
+        )
     report.pop("segment", None)
     report["wall_s"] = time.monotonic() - began
     return path, report

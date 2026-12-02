@@ -112,7 +112,6 @@ class PlacementPreview:
                 self.state["full_positions_rad"],
                 self.config["hierarchical_selector"],
                 native_diagnostics=self.native,
-                single_only=self.config.get("simulation", {}).get("placement_planner") != "rrt_connect",
                 grasp_mode=self.config.get("grasp_mode", "auto"),
                 endpoint_gate=gate,
                 **({"branch_gate": try_branch, "canceled": canceled} if online else {}),

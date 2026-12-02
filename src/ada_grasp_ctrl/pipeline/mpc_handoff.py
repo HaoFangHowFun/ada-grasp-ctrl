@@ -148,7 +148,12 @@ class CarryChecks:
 
 
 def check_retreat(
-    scene: object, stage: dict, start: np.ndarray, side: str, options: dict, canceled: object = lambda: False
+    scene: object,
+    stage: dict,
+    start: np.ndarray,
+    side: str | list[str],
+    options: dict,
+    canceled: object = lambda: False,
 ) -> np.ndarray:
     """Retain the existing whole-path initial separation rule and curve sample bounds."""
     import time
@@ -158,9 +163,10 @@ def check_retreat(
     from ada_grasp_ctrl.ros_execution.rounded_path import point_at
     from ada_grasp_ctrl.ros_execution.settings import DEFAULTS
 
-    block = side_slice(side)
+    sides = [side] if isinstance(side, str) else side
     goal = start.copy()
-    goal[block] = stage["arms"][side]["positions_rad"]
+    for active in sides:
+        goal[side_slice(active)] = stage["arms"][active]["positions_rad"]
     policy = EdgePolicy(
         scene,
         start,
@@ -172,19 +178,24 @@ def check_retreat(
     )
     primitives = stage.get("rounded_path")
     if primitives is None:
-        previous = start[block].tolist()
+        previous = {s: start[side_slice(s)].tolist() for s in sides}
         primitives = []
         for point in stage["waypoints_rad"]:
-            primitives.append(dict(controls={side: [previous, point[side]]}))
-            previous = point[side]
+            primitives.append(dict(controls={s: [previous[s], point[s]] for s in sides}))
+            previous = point
     samples = [start]
     for primitive in primitives:
-        controls = primitive["controls"][side]
-        degree = len(controls) - 1
-        count = max(1, int(np.ceil(degree * np.max(np.abs(np.diff(controls, axis=0))) / policy.resolution)))
+        count = max(
+            1,
+            max(
+                int(np.ceil((len(controls) - 1) * np.max(np.abs(np.diff(controls, axis=0))) / policy.resolution))
+                for controls in primitive["controls"].values()
+            ),
+        )
         for index in range(1, count + 1):
             q = start.copy()
-            q[block] = point_at(controls, index / count)
+            for active in sides:
+                q[side_slice(active)] = point_at(primitive["controls"][active], index / count)
             samples.append(q)
     if not policy.check_samples(samples):
         raise CandidatePlanningFailure(

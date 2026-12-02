@@ -387,12 +387,6 @@ def main(argv: list[str] | None = None) -> int:
                 if args.selector != "hierarchical":
                     raise ValueError("Hardware placement requires --selector hierarchical")
                 config.setdefault("simulation", {})["placement_planner"] = "rrt_connect"
-            if (
-                args.grasp_mode == "both_only"
-                and environment == "simulation"
-                and args.placement_planner != "rrt_connect"
-            ):
-                raise ValueError("Paired placement requires --placement-planner rrt_connect")
         if (args.environment or config["environment"]) == "simulation":
             from .simulation_ui import run_simulation
 

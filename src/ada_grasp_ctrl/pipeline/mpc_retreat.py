@@ -25,7 +25,7 @@ def runtime_retreat(
     packet: dict | None = None,
     limits: dict | None = None,
 ) -> tuple[dict, dict]:
-    """Plan six measured arm joints, reconcile the command boundary, and check execution.
+    """Plan active measured arm joints, reconcile the command boundary, and check execution.
 
     Fingers hold their existing release command. Measured finger displacement is
     checked under the release policy before constructing that planning copy.
@@ -34,11 +34,13 @@ def runtime_retreat(
     from ada_grasp_ctrl.motion_planning.placement_collision import contacts
 
     began = time.monotonic()
-    robot, side = scene.robot, scene.sides[0]
-    block = side_slice(side)
+    robot, sides = scene.robot, scene.sides
+    side = sides[0]
+    block = np.concatenate([np.arange(56)[side_slice(s)] for s in sides])
+    fingers = np.concatenate([np.arange(56)[side_slice(s)][6:] for s in sides])
     measured, commanded, initial = map(robot.configuration, (measured, commanded, initial))
     start = measured.copy()
-    start[block][6:] = commanded[block][6:]
+    start[fingers] = commanded[fingers]
     scene.configure(measured, "grasp", destination)
     pairs = set(contacts(scene.query(measured).hand))
     scene.configure(measured, "release", destination, allowed_pairs=pairs)
@@ -46,6 +48,7 @@ def runtime_retreat(
         transition(scene, measured, start, options, canceled)
     connected = time.monotonic()
     path, report, radius = plan_retreat(scene, start, initial, destination, options, canceled)
+
     planned = time.monotonic()
     # Retain the checked measured arm as the first waypoint. The actual stream
     # starts from its last bounded command, never from uncommanded feedback.
@@ -57,7 +60,7 @@ def runtime_retreat(
         execution.append(q)
     if not np.array_equal(command_start, execution[0]):
         execution.insert(0, command_start)
-    stage = planned_stage(side, "retreat", execution, 0.0)
+    stage = planned_stage(sides, "retreat", execution, 0.0)
     stage["completion"] = "arrival"
     if packet is not None:
         from ada_grasp_ctrl.ros_execution.trajectory import retime_stages, verify_samples
@@ -66,6 +69,7 @@ def runtime_retreat(
             stage["rounding_radius_rad"] = radius
         # Use the intersection of the project and observed bounds for timing;
         # verify the result under each original model as well.
+        block = side_slice(side)
         combined = deepcopy(limits)
         for key, combine in (("lower", np.maximum), ("upper", np.minimum), ("velocity", np.minimum)):
             combined[side][key] = combine(limits[side][key], packet["model_limits"][side][key]).tolist()
@@ -86,7 +90,7 @@ def runtime_retreat(
         scene.configure(boundary, "grasp", destination)
         pairs = set(contacts(scene.query(boundary).hand))
         scene.configure(boundary, "retreat", destination, allowed_pairs=pairs)
-        check_retreat(scene, stage, boundary, side, options, canceled)
+        check_retreat(scene, stage, boundary, sides, options, canceled)
     finished = time.monotonic()
     report.update(
         measured_start_q56=measured.tolist(),
@@ -130,7 +134,7 @@ def simulation_retreat(executor: object) -> dict:
     if actual_pose:
         from ada_grasp_ctrl.motion_planning.simulation_tail_collision import SimulationTailScene
 
-        scene = SimulationTailScene(executor.sim, executor.plan["active_arms"][0])
+        scene = SimulationTailScene(executor.sim, executor.plan["active_arms"])
         destination = scene.pose.copy()
     else:
         source = next(Path(p).parent for p in executor.plan["references"] if Path(p).name == "settled_state.npz")

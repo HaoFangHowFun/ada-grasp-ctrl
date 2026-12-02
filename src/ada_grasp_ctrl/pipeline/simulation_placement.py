@@ -1,4 +1,4 @@
-"""Checked single-arm approach and nominal carry with a genuinely pending runtime tail."""
+"""Checked simulation branches and nominal carry with a genuinely pending runtime tail."""
 
 from copy import deepcopy
 from pathlib import Path
@@ -38,6 +38,10 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
         InterruptedError: The owner canceled preparation.
         ValueError: An input or solver contract is malformed.
     """
+    if chosen["required_arms"] == ["left", "right"]:
+        from .paired_simulation_placement import prepare_paired_branch
+
+        return prepare_paired_branch(engine, chosen, target, sim, canceled)
     began = time.monotonic()
     robot, config = engine.robot, engine.config
     engine.static.simulation_planning = True
@@ -350,9 +354,11 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
 def bind_plan(engine: object, plan: dict, endpoint: dict, destination: Path) -> dict:
     """Bind only the accepted branch to its final published selection and source files."""
     from ada_grasp_ctrl.placement.session import write_json
+    from ada_grasp_ctrl.grasp_selection.types import jsonable
     from .simulation_plan import verify_plan
 
-    plan = deepcopy(plan)
+    # Preview and Execute must compare the same representation that is written to JSON.
+    plan = jsonable(plan)
     endpoint = deepcopy(endpoint)
     if "resolved_branch" in plan:
         from ada_grasp_ctrl.grasp_selection.adapters.dexlearn import read_json
@@ -395,12 +401,12 @@ def validate_pending(plan: dict) -> None:
     """Validate only the explicitly opted-in simulation contract, preserving legacy readers."""
     from .simulation_plan import reference
 
-    side = plan["active_arms"][0]
+    sides = plan["active_arms"]
     if (
         plan.get("runtime_tail") != POLICY
         or plan.get("workflow") != "grasp_to_place"
         or plan.get("environment") != "simulation"
-        or plan["active_arms"] not in (["left"], ["right"])
+        or sides not in (["left"], ["right"], ["left", "right"])
         or plan["pending_segments"] != PENDING
         or plan["stage_completion"] != "timed"
     ):
@@ -410,7 +416,7 @@ def validate_pending(plan: dict) -> None:
     if (
         plan["execution_phases"] != list(PHASES[:9])
         or [s["phase"] for s in stages] != list(PHASES[:9])
-        or schedule["active_arms"] != [side]
+        or schedule["active_arms"] != sides
         or schedule.get("retreat_policy") != "initial_arm_rrt_connect"
     ):
         raise ValueError("Pending review must end at Settle")
@@ -419,13 +425,14 @@ def validate_pending(plan: dict) -> None:
             raise ValueError("Reviewed path discontinuity")
         points = [previous.copy()]
         for row in stage["waypoints_rad"]:
-            if set(row) != {side}:
+            if set(row) != set(sides):
                 raise ValueError("Waypoint changed active side")
             q = previous.copy()
-            q[side_slice(side)] = row[side]
+            for side in sides:
+                q[side_slice(side)] = row[side]
             points.append(q)
         phase = stage["phase"]
-        fingers = slice(side_slice(side).start + 6, side_slice(side).stop)
+        fingers = np.concatenate([np.arange(56)[side_slice(s)][6:] for s in sides])
         if phase == "above_object" and any(
             not np.array_equal(point[fingers], points[1][fingers]) for point in points[2:]
         ):
@@ -436,7 +443,7 @@ def validate_pending(plan: dict) -> None:
         ):
             raise ValueError("Nominal carry changed held fingers")
         expected = planned_stage(
-            side,
+            sides,
             phase,
             points,
             cursor,
@@ -453,7 +460,10 @@ def validate_pending(plan: dict) -> None:
     if (
         cursor != schedule["end_time"]
         or previous.tolist() != plan["accepted_place_q56"]
-        or plan["release_grasp_fingers"] != plan["nominal_endpoints"]["grasp"][side_slice(side)][6:]
+        or plan["release_grasp_fingers"]
+        != np.asarray(plan["nominal_endpoints"]["grasp"])[
+            np.concatenate([np.arange(56)[side_slice(s)][6:] for s in sides])
+        ].tolist()
     ):
         raise ValueError("Pending release target or Place changed")
     if not np.array_equal(reference(plan, stages[-1], stages[-1]["duration_s"]), previous):

@@ -136,3 +136,17 @@ class TailCollisionTests(unittest.TestCase):
         collision = dict(category="robot_table", penetration_m=0.011)
         observed.forbidden.append(collision)
         self.assertEqual(scene.edge_forbidden(observed, None), [collision])
+
+
+class PairedTailClassificationTests(unittest.TestCase):
+    def test_both_active_hands_keep_strict_table_policy_and_other_collisions(self):
+        scene = object.__new__(SimulationTailScene)
+        scene.side = ["left", "right"]
+        scene.model = NS(geom_bodyid=np.arange(5), body=lambda i: NS(name=str(i)))
+        scene.sim = NS(body_labels={0: "table", 1: "left", 2: "left", 3: "right", 4: "object"}, hand_body_ids={1, 3})
+        cross_hand = dict(category="inter_robot", sides=["left", "right"], penetration_m=0.01)
+        with patch.object(PlanningScene, "observe", return_value=Observation({}, {}, [cross_hand])):
+            result = scene.observe(NS(contact=[NS(geom=(0, 1), dist=-0.002), NS(geom=(3, 0), dist=-0.003)]))
+        self.assertEqual(set(result.hand_table), {(0, 1), (0, 3)})
+        self.assertIn(cross_hand, result.forbidden)
+        self.assertEqual(len(result.forbidden), 3)

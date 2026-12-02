@@ -63,6 +63,8 @@ def paired_path(
     attachments: dict,
     options: dict,
     canceled: Callable[[], bool],
+    *,
+    continuous: bool = False,
 ) -> tuple[list[np.ndarray], dict]:
     """Reuse object interpolation and per-arm IK; strictly check executable linear connectors."""
     deadline = time.monotonic() + options["timeout_s"]
@@ -70,19 +72,102 @@ def paired_path(
     count = max(1, int(np.ceil(max(distance["position_m"] / 0.005, distance["orientation_rad"] / 0.03))))
     path, poses = [start.copy()], [pose.copy()]
     diagnostics = []
-    for progress in np.linspace(0, 1, count + 1)[1:]:
-        target = interpolate_pose(pose, goal, float(progress))
-        solved, diagnostic = solve_waypoint(
-            scene.robot,
-            path[-1],
-            {s: target @ attachments[s] for s in scene.sides},
-            canceled,
-            deadline=deadline,
-            propagate_errors=True,
-        )
-        path.append(solved)
-        poses.append(target)
-        diagnostics.append(diagnostic)
+    if continuous:
+        from .paired_cartesian import paired_continuations
+
+        poses = [interpolate_pose(pose, goal, float(u)) for u in np.linspace(0, 1, count + 1)]
+
+        rejected_edges = []
+
+        def edge(index: int, a: np.ndarray, b: np.ndarray) -> bool:
+            try:
+                check_paired_connectors(
+                    scene, [a, b], poses[index : index + 2], attachments, options, canceled, deadline
+                )
+            except CandidatePlanningFailure as error:
+                rejected_edges.append(dict(edge=index, reason=error.reason))
+                return False
+            return True
+
+        try:
+            paths, continuation = paired_continuations(
+                scene.robot,
+                start,
+                lambda u: {s: interpolate_pose(pose, goal, u) @ attachments[s] for s in scene.sides},
+                count,
+                "carry",
+                canceled,
+                deadline,
+                edge,
+            )
+        except CandidatePlanningFailure as error:
+            raise CandidatePlanningFailure(
+                "carry", dict(continuation=error.reason, connectors=rejected_edges)
+            ) from error
+        path = paths[0]
+        diagnostics = continuation["attempts"]
+    else:
+        for progress in np.linspace(0, 1, count + 1)[1:]:
+            target = interpolate_pose(pose, goal, float(progress))
+            solved, diagnostic = solve_waypoint(
+                scene.robot,
+                path[-1],
+                {s: target @ attachments[s] for s in scene.sides},
+                canceled,
+                deadline=deadline,
+                propagate_errors=True,
+            )
+            path.append(solved)
+            poses.append(target)
+            diagnostics.append(diagnostic)
+    maximum, relative_max, checked = check_paired_connectors(
+        scene,
+        path,
+        poses,
+        attachments,
+        options,
+        canceled,
+        deadline,
+    )
+    return path, dict(
+        status="success",
+        method="object_interpolation_dual_ik",
+        ik=diagnostics,
+        object_waypoints=[p.tolist() for p in poses],
+        sampled_configurations=checked,
+        maximum_wrist_residual=maximum,
+        maximum_relative_wrist_residual=relative_max,
+    )
+
+
+def check_paired_connectors(
+    scene: PlanningScene,
+    path: list,
+    poses: list,
+    attachments: dict,
+    options: dict,
+    canceled: Callable[[], bool],
+    deadline: float,
+) -> tuple[dict, dict, int]:
+    """Check actual paired linear edges under the existing wrist/relative bounds.
+
+    Args:
+        scene: Configured attached-object collision scene for both arms.
+        path: Full joint configurations on the executable linear curve.
+        poses: Corresponding world object poses.
+        attachments: Fixed object-to-wrist transforms for both sides.
+        options: Existing joint sampling resolution.
+        canceled: Owner cancellation callback.
+        deadline: Shared absolute planning deadline.
+
+    Returns:
+        Maximum wrist error, relative-wrist error and checked sample count.
+
+    Raises:
+        CandidatePlanningFailure: A collision or either residual bound is violated.
+        InterruptedError: Canceled by the owner.
+        TimeoutError: The shared planning deadline expires.
+    """
     maximum = dict(position_m=0.0, orientation_rad=0.0)
     relative_max = maximum.copy()
     expected_relative = np.linalg.solve(attachments["left"], attachments["right"])
@@ -115,15 +200,7 @@ def paired_path(
             )
     finally:
         scene.object_path_pose = None
-    return path, dict(
-        status="success",
-        method="object_interpolation_dual_ik",
-        ik=diagnostics,
-        object_waypoints=[p.tolist() for p in poses],
-        sampled_configurations=checked,
-        maximum_wrist_residual=maximum,
-        maximum_relative_wrist_residual=relative_max,
-    )
+    return maximum, relative_max, checked
 
 
 def default_approach_path(

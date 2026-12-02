@@ -1,15 +1,16 @@
-"""Numerical accommodation only for copies of MuJoCo planning boundary feedback."""
+"""Approved measured-joint allowance for copies of MuJoCo planning boundary feedback."""
 
 import numpy as np
 
 from ada_grasp_ctrl.robot_environment.model import JOINT_NAMES
 
-MEASURED_BOUNDARY_TOLERANCE_RAD = 1e-6
-MEASURED_LOWER_BOUNDARY_TOLERANCE_RAD = 1e-5
+# Match the operator-approved simulation allowance on both sides of each limit.
+MEASURED_BOUNDARY_TOLERANCE_RAD = np.deg2rad(5.0)
+MEASURED_LOWER_BOUNDARY_TOLERANCE_RAD = MEASURED_BOUNDARY_TOLERANCE_RAD
 
 
 def planning_state(robot: object, measured: object, *, phase: str, caller: str, records: list) -> np.ndarray:
-    """Project tiny measured excursions on a copy, then use the exact model validator.
+    """Project measured excursions up to five degrees on a copy, then validate exactly.
 
     Raw physics/diagnostic data and commanded states are never changed. Larger
     excursions and malformed states retain the model's existing rejection.

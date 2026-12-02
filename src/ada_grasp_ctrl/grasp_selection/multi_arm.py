@@ -207,6 +207,10 @@ def forbidden_contacts(
     return rejected
 
 
+class _PairedRejected(ValueError):
+    """Expected paired endpoint infeasibility, distinct from solver contract errors."""
+
+
 def solve_paired(robot: object, q: object, poses: dict, *, max_nfev: int = 200) -> tuple[np.ndarray, dict]:
     """Solve existing arm IK sequentially, enforcing preservation of all other joints."""
     current = robot.configuration(q)
@@ -221,7 +225,7 @@ def solve_paired(robot: object, q: object, poses: dict, *, max_nfev: int = 200) 
             raise ValueError(f"{side}: IK changed joints outside the active CRX arm")
         diagnostics[side] = diag
         if not diag["accepted"]:
-            raise ValueError(f"{side}:ik_rejected:{diag}")
+            raise _PairedRejected(f"{side}:ik_rejected:{diag}")
     return current, diagnostics
 
 
@@ -308,7 +312,7 @@ def select_paired_candidates(
                     )
                     attempt["stages"][stage] = dict(ik=diag, contacts=contacts, forbidden_contacts=bad, q56=q.tolist())
                     if bad:
-                        raise ValueError(f"{stage}:collision")
+                        raise _PairedRejected(f"{stage}:collision")
                     stage_q[stage] = q.copy()
                 deltas = {s: stage_q["grasp"][side_slice(s, True)] - current[side_slice(s, True)] for s in hands}
                 effort = float(sum(np.dot(d, d) for d in deltas.values()))
@@ -338,6 +342,8 @@ def select_paired_candidates(
                     )
                 )
             except (ValueError, RuntimeError) as error:
+                if getattr(endpoint_gate, "simulation_branches", False) and not isinstance(error, _PairedRejected):
+                    raise
                 attempt["reasons"].append(str(error))
                 # Separate kinematic branches: changing the right seed cannot repair
                 # rejected left-arm IK. Retain the original failure in every skipped pair.

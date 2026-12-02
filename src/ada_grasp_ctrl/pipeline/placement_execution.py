@@ -105,19 +105,25 @@ def check_reference(robot: object, static: object, plan: dict, canceled: object,
     """Sample the shared reference at existing arm/hand command-step resolutions."""
     from .simulation_plan import reference
 
-    side = plan["active_arms"][0]
+    sides = plan["active_arms"]
     checks["phases"] = []
     for stage in plan["schedule"]["stages"]:
-        data = stage["arms"][side]
-        points = [data["start_positions_rad"], *[r[side] for r in stage.get("waypoints_rad", [])]]
+        points = [np.array([stage["arms"][s]["start_positions_rad"] for s in sides])]
+        points.extend(np.array([r[s] for s in sides]) for r in stage.get("waypoints_rad", []))
         if len(points) == 1:
-            points.append(data["positions_rad"])
+            points.append(np.array([stage["arms"][s]["positions_rad"] for s in sides]))
         times, cursor = [], 0.0
         durations = stage.get("segment_durations_s", [stage["duration_s"]])
         for start, end, duration in zip(points, points[1:], durations):
             delta = np.abs(np.asarray(end) - start)
             samples = max(
-                2, int(np.ceil(max(max(delta[:6]) / DEFAULTS["arm_step"], max(delta[6:]) / DEFAULTS["hand_step"]))) + 1
+                2,
+                int(
+                    np.ceil(
+                        max(np.max(delta[:, :6]) / DEFAULTS["arm_step"], np.max(delta[:, 6:]) / DEFAULTS["hand_step"])
+                    )
+                )
+                + 1,
             )
             times.extend(cursor + np.linspace(0, duration, samples))
             cursor += duration
@@ -131,7 +137,7 @@ def check_reference(robot: object, static: object, plan: dict, canceled: object,
             phase = "pregrasp" if stage["phase"] in ("above_object", "pregrasp") else "squeeze"
             bad = forbidden_contacts(
                 static.check_static_contacts(q),
-                side,
+                sides,
                 phase=phase,
                 simulation_planning=getattr(static, "simulation_planning", False),
             )
@@ -191,7 +197,11 @@ def prepare_execution(engine: object, endpoint: dict, destination: Path, cancele
 
         selection = read_json(destination / "placement_selection_report.json")
         chosen = selection["selected"]
-        if chosen["candidate_id"] != endpoint["candidate_id"] or chosen["required_arms"] != [endpoint["arm"]]:
+        if (
+            chosen["candidate_id"] != endpoint["candidate_id"]
+            or chosen["required_arms"] != endpoint["active_arms"]
+            or chosen["selected_side"] != endpoint["arm"]
+        ):
             raise ValueError("Placement winner identity changed")
         plan = prepare_branch(engine, chosen, endpoint["target"], sim, canceled)
         return bind_plan(engine, plan, endpoint, destination)
@@ -315,6 +325,8 @@ def preview_points(plan: dict, robot: object, points: np.ndarray, q: np.ndarray,
     if plan.get("placement_planner") == "rrt_connect" or phase in PHASES[:4]:
         return points
     if phase in ("lift", "reorient", "transport", "place"):
-        transform = robot.fk(q, plan["active_arms"][0]) @ np.linalg.inv(rigid(plan["T_world_hand_source_held"]))
+        side = plan["active_arms"][0]
+        held = plan["T_world_hand_source_held"]
+        transform = robot.fk(q, side) @ np.linalg.inv(rigid(held[side] if isinstance(held, dict) else held))
         return points @ transform[:3, :3].T + transform[:3, 3]
     return transform_points(points, plan["target"])

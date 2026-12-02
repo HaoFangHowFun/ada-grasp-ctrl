@@ -24,29 +24,42 @@ class PlanningStateTests(unittest.TestCase):
         self.assertFalse(np.shares_memory(result, q))
         self.assertEqual(self.records, [])
 
-    def test_lower_upper_and_threshold(self):
-        q = np.full(56, 0.5)
-        q[:4] = [-1.5665093246343844e-6, 1 + 1e-7, -1e-5, 1 + 1e-6]
-        original = q.copy()
-        np.testing.assert_array_equal(self.project(q)[:4], [0, 1, 0, 1])
-        np.testing.assert_array_equal(q, original)
-        self.assertEqual(len(self.records), 4)
-        self.assertTrue(all(r["projected"] for r in self.records))
-        self.assertEqual(self.records[0]["joint"], JOINT_NAMES[0])
-        self.assertEqual(self.records[0]["signed_violation_rad"], original[0])
-        self.assertEqual(self.records[0]["tolerance_rad"], 1e-5)
-        self.assertEqual(self.records[1]["tolerance_rad"], 1e-6)
-        # The same feedback still fails the shared exact hardware/model validator.
-        with self.assertRaisesRegex(ValueError, "source joint limits"):
-            self.robot.configuration(q)
+    def test_lower_upper_five_degree_allowance_preserves_raw_state_and_exact_model(self):
+        for index in (0, 13, 28, 38, 55):
+            for bound, sign in ((0.0, -1), (1.0, 1)):
+                for degrees in (0.0001, 1.0, 4.999, 5.0):
+                    with self.subTest(joint=JOINT_NAMES[index], bound=bound, degrees=degrees):
+                        self.records.clear()
+                        q = np.full(56, 0.5)
+                        q[index] = bound + sign * np.deg2rad(degrees)
+                        original = q.copy()
+                        result = self.project(q)
+                        self.assertEqual(result[index], bound)
+                        np.testing.assert_array_equal(q, original)
+                        self.assertFalse(np.shares_memory(result, q))
+                        self.assertEqual(len(self.records), 1)
+                        record = self.records[0]
+                        self.assertTrue(record["projected"])
+                        self.assertEqual(record["joint"], JOINT_NAMES[index])
+                        self.assertEqual(record["raw_rad"], original[index])
+                        self.assertEqual(record["signed_violation_rad"], original[index] - bound)
+                        self.assertEqual(record["tolerance_rad"], np.deg2rad(5.0))
+                        # Commands and hardware/model inputs retain exact source limits.
+                        with self.assertRaisesRegex(ValueError, "source joint limits"):
+                            self.robot.configuration(q)
 
     def test_larger_violation_remains_rejected(self):
-        for value in (-np.nextafter(1e-5, np.inf), -0.101, 1.000002):
-            q = np.zeros(56)
-            q[0] = value
-            with self.assertRaisesRegex(ValueError, "source joint limits"):
-                self.project(q)
-            self.assertFalse(self.records[-1]["projected"])
+        for index in (0, 13, 28, 38, 55):
+            for bound, sign in ((0.0, -1), (1.0, 1)):
+                for degrees in (5.001, 6.0):
+                    with self.subTest(joint=JOINT_NAMES[index], bound=bound, degrees=degrees):
+                        q = np.full(56, 0.5)
+                        q[index] = bound + sign * np.deg2rad(degrees)
+                        original = q.copy()
+                        with self.assertRaisesRegex(ValueError, "source joint limits"):
+                            self.project(q)
+                        self.assertFalse(self.records[-1]["projected"])
+                        np.testing.assert_array_equal(q, original)
 
     def test_invalid_states(self):
         for value in (np.nan, np.inf, -np.inf):

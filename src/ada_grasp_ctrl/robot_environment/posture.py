@@ -37,8 +37,11 @@ def order_branches(robot: object, branches: list[dict], current: np.ndarray) -> 
         rows = groups[name]
         for row in rows:
             q = np.asarray(row["stages"]["grasp"]["q56"])
-            row["branch_score"] = branch_score(robot, q, current, row["selected_side"])
-            row["posture"] = posture(robot, q, row["selected_side"])
+            sides = row.get("required_arms", [row["selected_side"]])
+            row["branch_score"] = sum(branch_score(robot, q, current, s) for s in sides)
+            row["posture"] = (
+                posture(robot, q, sides[0]) if len(sides) == 1 else {s: posture(robot, q, s) for s in sides}
+            )
             row["candidate_minimum_effort"] = min(b["effort"] for b in rows)
         unique = []
         for row in sorted(rows, key=lambda b: (b["branch_score"], b["seed_index"])):
