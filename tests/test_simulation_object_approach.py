@@ -87,7 +87,7 @@ class SimulationApproachTests(unittest.TestCase):
 
     def test_direct_and_blocked_direct_use_same_checked_scene_and_frozen_hand(self):
         for side in ("left", "right"):
-            for obstacle, method in (("none", "cartesian"), ("wall", "rrt_connect")):
+            for obstacle, method in (("none", "cartesian"), ("wall", "arm_only")):
                 plan, scene, samples = self.prepare(side, obstacle)
                 verify_plan(plan)
                 self.assertEqual(
@@ -112,7 +112,7 @@ class SimulationApproachTests(unittest.TestCase):
             self.assertEqual(resolved["endpoint_resolution"]["original_grasp_q56"][wrist], 0.2)
             self.assertEqual(resolved["endpoint_resolution"]["original_place_q56"][wrist], 0.2)
             for phase in ("pregrasp", "grasp", "squeeze", "place"):
-                self.assertEqual(plan["nominal_endpoints"][phase][wrist], 0 if phase == "place" else 0.2)
+                self.assertEqual(plan["nominal_endpoints"][phase][wrist], 0)
                 published = resolved["placement"] if phase == "place" else resolved["stages"][phase]
                 self.assertEqual(published["q56"], plan["nominal_endpoints"][phase])
             self.assertEqual(resolved["placement"]["endpoint_policy"], "forward_cartesian")

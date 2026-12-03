@@ -34,6 +34,8 @@ def runtime_retreat(
     """
     from ada_grasp_ctrl.motion_planning.placement_collision import contacts
 
+    if getattr(scene, "nominal_actual_start", False):
+        return nominal_actual_retreat(scene, measured, commanded, initial, destination, options, canceled)
     began = time.monotonic()
     robot, sides = scene.robot, scene.sides
     side = sides[0]
@@ -130,6 +132,8 @@ def simulation_retreat(executor: object) -> dict:
     from .simulation_planning_state import planning_state
 
     began = time.monotonic()
+    if executor.mpc is None and executor.plan.get("runtime_tail"):
+        save_retreat_boundary(executor)
     measured = planning_state(
         executor.scene.robot,
         executor.sim.configuration(),
@@ -144,6 +148,14 @@ def simulation_retreat(executor: object) -> dict:
         scene = SimulationTailScene(executor.sim, executor.plan["active_arms"])
         destination = scene.pose.copy()
         scene.thumb_search = executor.mpc is None
+        scene.nominal_actual_start = executor.mpc is None
+        scene.nominal_hierarchy = executor.mpc is None
+        scene.reference_interval_s = executor.reference_interval_s
+        scene.command_settings = dict(executor.settings)
+        if executor.plan["schedule"].get("retreat_policy") == "initial_arm_rrt_connect":
+            # Reuse the existing Release 2 arrival allowance; do not introduce a
+            # stricter startup test after that same boundary has been accepted.
+            scene.command_settings["hand_tolerance"] = max(scene.command_settings["hand_tolerance"], 0.15)
     else:
         source = next(Path(p).parent for p in executor.plan["references"] if Path(p).name == "settled_state.npz")
         _, points, _ = read_observation(source / "object")
@@ -174,6 +186,7 @@ def simulation_retreat(executor: object) -> dict:
     except (ValueError, TimeoutError, InterruptedError) as error:
         executor.result["runtime_retreat"]["planning"].update(
             status="failed",
+            failure_stage=getattr(error, "stage", "retreat"),
             reason=getattr(error, "reason", str(error)),
             measured_start_q56=measured.tolist(),
             commanded_start_q56=executor.sim.targets.tolist(),
@@ -191,18 +204,16 @@ def simulation_retreat(executor: object) -> dict:
             object_pose_source="actual_simulation_body_pose",
             object_pose_uncertainty="Actual simulation pose at post-release boundary",
         )
+    report["raw_measured_start_q56"] = executor.sim.configuration().tolist()
+    report["measured_velocity_q56"] = executor.sim.data.qvel[executor.sim.qvel].tolist()
     report["timing_s"].update(scene_setup=setup - began, boundary_total=time.monotonic() - began)
     executor.result["runtime_retreat"] = dict(stage=stage, planning=report)
     if getattr(scene, "thumb_search", False):
-        from ada_grasp_ctrl.motion_planning.placement_collision import contacts
-        from ada_grasp_ctrl.motion_planning.reduced_space import ReducedSpace
+        from ada_grasp_ctrl.motion_planning.separation import ContactHistory
 
         executor.nominal_retreat_monitor = dict(
             scene=scene,
-            contacts=contacts(scene.observe(executor.sim.data).hand),
-            start=executor.sim.configuration().copy(),
-            indices=ReducedSpace(scene.robot, scene.sides, measured).indices,
-            radius=settings(executor.config)["extension"],
+            history=ContactHistory.initial(scene.observe(executor.sim.data)),
         )
     return stage
 
@@ -226,4 +237,154 @@ def hardware_retreat(checks: object, feedback: dict, command: list, limits: dict
         limits=limits,
     )
     report["timing_s"].update(scene_setup=0.0, boundary_total=time.monotonic() - began)
+    return stage, report
+
+
+def save_retreat_boundary(executor: object) -> None:
+    """Save complete MuJoCo integration state before projecting the planning copy."""
+    import mujoco
+    from ada_grasp_ctrl.placement.session import write_json
+
+    sim = executor.sim
+    spec = mujoco.mjtState.mjSTATE_INTEGRATION
+    state = np.empty(mujoco.mj_stateSize(sim.model, spec))
+    mujoco.mj_getState(sim.model, sim.data, state, spec)
+    np.savez_compressed(
+        executor.root / "release_boundary.npz",
+        integration_state=state,
+        state_spec=int(spec),
+        targets=sim.targets,
+        measured_q56=sim.configuration(),
+        qpos=sim.data.qpos,
+        qvel=sim.data.qvel,
+        ctrl=sim.data.ctrl,
+        time=float(sim.data.time),
+    )
+    write_json(
+        executor.root / "release_boundary.json",
+        dict(
+            schema_version=1,
+            state_spec=int(spec),
+            mujoco_version=mujoco.__version__,
+            plan=executor.plan,
+            config=executor.config,
+            result=executor.result,
+            initial_targets=executor.initial_targets.tolist(),
+            warning_start=executor.warning_start.tolist(),
+            settled_pose=executor.settled_pose.tolist(),
+            pre_lift_pose=None if executor.pre_lift_pose is None else executor.pre_lift_pose.tolist(),
+        ),
+    )
+
+
+def nominal_actual_retreat(
+    scene: object,
+    measured: np.ndarray,
+    commanded: np.ndarray,
+    initial: np.ndarray,
+    destination: np.ndarray,
+    options: dict,
+    canceled: object,
+) -> tuple[dict, dict]:
+    """Adopt measured active references with a checked bounded command switch."""
+    from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
+    from ada_grasp_ctrl.motion_planning.separation import ForwardSeparation
+    from ada_grasp_ctrl.ros_execution.table_clearance import check_command_step
+    from ada_grasp_ctrl.pipeline.plan import check_start
+    from ada_grasp_ctrl.mpc.baseline_stream import BaselineStream
+    from ada_grasp_ctrl.mpc.contracts import JointFeedback, MPCProposal
+    from ada_grasp_ctrl.experiments.right_ros_contract import JOINT_NAMES
+
+    began = time.monotonic()
+    measured, commanded, initial = map(scene.robot.configuration, (measured, commanded, initial))
+    difference = measured - commanded
+    handoff = dict(
+        measured_minus_command_rad=difference.tolist(),
+        maximum_difference_rad=float(np.max(np.abs(difference))),
+        reference_source="measured_release_completed",
+        passive_commands="unchanged",
+    )
+    try:
+        for side in scene.sides:
+            block = side_slice(side)
+            # Reuse the existing fresh-state stage initialization. This is a
+            # reference-origin change, not an actuator trajectory back to the
+            # previous Release target. The previous command delta remains logged.
+            check_start(
+                measured[block].tolist(),
+                commanded[block].tolist(),
+                hand_tolerance=scene.command_settings["hand_tolerance"],
+            )
+            bounds = scene.robot.limits[block]
+            speeds = tuple([scene.command_settings["arm_speed"]] * 6 + [scene.command_settings["hand_speed"]] * 22)
+            guard = BaselineStream(tuple(bounds[:, 0]), tuple(bounds[:, 1]), speeds, config=scene.command_settings)
+            feedback = JointFeedback(tuple(JOINT_NAMES), tuple(measured[block]), 0.0, 0.0, "simulation")
+            guard.start(feedback, 0.0, owner="baseline")
+            dt = scene.reference_interval_s
+            guard.accept(MPCProposal(tuple(JOINT_NAMES), tuple(measured[block]), True, dt, 0.0, "linear"), dt)
+            anchor = guard.tick(dt, JointFeedback(tuple(JOINT_NAMES), tuple(measured[block]), dt, dt, "simulation"))
+            if anchor is None or not np.array_equal(anchor, measured[block]):
+                raise ValueError("Bounded reference initialization did not retain measured state")
+    except (RuntimeError, ValueError) as error:
+        raise CandidatePlanningFailure("retreat_command_handoff", dict(reason=str(error), **handoff)) from error
+    handoff.update(
+        status="bounded_measured_reference_initialized",
+        start_policy="existing_check_start_and_BaselineStream.start",
+        hand_start_tolerance_rad=scene.command_settings["hand_tolerance"],
+        previous_command_is_path_waypoint=False,
+    )
+    from .simulation_plan import reference
+
+    validated_stage = None
+    validation_s = 0.0
+
+    def validate_executable(points: list, deadline: float) -> bool:
+        nonlocal validated_stage, validation_s
+        check_began = time.monotonic()
+        candidate = planned_stage(scene.sides, "retreat", points, 0.0, coupled_motion=True)
+        candidate["completion"] = "arrival"
+        policy = ForwardSeparation(scene, min(options["resolution"], 0.01), deadline, canceled)
+        reference_plan = dict(initial_q56=measured.tolist(), active_arms=scene.sides)
+        samples = [
+            reference(reference_plan, candidate, min(t, candidate["duration_s"]))
+            for t in np.arange(0, candidate["duration_s"] + scene.reference_interval_s, scene.reference_interval_s)
+        ]
+        try:
+            if not policy.path(samples):
+                scene.reference_failure = policy.last_failure
+                return False
+            previous = measured.copy()
+            for q in samples:
+                policy.guard()
+                for side in scene.sides:
+                    block = side_slice(side)
+                    check_command_step(previous[block], q[block], scene.reference_interval_s, scene.command_settings)
+                previous = q
+            validated_stage = candidate
+            return True
+        except RuntimeError as error:
+            scene.reference_failure = str(error)
+            return False
+        finally:
+            validation_s += time.monotonic() - check_began
+
+    scene.nominal_reference_validator = validate_executable
+    path, report, _ = plan_retreat(scene, measured, initial, destination, options, canceled)
+    if validated_stage is None and not validate_executable(path, time.monotonic() + 10.0):
+        raise CandidatePlanningFailure("retreat_reference", scene.reference_failure)
+    stage = validated_stage
+    report.update(
+        measured_start_q56=measured.tolist(),
+        planning_start_q56=measured.tolist(),
+        commanded_start_q56=commanded.tolist(),
+        goal_q56=path[-1].tolist(),
+        planning_goal_q56=path[-1].tolist(),
+        path_q56=[q.tolist() for q in path],
+        execution_path_q56=[q.tolist() for q in path],
+        command_handoff=handoff,
+        object_pose=destination.tolist(),
+        thumb_endpoint_source="measured_release_completed",
+        reference_duration_s=stage["duration_s"],
+        timing_s=dict(execution_validation=validation_s, total=time.monotonic() - began),
+    )
     return stage, report

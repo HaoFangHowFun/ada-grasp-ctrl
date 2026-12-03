@@ -78,6 +78,37 @@ def audit(source: Path, result: Path, runtime: Path | None = None, *, baseline: 
             )
         retreat = execution.get("runtime_retreat", {})
         retreat_record = dict(status="not_planned")
+        if "stage" in retreat and retreat["planning"].get("command_handoff"):
+            from ada_grasp_ctrl.motion_planning.simulation_tail_collision import SimulationTailScene
+            from ada_grasp_ctrl.motion_planning.separation import ForwardSeparation
+            import time
+
+            with np.load(execution_root / "release_boundary.npz", allow_pickle=False) as saved:
+                mujoco.mj_setState(
+                    sim.model, sim.data, saved["integration_state"], mujoco.mjtState(int(saved["state_spec"]))
+                )
+            mujoco.mj_forward(sim.model, sim.data)
+            tail = SimulationTailScene(sim, plan["active_arms"])
+            stage, report = retreat["stage"], retreat["planning"]
+            start = np.asarray(stage["fixed_q56"])
+            tail.configure(start, "grasp", np.asarray(report["object_pose"]))
+            pairs = set(contacts(tail.query(start).hand))
+            tail.configure(start, "retreat", np.asarray(report["object_pose"]), allowed_pairs=pairs)
+            policy = ForwardSeparation(tail, 0.01, time.monotonic() + 20.0, lambda: False)
+            times = np.r_[np.arange(0, stage["duration_s"], 1 / plan["reference_hz"]), stage["duration_s"]]
+            samples = [reference(plan, stage, t) for t in times]
+            passed = policy.path(samples)
+            retreat_record = dict(
+                status="passed" if passed else "failed",
+                reason=policy.last_failure,
+                samples=len(samples),
+                direction="execution_forward",
+                scope="exact_boundary_full_geometry_and_whole_path_contact_history",
+                initial_hand_table_policy=tail.policy_report(),
+            )
+            return dict(
+                scene_id=result.name, policy="selected_final_clearance", approach=records, retreat=retreat_record
+            )
         if "stage" in retreat:
             report, stage = retreat["planning"], retreat["stage"]
             start = np.asarray(stage["fixed_q56"])

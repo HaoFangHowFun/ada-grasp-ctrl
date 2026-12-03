@@ -134,7 +134,7 @@ class EndpointTests(unittest.TestCase):
         scene, q = self.fixture(lambda mm: 0.0006)
         with patch.object(scene.robot, "solve_arm_ik", wraps=scene.robot.solve_arm_ik) as ik:
             _, report = select_endpoint(scene, q, np.eye(4), settings({}), lambda: False)
-        self.assertEqual(ik.call_count, 10)  # five offsets times two wrists, not three clearance passes
+        self.assertEqual(ik.call_count, 22)  # Original offset seeds plus nearby seeds; cached across clearance passes.
         self.assertEqual(scene.queries, 6)
         self.assertEqual(report["selected_offset_mm"], 0)
         self.assertEqual(report["selected_clearance_m"], 0.0005)

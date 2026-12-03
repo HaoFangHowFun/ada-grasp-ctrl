@@ -67,6 +67,10 @@ def arm_path(
     allow_fallback: bool = False,
 ) -> tuple[list, dict]:
     """Plan active arm joints and include preceding snapshot/IK time in the deadline."""
+    if getattr(scene, "nominal_hierarchy", False) and scene.mode in ("approach", "retreat"):
+        from .nominal_search import hierarchical_path
+
+        return hierarchical_path(scene, goal, dict(options, shortcut_s=1.0), canceled)
     if allow_fallback:
         scene.robot.configuration(scene.fixed)
         scene.robot.configuration(goal)

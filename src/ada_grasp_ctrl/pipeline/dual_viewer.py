@@ -60,12 +60,12 @@ def model_summary(report: dict) -> str:
     return text
 
 
-def create_server() -> viser.ViserServer:
+def create_server(*, port: int = 8089) -> viser.ViserServer:
     """Own the existing single 8089 preview for either grasp or placement review."""
-    server = viser.ViserServer(host="127.0.0.1", port=8089, label="Ada · Grasp / Placement Preview")
-    if server.get_port() != 8089:
+    server = viser.ViserServer(host="127.0.0.1", port=port, label="Ada · Grasp / Placement Preview")
+    if server.get_port() != port:
         server.stop()
-        raise RuntimeError("Port 8089 is occupied")
+        raise RuntimeError(f"Port {port} is occupied")
     return server
 
 

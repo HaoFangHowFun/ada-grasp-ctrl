@@ -241,16 +241,20 @@ class PlanningScene:
         MuJoCo 3.6 can return zero for disjoint mesh/box pairs with no contacts.
         A positive mesh-to-top-plane gap bounds distance to the entire table box
         from below. Only this geometric proof can override an ambiguous zero;
-        negative penetration distances and nonseparated states remain unchanged.
+        nominal simulation may also certify a negative oracle result when every
+        mesh vertex is strictly above the table by more than numerical epsilon.
+        Nonseparated geometry and other consumers retain the original result.
         """
         distance = float(mujoco.mj_geomDistance(self.model, data, *pair, 0.01, None))
-        if distance == 0.0 and pair in self.support_geometry:
+        nominal_negative = getattr(self, "nominal_support_witness", False) and distance < 0.0
+        if (distance == 0.0 or nominal_negative) and pair in self.support_geometry:
             obj, table, vertices = self.support_geometry[pair]
             normal = data.geom_xmat[table].reshape(3, 3)[:, 2]
             top = data.geom_xpos[table] + normal * self.model.geom_size[table, 2]
             local_normal = data.geom_xmat[obj].reshape(3, 3).T @ normal
             lower_bound = float(np.min(vertices @ local_normal) + (data.geom_xpos[obj] - top) @ normal)
-            distance = max(distance, lower_bound)
+            if distance == 0.0 or lower_bound > NUMERICAL_EPS:
+                distance = max(distance, lower_bound)
         return distance
 
     def observe(self, data: object) -> Observation:

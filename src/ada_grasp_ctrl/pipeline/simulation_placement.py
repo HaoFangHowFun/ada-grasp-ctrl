@@ -14,7 +14,7 @@ from ada_grasp_ctrl.robot_environment.model import side_slice
 from ada_grasp_ctrl.ros_execution.settings import DEFAULTS
 from .cartesian_carry import continuations, transport, path_metrics
 from .cartesian_approach import approach_path
-from .continuous_branch import forward_placement, resolved_branch, check_placement_fallback
+from .continuous_branch import grasp_endpoint, forward_placement, resolved_branch, check_placement_fallback
 from .dual_scene import SideAdapter
 from .lift import LiftTargetError, lift_target
 from .nominal_placement import planning_stage
@@ -54,6 +54,7 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
     block = side_slice(side)
     fingers = slice(block.start + 6, block.stop)
     endpoints = {p: robot.configuration(chosen["stages"][p]["q56"]) for p in ("pregrasp", "grasp", "squeeze")}
+    endpoint_targets = {phase: robot.fk(value, side) for phase, value in endpoints.items()}
     place = robot.configuration(chosen["placement"]["q56"])
     passive = side_slice("right" if side == "left" else "left")
     if any(not np.array_equal(v[passive], q[passive]) for v in [place, *endpoints.values()]):
@@ -62,6 +63,7 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
         raise ValueError("Place changed the held hand")
     options, values = settings(config), parameters(config.get("simulation", {}).get("placement", {}))
     scene = PlanningScene(sim, side, simulation_planning=True)
+    scene.nominal_support_witness = not config.get("mpc", {}).get("enabled", False)
     scene.pregrasp_approach = True
     source = scene.pose.copy()
     reports = []
@@ -106,26 +108,28 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
             raise ValueError("Approach changed fixed joints")
         return path
 
+    scene.approach_initial_q56 = q.copy()
+    scene.approach_static = engine.static
+    scene.reference_hz = config.get("simulation", {}).get("reference_hz", 25)
     approach, endpoints["pregrasp"], path, diagnostic = approach_to_endpoint(
         scene, preshape, endpoints["pregrasp"], source, options, canceled, search
     )
     reports.append(diagnostic)
     previous = endpoints["pregrasp"]
     for phase in ("grasp", "squeeze"):
-        # Preserve the original HUGS endpoints, including the selected arm branch.
-        scene.configure(previous, phase, source)
-        phase_began, before = time.monotonic(), scene.queries
         with planning_stage(phase):
-            transition(scene, previous, endpoints[phase], options, canceled)
-        reports.append(
-            dict(
-                segment=phase,
-                status="success",
-                method="linear_connector",
-                wall_s=time.monotonic() - phase_began,
-                collision_queries=scene.queries - before,
+            endpoints[phase], record = grasp_endpoint(
+                scene,
+                engine.static,
+                previous,
+                endpoints[phase],
+                endpoint_targets[phase],
+                phase,
+                source,
+                options,
+                canceled,
             )
-        )
+        reports.append(record)
         previous = endpoints[phase]
     approach_done = time.monotonic()
     adapter = SideAdapter(robot, engine.static, q, side)

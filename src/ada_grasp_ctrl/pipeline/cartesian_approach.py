@@ -98,6 +98,7 @@ def _search_approach(
         policy.guard()
         return False
 
+    scene.approach_validation_deadline = policy.deadline
     before = scene.queries
     try:
         if len(scene.sides) == 2:
@@ -126,15 +127,18 @@ def _search_approach(
                 **({"thumb_goal": goal} if getattr(scene, "thumb_search", False) else {}),
             )
         path = paths[0]
-        if getattr(scene, "thumb_search", False):
-            # Cartesian IK may choose another branch. The exact selected endpoint
-            # is reached only by an explicitly checked full-state connector.
-            if not policy(path[-1], goal):
-                raise CandidatePlanningFailure(
-                    "approach", dict(reason="selected_endpoint_connector", last_collision=policy.last_failure)
-                )
-            if not np.array_equal(path[-1], goal):
-                path.append(goal.copy())
+        validator = getattr(scene, "approach_endpoint_validator", None)
+        if validator is not None and not validator(path[-1]):
+            raise CandidatePlanningFailure("approach", dict(reason="adopted_endpoint_connector"))
+        executable = getattr(scene, "nominal_reference_validator", None)
+        if executable is not None:
+            validation_began = time.monotonic()
+            scene.nominal_reference_method = "cartesian"
+            if not executable(path, validation_began + 3.0):
+                raise CandidatePlanningFailure("approach_reference", scene.reference_failure)
+            report["final_validation_s"] = time.monotonic() - validation_began
+        report["branch_delta_rad"] = (path[-1][scene.arm] - goal[scene.arm]).tolist()
+        report["forced_branch_connector_rad"] = 0.0
         report.update(collision_queries=scene.queries - before)
     except (CandidatePlanningFailure, TimeoutError) as error:
         reason = error.reason if isinstance(error, CandidatePlanningFailure) else str(error)
@@ -160,6 +164,8 @@ def _search_approach(
             else path_metrics(scene.robot, side, path, scene.robot.fk(start, side), target)
         )
     report.pop("segment", None)
-    report["search_dimension"] = 9 * len(scene.sides) if getattr(scene, "thumb_search", False) else 6 * len(scene.sides)
+    report.setdefault(
+        "search_dimension", 9 * len(scene.sides) if getattr(scene, "thumb_search", False) else 6 * len(scene.sides)
+    )
     report["wall_s"] = time.monotonic() - began
     return path, report

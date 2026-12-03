@@ -116,6 +116,9 @@ class SimulationExecutor:
         self.latest = {}
         self.force_source = None
         self.force_snapshot = None
+        from .validation_replay import TraceWriter
+
+        self.replay_trace = TraceWriter(self)
         self.force_error = ""
         try:
             self.force_source = SimulationForceSource(self.sim)
@@ -163,6 +166,8 @@ class SimulationExecutor:
             tracking_error_rad=(actual - reference_q).tolist(),
             maximum_tracking_error_rad=float(np.max(np.abs(actual - reference_q))),
         )
+        if hasattr(self, "replay_trace"):
+            self.replay_trace.append(evidence, terminal=True)
         self.result["collision_failure"] = evidence
         self.latest.update(phase=phase, collision_failure=evidence)
         write_json(self.root / "collision_failure.json", evidence)
@@ -177,39 +182,31 @@ class SimulationExecutor:
 
     def check_retreat_contacts(self, actual: np.ndarray, commanded: np.ndarray, elapsed: float, rows: list) -> None:
         """Apply the existing directed separation rule to measured thumb/arm motion."""
-        from ada_grasp_ctrl.motion_planning.placement_collision import contacts, ROBOT_TOLERANCE
+        from ada_grasp_ctrl.motion_planning.placement_collision import ROBOT_TOLERANCE
 
         monitor = getattr(self, "nominal_retreat_monitor", None)
         if monitor is None:
             return
-        current = contacts(monitor["scene"].observe(self.sim.data).hand)
-        prior = monitor["contacts"]
-        outside = np.linalg.norm((actual - monitor["start"])[monitor["indices"]]) > monitor["radius"] + 1e-9
+        observation = monitor["scene"].observe(self.sim.data)
+        history, violations = monitor["history"].advance(observation, ROBOT_TOLERANCE)
         bad = []
-        for pair, distance in current.items():
-            if pair not in prior or distance < prior[pair] - ROBOT_TOLERANCE or outside:
-                bad.append(
-                    dict(
-                        category="robot_object",
-                        geom_ids=list(pair),
-                        geoms=[self.sim.model.geom(g).name for g in pair],
-                        bodies=[self.sim.model.body(int(self.sim.model.geom_bodyid[g])).name for g in pair],
-                        distance_m=distance,
-                        penetration_m=max(0.0, -distance),
-                        tolerance_m=ROBOT_TOLERANCE,
-                        rejected=True,
-                        policy="directed_retreat_separation",
-                        reason="new_contact_or_recontact"
-                        if pair not in prior
-                        else "separation_radius_exceeded"
-                        if outside
-                        else "increasing_penetration",
-                    )
+        for violation in violations:
+            pair = violation["pair"]
+            bad.append(
+                dict(
+                    **violation,
+                    geom_ids=list(pair),
+                    geoms=[self.sim.model.geom(g).name for g in pair],
+                    bodies=[self.sim.model.body(int(self.sim.model.geom_bodyid[g])).name for g in pair],
+                    penetration_m=max(0.0, -violation["distance_m"]),
+                    rejected=True,
+                    policy="directed_retreat_separation",
                 )
+            )
         if bad:
             self.capture_failure("retreat", elapsed, commanded, rows, bad, "directed_retreat_separation")
             raise ValueError("live_separation: " + bad[0]["reason"])
-        monitor["contacts"] = {pair: max(distance, prior.get(pair, distance)) for pair, distance in current.items()}
+        monitor["history"] = history
 
     def tick(self, stage: dict, elapsed: float, stream: object, *, post_hold: bool = False) -> bool:
         """Set every active target before the common step and record actual physical state."""
@@ -367,6 +364,7 @@ class SimulationExecutor:
                 self.force_snapshot = unavailable(
                     float(self.sim.data.time), f"Contact forces: {type(error).__name__}: {str(error)[:180]}"
                 )
+            self.replay_trace.append(self.latest, self.force_snapshot)
             stream.write(json.dumps(self.latest, allow_nan=False) + "\n")
             return arrived
 
@@ -491,10 +489,22 @@ class SimulationExecutor:
         self.mpc_next = float(self.sim.data.time)
         self.mpc_info.update(start_s=self.mpc_next, status="active")
 
-    def run(self, *, realtime: bool = True, continue_hold: bool = True) -> dict:
+    def run(self, *, realtime: bool = True, continue_hold: bool = True, restored_boundary: Path | None = None) -> dict:
         """Execute the reviewed prefix, then retain final targets until explicitly canceled."""
         verify_plan(self.plan)
-        if not np.allclose(self.sim.configuration(), self.plan["initial_q56"], atol=1e-10, rtol=0):
+        if restored_boundary is not None:
+            if self.mpc_info["active"] or not self.plan.get("runtime_tail"):
+                raise ValueError("Boundary replay requires nominal simulation runtime tail")
+            with np.load(restored_boundary, allow_pickle=False) as saved:
+                spec = mujoco.mjtState(int(saved["state_spec"]))
+                actual = np.empty(mujoco.mj_stateSize(self.sim.model, spec))
+                mujoco.mj_getState(self.sim.model, self.sim.data, actual, spec)
+                if not np.array_equal(actual, saved["integration_state"]) or not np.array_equal(
+                    self.sim.targets, saved["targets"]
+                ):
+                    raise ValueError("Restored boundary differs from exact integration state or command")
+            self.result["restored_boundary"] = str(restored_boundary)
+        elif not np.allclose(self.sim.configuration(), self.plan["initial_q56"], atol=1e-10, rtol=0):
             raise ValueError("Settled robot changed after review")
         wall, start = time.monotonic(), float(self.sim.data.time)
         self.result["status"] = "executing"
@@ -507,8 +517,15 @@ class SimulationExecutor:
             with (self.root / "physics.jsonl").open("w", buffering=1) as stream:
                 from .release_aware import runtime_stages
 
+                def retreat_only():
+                    from .mpc_retreat import simulation_retreat
+
+                    yield simulation_retreat(self)
+
                 stages = (
-                    runtime_stages(self)
+                    retreat_only()
+                    if restored_boundary is not None
+                    else runtime_stages(self)
                     if self.plan.get("runtime_tail")
                     else self.planner.stages()
                     if self.planner
@@ -766,5 +783,16 @@ class SimulationExecutor:
                 last_observation=self.latest,
                 pre_lift_pose=self.pre_lift_pose.tolist() if self.pre_lift_pose is not None else None,
             )
+            self.replay_trace.append(
+                dict(
+                    time_s=float(self.sim.data.time),
+                    phase=self.result.get("failed_phase") or self.latest.get("phase", "unknown"),
+                    q56=self.sim.configuration().tolist(),
+                    object_pose=body_pose(self.sim).tolist(),
+                    contacts=self.result.get("collision_failure", {}).get("contacts", self.latest.get("contacts", [])),
+                ),
+                terminal=True,
+            )
+            self.replay_trace.close()
             write_json(self.root / "execution_report.json", self.result)
         return self.result

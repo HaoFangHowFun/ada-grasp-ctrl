@@ -155,6 +155,10 @@ class SimulationApp:
         self.randomize.on_click(self.random_scene)
         self.defaults_button.on_click(self.reset_controls)
         self.update_object()
+        from .validation_replay import ValidationReplay
+
+        replay_index = getattr(args, "validation_replay", None)
+        self.validation_replay = ValidationReplay(self, Path(replay_index) if replay_index else None)
         self.render_thread = threading.Thread(target=self.render, daemon=True)
         self.render_thread.start()
 
@@ -237,6 +241,8 @@ class SimulationApp:
     def edit(self, _: object = None) -> None:
         """Keep the selected support pose and fit XY to the complete object footprint."""
         with self.lock:
+            if getattr(getattr(self, "validation_replay", None), "active", False):
+                return
             if self.state != "EDITING":
                 return
             try:
@@ -259,12 +265,16 @@ class SimulationApp:
 
     def reset_controls(self, _: object = None) -> None:
         with self.lock:
+            if getattr(getattr(self, "validation_replay", None), "active", False):
+                return
             if self.state == "EDITING":
                 self.set_controls(self.builder.defaults(self.choice.value))
 
     def random_scene(self, _: object = None) -> None:
         """Randomize only the object, supported XY and yaw with a recorded seed."""
         with self.lock:
+            if getattr(getattr(self, "validation_replay", None), "active", False):
+                return
             if self.state != "EDITING":
                 return
             try:
@@ -277,6 +287,8 @@ class SimulationApp:
     def confirm_scene(self, _: object = None) -> None:
         """Only confirmation creates physics and runs fresh model inference."""
         with self.lock:
+            if getattr(getattr(self, "validation_replay", None), "active", False):
+                return
             if self.state != "EDITING" or self.confirm.disabled:
                 return
             self.requested = self.read_controls()
@@ -366,6 +378,8 @@ class SimulationApp:
     def execute(self, _: object = None) -> None:
         """Require explicit review, unchanged artifacts and exactly one physics owner."""
         with self.lock:
+            if getattr(getattr(self, "validation_replay", None), "active", False):
+                return
             if self.state != "PREVIEW_READY" or self.execute_button.disabled:
                 return
             try:
@@ -421,6 +435,8 @@ class SimulationApp:
     def reset(self, _: object = None, *, reason: str = "Reset Scene") -> None:
         """Invalidate callbacks first, then join physics before restoring initial display."""
         with self.lock:
+            if getattr(getattr(self, "validation_replay", None), "active", False):
+                return
             if self.state == "RESETTING":
                 return
             self.generation += 1
@@ -501,6 +517,9 @@ class SimulationApp:
         counter = 0
         while not self.closed.wait(1 / 30):
             with self.lock:
+                if self.validation_replay.active:
+                    self.validation_replay.render()
+                    continue
                 self.render_forces()
                 if self.state == "PLACEMENT_PREPARING" and self.panel is not None:
                     self.panel.update_planning_progress()
@@ -617,12 +636,12 @@ def run_simulation(args: object, config: dict, root: Path) -> int:
             yaml.safe_dump(dict(schema_version=1, arguments=vars(args), config=config, mode="simulation"))
         )
         builder = SceneBuilder(config)
-        server = create_server()
+        server = create_server(port=getattr(args, "viewer_port", 8089))
         app = SimulationApp(server, builder, args, root)
         app.transition("EDITING")
         report["status"] = "serving"
         write_json(root / "run_report.json", report)
-        print("PREVIEW_URL=http://localhost:8089", flush=True)
+        print(f"PREVIEW_URL=http://localhost:{server.get_port()}", flush=True)
         while True:
             time.sleep(0.2)
     except KeyboardInterrupt:

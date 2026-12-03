@@ -397,8 +397,8 @@ class CheckedPairedTests(unittest.TestCase):
         plan, scene, samples = self.prepare(flipped=True)
         verify_plan(plan)
         for phase in ("pregrasp", "grasp", "squeeze", "place"):
-            self.assertEqual(plan["nominal_endpoints"][phase][5], 0 if phase == "place" else 0.2)
-            self.assertEqual(plan["nominal_endpoints"][phase][33], 0 if phase == "place" else 0.2)
+            self.assertEqual(plan["nominal_endpoints"][phase][5], 0)
+            self.assertEqual(plan["nominal_endpoints"][phase][33], 0)
         for stage in plan["schedule"]["stages"]:
             self.assertEqual(set(stage["arms"]), {"left", "right"})
             self.assertEqual(stage["required_durations_s"]["left"], stage["required_durations_s"]["right"])

@@ -318,6 +318,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="src/ada_grasp_ctrl/config/experiments/dual_grasp_pipeline.yaml")
     parser.add_argument("--output-root", required=True)
+    parser.add_argument("--validation-replay", help="Saved Validation Replay index JSON (simulation only)")
+    parser.add_argument("--viewer-port", type=int, default=8089, help="Simulation viewer port")
     parser.add_argument("--environment", choices=("hardware", "mock", "simulation"))
     parser.add_argument("--ros-domain-id", type=int)
     parser.add_argument("--arms", choices=("auto", "left", "right", "both_only"), default="auto")
@@ -370,6 +372,8 @@ def main(argv: list[str] | None = None) -> int:
                 args.multi_camera_config or "src/ada_grasp_ctrl/config/experiments/multi_camera.yaml"
             )
         environment = args.environment or config["environment"]
+        if args.validation_replay and environment != "simulation":
+            raise ValueError("Validation Replay requires simulation")
         if args.placement_aware and args.placement_only:
             raise ValueError("--placement-only and --placement-aware are distinct modes")
         if args.placement_execute and (args.preview_only or args.export_only):

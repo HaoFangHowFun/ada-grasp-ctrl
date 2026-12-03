@@ -8,7 +8,8 @@ import numpy as np
 
 from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
 from ada_grasp_ctrl.motion_planning.progress import report_progress
-from ada_grasp_ctrl.motion_planning.placement_collision import PlanningScene, contacts
+from ada_grasp_ctrl.motion_planning.placement_collision import PlanningScene, EdgePolicy, contacts
+from .paired_cartesian import wrist_paths
 from ada_grasp_ctrl.robot_environment.model import side_slice
 from ada_grasp_ctrl.ros_execution.settings import DEFAULTS
 from .cartesian_approach import approach_path
@@ -62,11 +63,13 @@ def prepare_paired_branch(
     q = robot.configuration(engine.state["full_positions_rad"])
     fingers = np.concatenate([np.arange(56)[side_slice(s)][6:] for s in sides])
     endpoints = {p: robot.configuration(chosen["stages"][p]["q56"]) for p in ("pregrasp", "grasp", "squeeze")}
+    targets = {phase: {side: robot.fk(value, side) for side in sides} for phase, value in endpoints.items()}
     options = settings(config)
     options["resolution"] = min(options["resolution"], DEFAULTS["arm_step"])
     cartesian_options = continuation_settings(config, options)
     values = parameters(config.get("simulation", {}).get("placement", {}))
     scene = PlanningScene(sim, sides, simulation_planning=True)
+    scene.nominal_support_witness = True
     scene.pregrasp_approach = True
     source = scene.pose.copy()
     reports = []
@@ -105,6 +108,9 @@ def prepare_paired_branch(
             raise ValueError("Paired approach changed preshaped hands")
         return path
 
+    scene.approach_initial_q56 = q.copy()
+    scene.approach_static = engine.static
+    scene.reference_hz = config.get("simulation", {}).get("reference_hz", 25)
     approach, endpoints["pregrasp"], path, diagnostic = approach_to_endpoint(
         scene, preshape, endpoints["pregrasp"], source, options, canceled, search
     )
@@ -112,18 +118,32 @@ def prepare_paired_branch(
     previous = endpoints["pregrasp"]
     for phase in ("grasp", "squeeze"):
         scene.configure(previous, phase, source)
-        phase_began, before = time.monotonic(), scene.queries
-        with planning_stage(phase):
-            transition(scene, previous, endpoints[phase], cartesian_options, canceled)
-        reports.append(
-            dict(
-                segment=phase,
-                status="success",
-                method="linear_connector",
-                wall_s=time.monotonic() - phase_began,
-                collision_queries=scene.queries - before,
-            )
+        deadline = time.monotonic() + cartesian_options["timeout_s"]
+        policy = EdgePolicy(
+            scene,
+            previous,
+            endpoints[phase],
+            full=True,
+            resolution=options["resolution"],
+            deadline=deadline,
+            canceled=canceled,
         )
+        with planning_stage(phase):
+            paths, record = wrist_paths(robot, previous, targets[phase], phase, canceled, deadline, policy)
+            failures = []
+            for candidate_path in paths:
+                endpoint = candidate_path[-1].copy()
+                endpoint[fingers] = endpoints[phase][fingers]
+                try:
+                    transition(scene, previous, endpoint, cartesian_options, canceled)
+                except CandidatePlanningFailure as error:
+                    failures.append(error.reason)
+                    continue
+                endpoints[phase] = endpoint
+                reports.append(dict(**record, endpoint_policy="forward_cartesian"))
+                break
+            else:
+                raise CandidatePlanningFailure(phase, dict(reason="paired_grasp_connector", attempts=failures))
         previous = endpoints[phase]
     approach_done = time.monotonic()
     held = endpoints["squeeze"]
