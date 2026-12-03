@@ -21,6 +21,7 @@ from ada_grasp_ctrl.placement.ui import PlacementPanel
 from ada_grasp_ctrl.placement.target_ui import PlacementTargetPanel
 from ada_grasp_ctrl.grasp_selection.adapters.dexlearn import read_json
 from .dual_viewer import create_server
+from .simulation_visuals import SimulationArmVisuals
 from .simulation_scene import SceneBuilder
 from .simulation_plan import PHASES, prepare_plan, preview, verify_plan
 from .simulation_executor import SimulationExecutor
@@ -45,6 +46,7 @@ class SimulationApp:
         self.worker = None
         self.closed = threading.Event()
         self.requested = builder.defaults()
+        self.arm_visuals = SimulationArmVisuals(server, builder.display)
         self.view = ViserMujocoScene(server, builder.display.model, num_envs=1)
         self.view.camera_tracking_enabled = False
         self.view.geom_groups_visible[0] = False
@@ -453,6 +455,7 @@ class SimulationApp:
             self.attempt = None
             self.builder.display.reset(self.builder.initial)
             self.view.update_from_mjdata(self.builder.display.data)
+            self.arm_visuals.update(self.builder.display.data)
             self.progress.value = 0
             self.phase.options = PHASES
             self.phase.value = PHASES[0]
@@ -517,6 +520,7 @@ class SimulationApp:
                 display.data.qpos[display.qpos] = q
                 mujoco.mj_forward(display.model, display.data)
                 self.view.update_from_mjdata(display.data)
+                self.arm_visuals.update(display.data)
                 body = sim.data.body("object")
                 self.object_handle.position = body.xpos.copy()
                 self.object_handle.wxyz = body.xquat.copy()

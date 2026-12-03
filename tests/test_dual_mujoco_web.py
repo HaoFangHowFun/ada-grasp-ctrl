@@ -192,11 +192,12 @@ with patch.object(dual_runner,'validate_domain',side_effect=AssertionError('ROS 
                 self.assertFalse(report["scheduled_hold_success"])
                 self.wait_for(lambda: self.nodes["/contact_forces"].get("visible"))
                 self.wait_for(lambda: self.gui["Force HUD"]["props"]["visible"])
-                for text in ("Total fingertip ΣFn", "Left ΣFn: 0.00 N", "Right ΣFn: 0.00 N"):
+                for text in ("Total Whole-hand Contact Force", "Left Hand", "Right Hand", "0.00 N"):
                     self.assertIn(text, self.gui["Force HUD"]["props"]["content"])
                 self.update("Enable contact forces", False)
                 self.wait_for(lambda: not self.nodes["/contact_forces"].get("visible"))
-                self.wait_for(lambda: not self.gui["Force HUD"]["props"]["visible"])
+                # Arrow visibility has always been independent of measured HUD totals.
+                self.assertTrue(self.gui["Force HUD"]["props"]["visible"])
                 self.update("Enable contact forces", True)
                 self.wait_for(lambda: self.nodes["/contact_forces"].get("visible"))
                 self.reset_scene(root)

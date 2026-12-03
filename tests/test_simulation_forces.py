@@ -10,6 +10,7 @@ from ada_grasp_ctrl.contact.simulation_forces import (
     SimulationForceSource,
     SimulationForceOverlay,
     SimulationForceSnapshot,
+    simulation_force_overlay,
 )
 from test_fingertip_forces import fake_server, native_scene
 from ada_grasp_ctrl.contact.force_display import FINGERS, SIDES, normal_load_totals
@@ -43,6 +44,46 @@ def fixture():
 
 
 class SimulationForcesTests(unittest.TestCase):
+    def test_light_hud_whole_hand_sum_zero_unavailable_and_mpc(self):
+        for left, right in (
+            (15.25, 0.0),
+            (0.0, 3.25),
+            (8.0, 7.25),
+            (0.0, 0.0),
+            (None, 3.25),
+            (3.25, None),
+            (None, None),
+        ):
+            for enabled in (False, True):
+                with self.subTest(left=left, right=right, enabled=enabled):
+                    totals = dict(left=left, right=right, object_table=2.45, robot_table=0.0)
+                    snapshot = NS(totals=totals, timestamp=12.84, errors=())
+                    before = totals.copy()
+                    html = simulation_force_overlay(snapshot, enabled, 8.5)
+                    self.assertEqual(totals, before)
+                    self.assertIn("Total Whole-hand Contact Force", html)
+                    headline = "UNAVAILABLE" if left is None or right is None else f"{left + right:.2f} N"
+                    self.assertIn(f'color:#c45b00">{headline}</div>', html)
+                    for text in (
+                        "rgba(255,255,255,.96)",
+                        "pointer-events:none",
+                        "font-size:34px",
+                        "Left Hand",
+                        "Right Hand",
+                        "Simulation · 12.84 s",
+                        "2.45 N",
+                        "0.00 N",
+                    ):
+                        self.assertIn(text, html)
+                    self.assertIn("MPC ON" if enabled else "MPC OFF", html)
+                    self.assertEqual("MPC target" in html, enabled)
+                    if enabled:
+                        self.assertIn("8.50 N", html)
+        html = simulation_force_overlay(SimulationForceSnapshot(0, (), ("<sample failed>",)), True, None)
+        self.assertIn("&lt;sample failed&gt;", html)
+        self.assertNotIn("0.00 N", html)
+        self.assertEqual(html.count("UNAVAILABLE"), 6)
+
     def test_real_viser_color_updates_and_failed_render_release_atomic_buffer(self):
         import socket
         import time
@@ -110,7 +151,7 @@ class SimulationForcesTests(unittest.TestCase):
                     atol=1e-7,
                 )
             self.assertIn("top:16px;left:16px", html)
-            for color in ("rgb(40, 100, 255)", "rgb(30, 210, 60)", "rgb(255, 40, 40)"):
+            for color in ("#17212b", "#087b51", "#c83232"):
                 self.assertIn(color, html)
 
     def test_real_mujoco_whole_hand_includes_palm_and_distal_both_geom_orders(self):
@@ -168,7 +209,7 @@ class SimulationForcesTests(unittest.TestCase):
         overlay.classes["robot_table"].value = False
         overlay.update(snapshot)
         self.assertFalse(overlay.groups[4][1].visible)
-        self.assertIn("11.000", overlay.hud.content)
+        self.assertIn("11.00 N", overlay.hud.content)
         overlay.update(SimulationForceSnapshot(2, ()))
         self.assertTrue(all(not marker.visible and not arrow.visible for marker, arrow in overlay.groups))
         overlay.update(snapshot)

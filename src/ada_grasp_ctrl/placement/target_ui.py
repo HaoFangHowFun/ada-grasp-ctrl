@@ -82,14 +82,19 @@ class PlacementTargetPanel(PlacementPanel):
         )
         self.edit_button = app.server.gui.add_button("Edit Placement Target", disabled=True)
         self.edit_button.on_click(self.edit_target)
-        self.target_cloud = app.server.scene.add_point_cloud(
-            "/placement_target",
-            points=session.points,
-            colors=(70, 160, 245),
-            point_size=0.003,
-            visible=False,
-            precision="float32",
-        )
+        if state.get("environment") == "simulation":
+            from .target_visual import SimulationTargetCloud
+
+            self.target_cloud = SimulationTargetCloud(app.server.scene, session.points)
+        else:
+            self.target_cloud = app.server.scene.add_point_cloud(
+                "/placement_target",
+                points=session.points,
+                colors=(70, 160, 245),
+                point_size=0.003,
+                visible=False,
+                precision="float32",
+            )
         app.server.gui.add_markdown(
             EXECUTION_LABEL
             if self.execution_enabled

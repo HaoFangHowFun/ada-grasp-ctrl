@@ -124,6 +124,38 @@ class SimulationForceSource:
             return unavailable(now, f"{type(error).__name__}: {str(error)[:180]}")
 
 
+def simulation_force_overlay(snapshot: SimulationForceSnapshot, mpc_enabled: bool, target: float | None) -> str:
+    """Format whole-hand normal loads without changing measurement or hardware HUDs."""
+    totals = snapshot.totals
+
+    def force(value: float | None) -> str:
+        return "UNAVAILABLE" if value is None else f"{value:.2f} N"
+
+    def row(label: str, value: str, color: str = "#17212b") -> str:
+        return (
+            '<div style="display:flex;justify-content:space-between;gap:20px;margin-top:8px">'
+            f'<span>{escape(label)}</span><strong style="color:{color}">{escape(value)}</strong></div>'
+        )
+
+    total = None if any(totals[s] is None for s in SIDES) else fsum(totals[s] for s in SIDES)
+    divider = '<div style="border-top:1px solid #dce1e6;margin-top:12px"></div>'
+    details = divider + row("Left Hand", force(totals["left"])) + row("Right Hand", force(totals["right"]))
+    details += divider + row("Object–Table", force(totals["object_table"]), "#087b51")
+    details += row("Robot–Table", force(totals["robot_table"]), "#c83232")
+    details += divider + row("Controller", "MPC ON" if mpc_enabled else "MPC OFF")
+    if mpc_enabled:
+        details += row("MPC target", force(target))
+    details += "".join(f'<div style="margin-top:8px;color:#c83232">{escape(error)}</div>' for error in snapshot.errors)
+    return (
+        '<div id="contact-force-overlay" style="position:fixed;top:16px;left:16px;z-index:1000;'
+        "pointer-events:none;background:rgba(255,255,255,.96);color:#17212b;padding:16px 22px;"
+        'border-radius:10px;box-shadow:0 2px 14px #0002;min-width:260px;font-family:sans-serif;font-size:15px">'
+        '<div style="font-size:15px;font-weight:600">Total Whole-hand Contact Force</div>'
+        f'<div style="font-size:34px;font-weight:700;color:#c45b00">{force(total)}</div>'
+        f'<div style="font-size:11px;color:#58616b">Simulation · {snapshot.timestamp:.2f} s</div>' + details + "</div>"
+    )
+
+
 class SimulationForceOverlay:
     """Pool actual contact markers/arrows and replace the simulation fingertip HUD."""
 
@@ -171,27 +203,7 @@ class SimulationForceOverlay:
         self.clear()
         if snapshot is None:
             return
-        totals = snapshot.totals
-        labels = dict(
-            left="Left Whole-hand ΣFn",
-            right="Right Whole-hand ΣFn",
-            object_table="Object–Table ΣFn",
-            robot_table="Robot–Table ΣFn",
-        )
-        fields = []
-        for key, label in labels.items():
-            color = CLASSES["hand_object" if key in SIDES else key][1]
-            value = f"{totals[key]:.3f} N" if totals[key] is not None else "UNAVAILABLE"
-            fields.append(f'<div style="color:rgb{color};font-weight:600">{escape(label)}: {value}</div>')
-        target = f"{self.target:g} N" if self.target is not None else "unavailable"
-        status = [f"MPC target: {target}" if self.mpc_enabled else "MPC OFF", f"Simulation {snapshot.timestamp:.3f} s"]
-        status.extend(snapshot.errors)
-        fields.extend(f"<div>{escape(line)}</div>" for line in status)
-        self.hud.content = (
-            '<div id="contact-force-overlay" style="position:fixed;top:16px;left:16px;pointer-events:none;'
-            "z-index:1000;background:#18202eee;color:white;padding:14px 18px;border-radius:10px;"
-            'font-family:sans-serif;font-size:15px;line-height:1.6">' + "".join(fields) + "</div>"
-        )
+        self.hud.content = simulation_force_overlay(snapshot, self.mpc_enabled, self.target)
         self.hud.visible = True
         if snapshot.errors or not self.enabled.value:
             return
