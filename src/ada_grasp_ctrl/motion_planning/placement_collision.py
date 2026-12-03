@@ -28,6 +28,7 @@ class Observation:
     hand: dict[tuple[int, int], float]
     forbidden: list[dict]
     hand_table: dict[tuple[int, int], float] = field(default_factory=dict)
+    hand_clearance: dict[tuple[int, int], float] = field(default_factory=dict)
 
 
 def contacts(values: dict) -> dict:
@@ -73,6 +74,7 @@ class PlanningScene:
         self.attachment = None
         self.mode = "approach"
         self.pregrasp_approach = False
+        self.hand_object_clearance = 0.0005 if simulation_planning else 0.0
         self.allowed_pairs: set[tuple[int, int]] = set()
         self.measured_hand = None
         self.table_plane = None
@@ -87,6 +89,13 @@ class PlanningScene:
                 mesh = self.model.geom_dataid[geom]
                 start, count = self.model.mesh_vertadr[mesh], self.model.mesh_vertnum[mesh]
                 self.collision_meshes[geom] = self.model.mesh_vert[start : start + count]
+        self.hand_object_pairs = [
+            tuple(sorted((a, b)))
+            for a in active
+            if labels[a] == "object"
+            for b in active
+            if labels[b] in self.sides and int(self.model.geom_bodyid[b]) in sim.hand_body_ids
+        ]
         self.table_pairs = [
             tuple(sorted((a, b))) for a in active if labels[a] == "object" for b in active if labels[b] == "table"
         ]
@@ -283,6 +292,7 @@ class PlanningScene:
                         self.side,
                         phase="squeeze",
                         simulation_planning=self.simulation_planning and data is self.data,
+                        simulation_execution=self.simulation_planning and data is not self.data,
                     )
                 )
                 continue
@@ -303,12 +313,42 @@ class PlanningScene:
                 phase = "squeeze" if self.mode == "release" else self.mode
                 if phase == "approach":
                     phase = "pregrasp"
-                bad.extend(forbidden_contacts([row], self.side, phase=phase))
+                bad.extend(
+                    forbidden_contacts(
+                        [row],
+                        self.side,
+                        phase=phase,
+                        simulation_planning=self.simulation_planning and data is self.data,
+                        simulation_execution=self.simulation_planning and data is not self.data,
+                    )
+                )
                 continue
             allowed = intended and self.mode in ("carry", "settle", "retreat") and pair in self.allowed_pairs
             if not allowed and row["penetration_m"] > ROBOT_TOLERANCE:
                 bad.append({**row, "pair": pair})
-        return Observation(support, hand, bad)
+        distances = {}
+        if self.simulation_planning and data is self.data and self.mode in ("approach", "pregrasp"):
+            distances = self.hand_object_distances(data)
+            for pair, distance in distances.items():
+                if distance < self.hand_object_clearance:
+                    bad.append(
+                        dict(
+                            category="hand_object_clearance",
+                            pair=pair,
+                            distance_m=distance,
+                            penetration_m=max(0.0, -distance),
+                            required_clearance_m=self.hand_object_clearance,
+                            bodies=[self.model.body(int(self.model.geom_bodyid[g])).name for g in pair],
+                        )
+                    )
+        return Observation(support, hand, bad, hand_clearance=distances)
+
+    def hand_object_distances(self, data: object | None = None) -> dict:
+        """Query every active hand collision geom, including palm and proximal links."""
+        data = self.data if data is None else data
+        return {
+            pair: float(mujoco.mj_geomDistance(self.model, data, *pair, 0.003, None)) for pair in self.hand_object_pairs
+        }
 
     def query(self, q: np.ndarray) -> Observation:
         """Check commanded and measured held hand geometry at every arm sample."""

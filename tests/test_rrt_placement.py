@@ -53,8 +53,8 @@ class BoundaryPolicyTests(unittest.TestCase):
             scene, goal, settings({}), lambda: False, time.monotonic(), direct_only=True, allow_fallback=True
         )
         self.assertEqual(report["status"], "invalid_descent")
-        self.assertTrue(report["fallback_applied"])
-        np.testing.assert_array_equal(path[-1], goal)
+        self.assertNotIn("fallback_applied", report)
+        self.assertEqual(path, [])
         for index, value in ((0, np.nan), (0, 3), (6, 0.1), (28, 0.1)):
             invalid = goal.copy()
             invalid[index] = value
@@ -75,7 +75,8 @@ class BoundaryPolicyTests(unittest.TestCase):
             query=lambda q: Observation({}, {}, [dict(category="robot_table")]),
         )
         warnings = []
-        transition(scene, np.zeros(56), np.zeros(56), settings({}), lambda: False, warnings=warnings)
+        with self.assertRaises(ValueError):
+            transition(scene, np.zeros(56), np.zeros(56), settings({}), lambda: False, warnings=warnings)
         self.assertEqual(len(warnings), 1)
         planner = PlacementPlanner.__new__(PlacementPlanner)
         planner.plan = dict(execution_policy=COMPLETION_POLICY, target=dict(table_plane_world=[0, 0, 1, 0]))
@@ -96,7 +97,7 @@ class BoundaryPolicyTests(unittest.TestCase):
         planner.grasp_evidence = dict(drop_confirmed=False, cleanup_required=False, maximum_contact_absence_s=0.0)
         data = SimpleNamespace(time=0.0)
         pose = np.eye(4)
-        observed = Observation({}, {}, [dict(category="object_table")])
+        observed = Observation({}, {}, [])
         planner.executor = SimpleNamespace(sim=SimpleNamespace(data=data))
         planner.scene = SimpleNamespace(
             mode="carry",
@@ -728,20 +729,18 @@ class MuJoCoPlanningTests(unittest.TestCase):
         )
         return scene, prepare_execution(engine, endpoint, root, lambda: False, scene.sim)
 
-    def test_collision_fallback_plan_matches_its_reviewed_json(self):
+    def test_collision_failure_never_exports_unchecked_fallback(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             collision = dict(category="robot_object", pair=(20, 146), distance_m=-0.001)
             with patch.object(PlanningScene, "query", return_value=Observation({}, {}, [collision])):
-                scene, plan = self.stationary_plan(root)
-            saved = json.loads((root / "simulation_plan.json").read_text())
-            self.assertEqual(saved, plan)
-            report = plan["planning_reports"][0]
-            self.assertTrue(report["fallback_applied"])
+                with self.assertRaisesRegex(ValueError, "approach"):
+                    self.stationary_plan(root)
+            self.assertFalse((root / "simulation_plan.json").exists())
+            report = json.loads((root / "path_checks.json").read_text())
+            self.assertEqual(report["status"], "invalid_start")
+            self.assertNotIn("fallback_applied", report)
             self.assertEqual(report["last_collision"][0]["pair"], [20, 146])
-            self.assertEqual(plan["preparation_warnings"][0]["reason"][0]["pair"], [20, 146])
-            np.testing.assert_array_equal(scene.sim.configuration(), plan["initial_q56"])
-            SimulationExecutor(scene, plan, self.config, root)
 
     def test_pending_preview_target_identity_missing_grasp_failure_and_cancellation(self):
         with tempfile.TemporaryDirectory() as directory:

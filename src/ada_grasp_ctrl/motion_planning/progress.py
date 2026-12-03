@@ -48,8 +48,15 @@ class PlanningProgress:
                 self.activity_began = time.monotonic()
                 for key in ("waypoint", "waypoints", "budget_s", "method", "cache_hit"):
                     self.fields.pop(key, None)
-            if "candidate_id" in fields and fields["candidate_id"] != self.fields.get("candidate_id"):
-                for key in ("seed_index", "place_seed_index", "offset_mm"):
+            if any(key in fields and fields[key] != self.fields.get(key) for key in ("candidate_id", "seed_index")):
+                for key in (
+                    "seed_index",
+                    "place_seed_index",
+                    "offset_mm",
+                    "pregrasp_goal_q56",
+                    "clearance_m",
+                    "endpoint_status",
+                ):
                     self.fields.pop(key, None)
             self.fields.update(fields)
             if fields.get("candidate_id"):
@@ -120,6 +127,18 @@ def progress_markdown(snapshot: dict) -> str:
         branch.append(f"Backoff: {snapshot['offset_mm']} mm")
     if branch:
         lines.append(" · ".join(branch))
+    if snapshot.get("active_arms"):
+        lines.append(
+            f"Active arms: {', '.join(snapshot['active_arms'])} · "
+            f"search dimension: {snapshot.get('search_dimension', '?')}"
+        )
+    if snapshot.get("clearance_m") is not None:
+        lines.append(
+            f"Pregrasp clearance: {snapshot['clearance_m'] * 1000:.1f} mm · "
+            f"endpoint: {snapshot.get('endpoint_status', 'pending')}"
+        )
+    if snapshot.get("budget_s"):
+        lines.append(f"Remaining method budget: {max(0, snapshot['budget_s'] - snapshot['activity_elapsed_s']):.1f} s")
     if snapshot.get("method"):
         method = snapshot["method"]
         budget = f" / {snapshot['budget_s']:.1f} s budget" if snapshot.get("budget_s") else ""

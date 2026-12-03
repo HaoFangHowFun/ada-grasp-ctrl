@@ -54,6 +54,9 @@ class SimulationApp:
         server.initial_camera.position = (1.7, -1.5, 1.1)
         server.initial_camera.look_at = (0.4, -0.4, 0)
         server.initial_camera.up = (0, 0, 1)
+        from .pregrasp_visual import PregraspVisual
+
+        self.pregrasp_visual = PregraspVisual(server, builder.display)
         self.object_handle = None
         self.status = server.gui.add_markdown("**EDITING**")
         self.planning_status = server.gui.add_markdown("")
@@ -419,6 +422,7 @@ class SimulationApp:
             if self.state == "RESETTING":
                 return
             self.generation += 1
+            self.pregrasp_visual.clear()
             was_settling = self.state == "SETTLING"
             if self.attempt:
                 write_json(
@@ -540,6 +544,23 @@ class SimulationApp:
                             if self.executor.result.get("cleanup_completed")
                             else "Schedule completed; physics continues until Reset. Hold not evaluated.",
                         )
+                    failure = self.executor.result.get("collision_failure")
+                    if failure:
+                        self.pregrasp_visual.failure(failure)
+                        pairs = [
+                            f"{' / '.join(r.get('bodies', []))}: "
+                            f"{1000 * r.get('penetration_m', 0):.4f} mm / "
+                            f"{1000 * r.get('tolerance_m', 0):.4f} mm tolerance"
+                            for r in failure["rejected_contacts"]
+                        ]
+                        self.summary.content = f"**Stopped: {failure['phase']}**\n\n" + "\n\n".join(pairs)
+                        continue
+                    if self.executor.result["status"] in ("motion_failed", "sim_numerical_failure"):
+                        self.summary.content = (
+                            f"**Stopped: {self.executor.result.get('failed_phase', 'unknown')}**\n\n"
+                            + self.executor.result.get("error", "")
+                        )
+                        continue
                     latest = self.executor.latest
                     if latest:
                         if self.placement_execute:

@@ -255,13 +255,14 @@ class PhysicalCollisionTests(unittest.TestCase):
         scene.sim, scene.model, scene.data, scene.side = sim, model, planned, "left"
         scene.proxy = SimpleNamespace(**{**vars(sim), "data": planned})
         scene.table_pairs = []
+        scene.mode = "squeeze"
         scene.simulation_planning = True
         rows = live_contacts(sim)
         before = np.empty(6)
         mujoco.mj_contactForce(model, live, 0, before)
         self.assertGreater(rows[0]["penetration_m"], 0.01)
         self.assertFalse(scene.observe(planned).forbidden)
-        self.assertEqual(scene.observe(live).forbidden, rows)
+        self.assertEqual([r["bodies"] for r in scene.observe(live).forbidden], [r["bodies"] for r in rows])
         scene.simulation_planning = False
         self.assertEqual(scene.observe(planned).forbidden, rows)
         after = np.empty(6)

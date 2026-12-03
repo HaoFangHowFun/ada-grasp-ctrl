@@ -314,6 +314,7 @@ def runtime_release(
 
 def simulation_release(executor: object) -> list[dict]:
     """Use actual placed-object geometry in isolated buffers, without changing physics."""
+    executor.result["planning_segment"] = "release"
     scene = SimulationTailScene(executor.sim, executor.plan["active_arms"])
     measured = planning_state(
         executor.scene.robot,

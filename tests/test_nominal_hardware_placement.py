@@ -112,7 +112,10 @@ class NominalScene:
     def query(self, q):
         self.queries += 1
         bad = [dict(category="fixture_collision")] if self.mode == self.fail else []
-        return Observation({}, {}, bad)
+        return Observation({}, {}, bad, hand_clearance=self.hand_object_distances())
+
+    def hand_object_distances(self):
+        return {(1, 2): 0.003}
 
     def full(self, arm):
         q = self.fixed.copy()

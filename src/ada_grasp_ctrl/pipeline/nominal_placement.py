@@ -324,12 +324,17 @@ def checked_arm_path(
     if report["status"] != "success" or not path:
         raise CandidatePlanningFailure(phase, report)
     frozen = np.ones(56, dtype=bool)
-    frozen[scene.arm] = False
+    if getattr(scene, "thumb_search", False):
+        from ada_grasp_ctrl.motion_planning.reduced_space import ReducedSpace
+
+        frozen[ReducedSpace(scene.robot, scene.sides, scene.fixed).indices] = False
+    else:
+        frozen[scene.arm] = False
     if not np.array_equal(path[-1], goal) or any(
         not np.array_equal(point[frozen], scene.fixed[frozen]) for point in path
     ):
         raise ValueError("Arm path changed its selected endpoint or frozen joints")
-    if phase in ("approach", "retreat"):
+    if phase in ("approach", "retreat") and not getattr(scene, "thumb_search", False):
         path, radius, blend = smooth_checked_path(scene, path, options, canceled)
         report["corner_blend"] = blend
     return path, report, radius
@@ -349,6 +354,8 @@ def plan_retreat(
     scene.configure(start, "retreat", destination, allowed_pairs=pairs)
     goal = start.copy()
     goal[scene.arm] = initial[scene.arm]
+    if getattr(scene, "thumb_search", False):
+        options = dict(options, timeout_s=10.0)
     return checked_arm_path(scene, goal, "retreat", options, canceled)
 
 

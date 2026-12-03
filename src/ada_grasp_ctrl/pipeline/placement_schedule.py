@@ -195,6 +195,7 @@ def planned_stage(
     dwell: float = 0.0,
     continuous_motion: bool = False,
     continuous_motion_start: int = 0,
+    coupled_motion: bool = False,
 ) -> dict:
     """Project a checked full-configuration path onto the existing linear reference.
 
@@ -232,6 +233,23 @@ def planned_stage(
             motion_duration(np.zeros(28), travel[side_slice(s)], argparse.Namespace(**policies[s])) for s in sides
         )
         weights = np.max(np.abs(np.diff(moving, axis=0)), axis=1)
+        if coupled_motion:
+            # One shared segment clock must respect both arm and hand velocities.
+            # Weight in seconds, rather than radians, when thumb travel participates.
+            weights = np.max(
+                np.stack(
+                    [
+                        np.max(
+                            np.abs(np.diff(moving[:, side_slice(s)], axis=0))
+                            / np.r_[np.full(6, policies[s]["arm_speed"]), np.full(22, policies[s]["hand_speed"])],
+                            axis=1,
+                        )
+                        for s in sides
+                    ]
+                ),
+                axis=0,
+            )
+            total = max(total, float(weights.sum()))
         weights = np.maximum(weights, 1e-12)
         durations = prefix + (total * weights / weights.sum()).tolist()
     if fixed_duration is not None:
@@ -241,6 +259,7 @@ def planned_stage(
     duration = _duration(sum(durations), phase)
     return dict(
         **({"continuous_motion": True} if continuous_motion else {}),
+        **({"coupled_motion": True} if coupled_motion else {}),
         **({"continuous_motion_start": continuous_motion_start} if continuous_motion_start else {}),
         phase=phase,
         stage_start_time=cursor,

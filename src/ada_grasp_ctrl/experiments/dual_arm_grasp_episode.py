@@ -49,6 +49,8 @@ def live_contacts(sim: object) -> list[dict]:
                 neighboring_source_links=(
                     sim.robot.parent_links.get(names[0]) == names[1] or sim.robot.parent_links.get(names[1]) == names[0]
                 ),
+                geom_ids=[int(g) for g in contact.geom],
+                geoms=[sim.model.geom(int(g)).name for g in contact.geom],
                 penetration_m=max(0.0, float(-contact.dist)),
                 distance_m=float(contact.dist),
             )

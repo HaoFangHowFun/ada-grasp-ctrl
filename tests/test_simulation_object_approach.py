@@ -62,8 +62,10 @@ class SimulationApproachTests(unittest.TestCase):
             samples.append((scene.mode, q.copy()))
             x, y = q[side_slice(side, True)][:2]
             blocked = obstacle == "wall" and scene.mode == "approach" and 0.3 < x < 0.5 and abs(y) < 0.2
-            blocked |= obstacle == "connector" and scene.mode == "pregrasp" and 0.04 < q[side_slice(side)][6] < 0.08
-            return Observation({}, {}, [dict(category="robot_object")] if blocked else [])
+            blocked |= obstacle == "connector" and scene.mode == "pregrasp" and 0.04 < q[side_slice(side)][9] < 0.08
+            return Observation(
+                {}, {}, [dict(category="robot_object")] if blocked else [], hand_clearance={(1, 2): 0.003}
+            )
 
         scene.query = query
         lift = np.array(selected["stages"]["squeeze"]["q56"])[side_slice(side)].copy()
@@ -88,16 +90,18 @@ class SimulationApproachTests(unittest.TestCase):
             for obstacle, method in (("none", "cartesian"), ("wall", "rrt_connect")):
                 plan, scene, samples = self.prepare(side, obstacle)
                 verify_plan(plan)
-                self.assertEqual(plan["planning_reports"][0]["method"], method)
+                self.assertEqual(
+                    next(r for r in plan["planning_reports"] if r["segment"] == "approach")["method"], method
+                )
                 self.assertTrue(scene.pregrasp_approach)
                 self.assertEqual(plan["pending_segments"], ["release_1", "release_2", "retreat"])
                 self.assertEqual(plan["execution_phases"].count("pregrasp"), 1)
                 approach = [q for mode, q in samples if mode == "approach"]
                 self.assertTrue(approach)
                 for q in approach:
-                    np.testing.assert_array_equal(q[side_slice(side)][6:], 0)
+                    np.testing.assert_array_equal(q[side_slice(side)][9:], 0)
                     np.testing.assert_array_equal(q[side_slice("left" if side == "right" else "right")], 0)
-                self.assertTrue(any(mode == "pregrasp" and 0 < q[side_slice(side)][6] < 0.1 for mode, q in samples))
+                self.assertTrue(any(mode == "pregrasp" and 0 < q[side_slice(side)][9] < 0.1 for mode, q in samples))
 
     def test_replaced_pregrasp_grasp_and_place_are_continuous_and_published(self):
         for side in ("left", "right"):
@@ -108,14 +112,11 @@ class SimulationApproachTests(unittest.TestCase):
             self.assertEqual(resolved["endpoint_resolution"]["original_grasp_q56"][wrist], 0.2)
             self.assertEqual(resolved["endpoint_resolution"]["original_place_q56"][wrist], 0.2)
             for phase in ("pregrasp", "grasp", "squeeze", "place"):
-                self.assertEqual(plan["nominal_endpoints"][phase][wrist], 0)
+                self.assertEqual(plan["nominal_endpoints"][phase][wrist], 0 if phase == "place" else 0.2)
                 published = resolved["placement"] if phase == "place" else resolved["stages"][phase]
                 self.assertEqual(published["q56"], plan["nominal_endpoints"][phase])
             self.assertEqual(resolved["placement"]["endpoint_policy"], "forward_cartesian")
             self.assertEqual(resolved["placement"]["source_held_q56"], plan["nominal_endpoints"]["squeeze"])
-            for stage in plan["schedule"]["stages"]:
-                for row in stage["waypoints_rad"]:
-                    self.assertEqual(row[side][5], 0)
             for phase in ("transport", "place"):
                 self.assertTrue(
                     any(

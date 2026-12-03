@@ -101,7 +101,9 @@ def solve_endpoint(
     return q
 
 
-def check_reference(robot: object, static: object, plan: dict, canceled: object, checks: dict) -> None:
+def check_reference(
+    robot: object, static: object, plan: dict, canceled: object, checks: dict, *, scene: object = None
+) -> None:
     """Sample the shared reference at existing arm/hand command-step resolutions."""
     from .simulation_plan import reference
 
@@ -127,6 +129,9 @@ def check_reference(robot: object, static: object, plan: dict, canceled: object,
             )
             times.extend(cursor + np.linspace(0, duration, samples))
             cursor += duration
+        if scene is not None and stage["phase"] in ("above_object", "pregrasp"):
+            scene.configure(np.asarray(stage["fixed_q56"]), "pregrasp", np.asarray(plan["source_object_pose"]))
+            times = np.unique(np.r_[times, np.arange(0, stage["duration_s"], 1 / plan["reference_hz"])]).tolist()
         record = dict(phase=stage["phase"], sampled_configurations=0, forbidden_contacts=[])
         checks["phases"].append(record)
         for elapsed in times:
@@ -141,6 +146,8 @@ def check_reference(robot: object, static: object, plan: dict, canceled: object,
                 phase=phase,
                 simulation_planning=getattr(static, "simulation_planning", False),
             )
+            if scene is not None and stage["phase"] in ("above_object", "pregrasp"):
+                bad.extend(scene.query(q).forbidden)
             record["sampled_configurations"] += 1
             if bad:
                 record.update(alpha=float(alpha), forbidden_contacts=bad)

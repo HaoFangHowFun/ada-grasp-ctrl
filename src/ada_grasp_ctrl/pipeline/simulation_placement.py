@@ -14,10 +14,12 @@ from ada_grasp_ctrl.robot_environment.model import side_slice
 from ada_grasp_ctrl.ros_execution.settings import DEFAULTS
 from .cartesian_carry import continuations, transport, path_metrics
 from .cartesian_approach import approach_path
-from .continuous_branch import grasp_endpoint, forward_placement, resolved_branch, check_placement_fallback
+from .continuous_branch import forward_placement, resolved_branch, check_placement_fallback
 from .dual_scene import SideAdapter
 from .lift import LiftTargetError, lift_target
-from .nominal_placement import default_approach_path, planning_stage
+from .nominal_placement import planning_stage
+from .pregrasp_endpoint import approach_to_endpoint
+from ada_grasp_ctrl.motion_planning.reduced_space import ReducedSpace
 from .placement_execution import check_reference, endpoint_poses
 from .placement_schedule import PHASES, parameters, planned_stage
 from .rrt_placement import settings, transition
@@ -53,7 +55,6 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
     fingers = slice(block.start + 6, block.stop)
     endpoints = {p: robot.configuration(chosen["stages"][p]["q56"]) for p in ("pregrasp", "grasp", "squeeze")}
     place = robot.configuration(chosen["placement"]["q56"])
-    endpoint_targets = {phase: robot.fk(value, side) for phase, value in endpoints.items()}
     passive = side_slice("right" if side == "left" else "left")
     if any(not np.array_equal(v[passive], q[passive]) for v in [place, *endpoints.values()]):
         raise ValueError("Selected endpoints changed the passive side")
@@ -76,8 +77,20 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
         )
     robot.configuration(preshape)
     scene.configure(q, "pregrasp", source)
+    phase_began, before = time.monotonic(), scene.queries
     with planning_stage("hand_preshape"):
         transition(scene, q, preshape, options, canceled)
+    reports.append(
+        dict(
+            segment="hand_preshape",
+            status="success",
+            method="linear_connector",
+            wall_s=time.monotonic() - phase_began,
+            collision_queries=scene.queries - before,
+        )
+    )
+
+    fixed_fingers = np.setdiff1d(np.arange(56)[fingers], ReducedSpace(robot, [side], preshape).thumb)
 
     def search(goal: np.ndarray, phase: str) -> list:
         path, record = approach_path(scene, engine.static, goal, options, canceled)
@@ -87,57 +100,33 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
         if record["status"] != "success" or not path:
             raise CandidatePlanningFailure(phase, record)
         if any(
-            not np.array_equal(p[fingers], preshape[fingers]) or not np.array_equal(p[passive], q[passive])
+            not np.array_equal(p[fixed_fingers], preshape[fixed_fingers]) or not np.array_equal(p[passive], q[passive])
             for p in path
         ):
             raise ValueError("Approach changed fixed joints")
         return path
 
-    grasp_reports = {}
-
-    def resolve_pregrasp(start: np.ndarray) -> np.ndarray:
-        endpoint, report = grasp_endpoint(
-            scene,
-            engine.static,
-            start,
-            endpoints["pregrasp"],
-            endpoint_targets["pregrasp"],
-            "pregrasp",
-            source,
-            options,
-            canceled,
-        )
-        endpoints["pregrasp"] = endpoint
-        grasp_reports["pregrasp"] = report
-        return endpoint
-
-    approach, path, diagnostic = default_approach_path(
-        scene,
-        preshape,
-        endpoints["pregrasp"],
-        source,
-        options,
-        canceled,
-        search,
-        resolve_pregrasp=resolve_pregrasp,
+    approach, endpoints["pregrasp"], path, diagnostic = approach_to_endpoint(
+        scene, preshape, endpoints["pregrasp"], source, options, canceled, search
     )
     reports.append(diagnostic)
     previous = endpoints["pregrasp"]
     for phase in ("grasp", "squeeze"):
+        # Preserve the original HUGS endpoints, including the selected arm branch.
+        scene.configure(previous, phase, source)
+        phase_began, before = time.monotonic(), scene.queries
         with planning_stage(phase):
-            endpoints[phase], grasp_reports[phase] = grasp_endpoint(
-                scene,
-                engine.static,
-                previous,
-                endpoints[phase],
-                endpoint_targets[phase],
-                phase,
-                source,
-                options,
-                canceled,
+            transition(scene, previous, endpoints[phase], options, canceled)
+        reports.append(
+            dict(
+                segment=phase,
+                status="success",
+                method="linear_connector",
+                wall_s=time.monotonic() - phase_began,
+                collision_queries=scene.queries - before,
             )
+        )
         previous = endpoints[phase]
-    reports.extend(grasp_reports.values())
     approach_done = time.monotonic()
     adapter = SideAdapter(robot, engine.static, q, side)
     lift_height = config.get("simulation", {}).get("placement_lift_height_m", 0.15)
@@ -268,10 +257,7 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
     checks["cartesian_metrics"] = {
         phase: path_metrics(robot, side, points, *desired[phase]) for phase, points in carry.items()
     }
-    cartesian_approach = (
-        next(r for r in reversed(reports) if r.get("segment") == "approach" and r.get("status") == "success")["method"]
-        == "cartesian"
-    )
+    cartesian_approach = next(r for r in reversed(reports) if r.get("segment") == "approach")["method"] == "cartesian"
     stages = [
         planned_stage(
             side,
@@ -281,6 +267,7 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
             dwell=DEFAULTS["settle_time"],
             continuous_motion=cartesian_approach,
             continuous_motion_start=1 if cartesian_approach else 0,
+            coupled_motion=True,
         )
     ]
     previous = approach
@@ -333,11 +320,13 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
         nominal_endpoints={p: v.tolist() for p, v in endpoints.items()},
         release_grasp_fingers=endpoints["grasp"][fingers].tolist(),
         planning_reports=reports,
+        source_object_pose=source.tolist(),
+        target_object_pose=(np.asarray(target["Delta_T"]) @ source).tolist(),
         placement_lift_height_m=lift_height,
         label=LABEL,
     )
     # Preserve the existing static carry check, but sample every actual waypoint edge.
-    check_reference(robot, engine.static, plan, canceled, checks)
+    check_reference(robot, engine.static, plan, canceled, checks, scene=scene)
     plan["preparation_s"] = time.monotonic() - began
     checks.update(
         approach=reports,
@@ -433,8 +422,13 @@ def validate_pending(plan: dict) -> None:
             points.append(q)
         phase = stage["phase"]
         fingers = np.concatenate([np.arange(56)[side_slice(s)][6:] for s in sides])
+        from ada_grasp_ctrl.robot_environment.model import JOINT_NAMES
+        from ada_grasp_ctrl.motion_planning.reduced_space import THUMB_JOINTS
+
+        thumbs = [JOINT_NAMES.index(f"{s}_{j}") for s in sides for j in THUMB_JOINTS]
+        fixed_fingers = np.setdiff1d(fingers, thumbs)
         if phase == "above_object" and any(
-            not np.array_equal(point[fingers], points[1][fingers]) for point in points[2:]
+            not np.array_equal(point[fixed_fingers], points[1][fixed_fingers]) for point in points[2:]
         ):
             raise ValueError("Arm approach changed the preshaped hand")
         if phase in ("lift", "reorient", "transport", "place", "settle") and any(
@@ -449,6 +443,7 @@ def validate_pending(plan: dict) -> None:
             cursor,
             continuous_motion=stage.get("continuous_motion", False),
             continuous_motion_start=stage.get("continuous_motion_start", 0),
+            coupled_motion=stage.get("coupled_motion", False),
             fixed_duration=schedule["parameters"]["settle_s"] if phase == "settle" else None,
             dwell=0.0 if phase in ("place", "settle") else DEFAULTS["settle_time"],
         )
