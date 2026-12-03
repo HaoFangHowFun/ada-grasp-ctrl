@@ -51,7 +51,6 @@ def continuations(
     *,
     endpoint: np.ndarray | None = None,
     edge_checker: Callable[[np.ndarray, np.ndarray], bool] | None = None,
-    thumb_goal: np.ndarray | None = None,
 ) -> tuple[list[list[np.ndarray]], dict]:
     """Keep bounded seed lanes, warm-start each, and require the exact retained branch.
 
@@ -64,10 +63,6 @@ def continuations(
     arm = side_slice(side, True)
     frozen = np.ones(56, dtype=bool)
     frozen[arm] = False
-    if thumb_goal is not None:
-        from ada_grasp_ctrl.motion_planning.reduced_space import ReducedSpace
-
-        thumb = ReducedSpace(robot, [side], start).thumb
     origin = robot.fk(start, side)
     distance = residual(origin, goal)
     count = max(
@@ -98,7 +93,7 @@ def continuations(
                     continue
                 q, diagnostic = robot.solve_arm_ik(robot.configuration(trial), side, target)
                 q = robot.configuration(q)
-                if not np.array_equal(q[frozen], previous[frozen]):
+                if not np.array_equal(q[frozen], start[frozen]):
                     raise ValueError("Carry IK changed held fingers or passive state")
                 jump = float(np.max(np.abs(q[arm] - previous[arm])))
                 accepted = diagnostic["accepted"] and jump <= MAX_JOINT_STEP
@@ -113,8 +108,6 @@ def continuations(
                         q = robot.configuration(endpoint)
                         accepted = np.max(np.abs(q[arm] - previous[arm])) <= MAX_JOINT_STEP
                 if accepted:
-                    if thumb_goal is not None:
-                        q[thumb] = start[thumb] + (thumb_goal[thumb] - start[thumb]) * (step / count)
                     clear = (
                         edge_checker(previous, q)
                         if edge_checker is not None

@@ -45,25 +45,6 @@ class Scene:
 
 
 class RuntimeRetreatTests(unittest.TestCase):
-    def test_nominal_searchable_thumbs_retain_measured_release_endpoint(self):
-        from ada_grasp_ctrl.motion_planning.reduced_space import ReducedSpace
-
-        for sides in (["right"], ["left", "right"]):
-            scene = Scene(sides)
-            scene.thumb_search = True
-            command = np.zeros(56)
-            mapping = ReducedSpace(scene.robot, sides, command)
-            measured = command.copy()
-            measured[mapping.thumb] = 0.12
-            initial = command.copy()
-            initial[scene.arm] = 0.3
-            stage, report = runtime_retreat(scene, measured, command, initial, np.eye(4), settings({}), lambda: False)
-            for key in ("planning_start_q56", "planning_goal_q56", "goal_q56"):
-                np.testing.assert_array_equal(np.asarray(report[key])[mapping.thumb], measured[mapping.thumb])
-            np.testing.assert_array_equal(stage["fixed_q56"], command)
-            np.testing.assert_array_equal(np.asarray(report["goal_q56"])[scene.arm], initial[scene.arm])
-            self.assertEqual(report["thumb_endpoint_source"], "measured_release_completed")
-
     def run_path(self, side="right", obstacle="none", canceled=lambda: False, packet=None, limits=None, timeout=3.0):
         measured = np.full(56, 0.1)
         block, arm = side_slice(side), side_slice(side, True)

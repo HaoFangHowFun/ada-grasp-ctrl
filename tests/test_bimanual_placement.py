@@ -374,9 +374,9 @@ class CheckedPairedTests(unittest.TestCase):
         def query(q):
             scene.queries += 1
             samples.append((scene.mode, q.copy(), scene.object_path_pose))
-            bad = obstacle == "connector" and scene.mode == "pregrasp" and 0.04 < q[37] < 0.08
+            bad = obstacle == "connector" and scene.mode == "pregrasp" and 0.04 < q[34] < 0.08
             bad |= obstacle == "carry" and scene.mode == "carry"
-            return Observation({}, {}, [dict(category="inter_robot")] if bad else [], hand_clearance={(1, 2): 0.003})
+            return Observation({}, {}, [dict(category="inter_robot")] if bad else [])
 
         scene.query = query
         with patch("ada_grasp_ctrl.pipeline.paired_simulation_placement.PlanningScene", return_value=scene):
@@ -397,8 +397,8 @@ class CheckedPairedTests(unittest.TestCase):
         plan, scene, samples = self.prepare(flipped=True)
         verify_plan(plan)
         for phase in ("pregrasp", "grasp", "squeeze", "place"):
-            self.assertEqual(plan["nominal_endpoints"][phase][5], 0 if phase == "place" else 0.2)
-            self.assertEqual(plan["nominal_endpoints"][phase][33], 0 if phase == "place" else 0.2)
+            self.assertEqual(plan["nominal_endpoints"][phase][5], 0)
+            self.assertEqual(plan["nominal_endpoints"][phase][33], 0)
         for stage in plan["schedule"]["stages"]:
             self.assertEqual(set(stage["arms"]), {"left", "right"})
             self.assertEqual(stage["required_durations_s"]["left"], stage["required_durations_s"]["right"])
@@ -424,7 +424,7 @@ class CheckedPairedTests(unittest.TestCase):
                 self.assertEqual(info["reason"], "bimanual_nominal")
         broken = deepcopy(plan)
         broken["schedule"]["stages"][5]["waypoints_rad"][-1]["right"][6] += 0.01
-        with self.assertRaisesRegex(ValueError, "held fingers|timing or endpoint"):
+        with self.assertRaisesRegex(ValueError, "held fingers"):
             verify_plan(broken)
 
     def test_forbidden_joint_connector_and_carry_fail_without_fallback(self):
@@ -531,7 +531,7 @@ class CheckedPairedTests(unittest.TestCase):
             scene.queries += 1
             samples.append(q.copy())
             bad = 0.02 < q[0] < 0.05 and abs(q[1]) < 0.02
-            return Observation({}, {}, [dict(category="inter_robot")] if bad else [], hand_clearance={(1, 2): 0.003})
+            return Observation({}, {}, [dict(category="inter_robot")] if bad else [])
 
         scene.query = query
         path, report = approach_path(scene, FakeSim(), goal, settings({}), lambda: False)

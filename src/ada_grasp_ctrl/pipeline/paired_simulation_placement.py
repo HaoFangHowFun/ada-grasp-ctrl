@@ -8,15 +8,14 @@ import numpy as np
 
 from ada_grasp_ctrl.motion_planning.failure import CandidatePlanningFailure
 from ada_grasp_ctrl.motion_planning.progress import report_progress
-from ada_grasp_ctrl.motion_planning.placement_collision import PlanningScene, contacts
+from ada_grasp_ctrl.motion_planning.placement_collision import EdgePolicy, PlanningScene, contacts
 from ada_grasp_ctrl.robot_environment.model import side_slice
 from ada_grasp_ctrl.ros_execution.settings import DEFAULTS
 from .cartesian_approach import approach_path
 from .cartesian_carry import path_metrics
 from .continuous_branch import resolved_branch
-from .nominal_placement import paired_path, planning_stage
-from .pregrasp_endpoint import approach_to_endpoint
-from ada_grasp_ctrl.motion_planning.reduced_space import ReducedSpace
+from .nominal_placement import default_approach_path, paired_path, planning_stage
+from .paired_cartesian import wrist_paths
 from .placement_execution import check_reference
 from .placement_schedule import PHASES, parameters, planned_stage
 from .rrt_placement import settings, transition
@@ -62,6 +61,7 @@ def prepare_paired_branch(
     q = robot.configuration(engine.state["full_positions_rad"])
     fingers = np.concatenate([np.arange(56)[side_slice(s)][6:] for s in sides])
     endpoints = {p: robot.configuration(chosen["stages"][p]["q56"]) for p in ("pregrasp", "grasp", "squeeze")}
+    targets = {p: {s: robot.fk(v, s) for s in sides} for p, v in endpoints.items()}
     options = settings(config)
     options["resolution"] = min(options["resolution"], DEFAULTS["arm_step"])
     cartesian_options = continuation_settings(config, options)
@@ -79,20 +79,8 @@ def prepare_paired_branch(
     )
     robot.configuration(preshape)
     scene.configure(q, "pregrasp", source)
-    phase_began, before = time.monotonic(), scene.queries
     with planning_stage("hand_preshape"):
         transition(scene, q, preshape, options, canceled)
-    reports.append(
-        dict(
-            segment="hand_preshape",
-            status="success",
-            method="linear_connector",
-            wall_s=time.monotonic() - phase_began,
-            collision_queries=scene.queries - before,
-        )
-    )
-
-    fixed_fingers = np.setdiff1d(fingers, ReducedSpace(robot, sides, preshape).thumb)
 
     def search(goal: np.ndarray, phase: str) -> list:
         path, report = approach_path(scene, engine.static, goal, options, canceled)
@@ -101,30 +89,58 @@ def prepare_paired_branch(
             raise InterruptedError("Paired approach canceled")
         if report["status"] != "success" or not path:
             raise CandidatePlanningFailure(phase, report)
-        if any(not np.array_equal(p[fixed_fingers], preshape[fixed_fingers]) for p in path):
+        if any(not np.array_equal(p[fingers], preshape[fingers]) for p in path):
             raise ValueError("Paired approach changed preshaped hands")
         return path
 
-    approach, endpoints["pregrasp"], path, diagnostic = approach_to_endpoint(
-        scene, preshape, endpoints["pregrasp"], source, options, canceled, search
+    def adopt(start: np.ndarray, phase: str) -> np.ndarray:
+        scene.configure(start, phase, source)
+        deadline = time.monotonic() + cartesian_options["timeout_s"]
+        policy = EdgePolicy(
+            scene,
+            start,
+            endpoints[phase],
+            full=True,
+            resolution=options["resolution"],
+            deadline=deadline,
+            canceled=canceled,
+        )
+        with planning_stage(phase):
+            report_progress(method="Cartesian", budget_s=cartesian_options["timeout_s"])
+            paths, report = wrist_paths(robot, start, targets[phase], phase, canceled, deadline, policy)
+            failures = []
+            for path in paths:
+                report_progress(
+                    method=f"Checking finger/arm connector {len(failures) + 1}/{len(paths)}",
+                    budget_s=cartesian_options["timeout_s"],
+                )
+                endpoint = path[-1].copy()
+                endpoint[fingers] = endpoints[phase][fingers]
+                try:
+                    # Execution uses this arm/finger connector, not the IK search path.
+                    transition(scene, start, endpoint, cartesian_options, canceled)
+                except CandidatePlanningFailure as error:
+                    failures.append(error.reason)
+                    continue
+                endpoints[phase] = endpoint
+                reports.append(dict(**report, endpoint_policy="forward_cartesian"))
+                return endpoint
+            raise CandidatePlanningFailure(phase, dict(reason="paired_grasp_connector", attempts=failures))
+
+    approach, path, diagnostic = default_approach_path(
+        scene,
+        preshape,
+        endpoints["pregrasp"],
+        source,
+        options,
+        canceled,
+        search,
+        resolve_pregrasp=lambda start: adopt(start, "pregrasp"),
     )
     reports.append(diagnostic)
     previous = endpoints["pregrasp"]
     for phase in ("grasp", "squeeze"):
-        scene.configure(previous, phase, source)
-        phase_began, before = time.monotonic(), scene.queries
-        with planning_stage(phase):
-            transition(scene, previous, endpoints[phase], cartesian_options, canceled)
-        reports.append(
-            dict(
-                segment=phase,
-                status="success",
-                method="linear_connector",
-                wall_s=time.monotonic() - phase_began,
-                collision_queries=scene.queries - before,
-            )
-        )
-        previous = endpoints[phase]
+        previous = adopt(previous, phase)
     approach_done = time.monotonic()
     held = endpoints["squeeze"]
     attachments = {s: np.linalg.solve(source, robot.fk(held, s)) for s in sides}
@@ -166,7 +182,10 @@ def prepare_paired_branch(
     adopted["placement"]["T_world_hand_place"] = {s: (destination @ attachments[s]).tolist() for s in sides}
     resolved = resolved_branch(robot, engine.static, adopted, endpoints, q, sides, "forward_cartesian")
     resolved["endpoint_resolution"]["original_place_targets"] = deepcopy(chosen["placement"]["T_world_hand_place"])
-    cartesian_approach = next(r for r in reversed(reports) if r.get("segment") == "approach")["method"] == "cartesian"
+    cartesian = (
+        next(r for r in reversed(reports) if r.get("segment") == "approach" and r["status"] == "success")["method"]
+        == "cartesian"
+    )
     stages = [
         planned_stage(
             sides,
@@ -174,9 +193,8 @@ def prepare_paired_branch(
             [q, *path],
             0.0,
             dwell=DEFAULTS["settle_time"],
-            continuous_motion=cartesian_approach,
-            continuous_motion_start=1 if cartesian_approach else 0,
-            coupled_motion=True,
+            continuous_motion=cartesian,
+            continuous_motion_start=1 if cartesian else 0,
         )
     ]
     previous = approach
@@ -250,7 +268,7 @@ def prepare_paired_branch(
         release="pending_runtime",
         retreat="pending_runtime",
     )
-    check_reference(robot, engine.static, plan, canceled, checks, scene=scene)
+    check_reference(robot, engine.static, plan, canceled, checks)
     plan["preparation_s"] = time.monotonic() - began
     checks.update(
         preparation_s=plan["preparation_s"],

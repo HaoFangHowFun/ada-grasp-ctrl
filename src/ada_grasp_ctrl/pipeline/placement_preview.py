@@ -83,8 +83,6 @@ class PlacementPreview:
                     "hand_preshape",
                     "approach",
                     "pregrasp",
-                    "pregrasp_endpoint",
-                    "pregrasp_connector",
                     "grasp",
                     "squeeze",
                 ):
@@ -121,14 +119,7 @@ class PlacementPreview:
                 effort=branch["effort"],
                 place_seed_index=branch["placement"].get("seed_index"),
             )
-            report_progress(
-                phase="branch",
-                **attempt,
-                offset_mm=None,
-                active_arms=branch["required_arms"],
-                pregrasp_goal_q56=None,
-                endpoint_status="pending",
-            )
+            report_progress(phase="branch", **attempt, offset_mm=None)
             try:
                 planned = prepare_branch(self, chosen, target, sim, canceled)
             except CandidatePlanningFailure as error:

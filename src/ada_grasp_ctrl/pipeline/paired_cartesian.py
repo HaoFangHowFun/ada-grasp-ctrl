@@ -24,7 +24,6 @@ def paired_continuations(
     canceled: Callable[[], bool],
     deadline: float,
     edge_checker: Callable[[int, np.ndarray, np.ndarray], bool],
-    thumb_goal: np.ndarray | None = None,
 ) -> tuple[list, dict]:
     """Warm-start both wrists and retain bounded jointly checked alternatives.
 
@@ -51,10 +50,6 @@ def paired_continuations(
     width = len(SEEDS) + 1
     sides = ["left", "right"]
     arms = np.r_[0:6, 28:34]
-    if thumb_goal is not None:
-        from ada_grasp_ctrl.motion_planning.reduced_space import ReducedSpace
-
-        thumb = ReducedSpace(robot, sides, start).thumb
 
     def guard() -> None:
         if canceled():
@@ -107,8 +102,6 @@ def paired_continuations(
                 partial = sorted(solved, key=lambda q: score(q, previous))[:width]
             for q in partial:
                 guard()
-                if thumb_goal is not None:
-                    q[thumb] = start[thumb] + (thumb_goal[thumb] - start[thumb]) * (step / count)
                 if edge_checker(step - 1, previous, q) and not any(
                     np.allclose(q, p[-1], atol=SOLUTION_ATOL, rtol=0) for p in next_paths
                 ):
@@ -139,7 +132,6 @@ def wrist_paths(
     canceled: Callable[[], bool],
     deadline: float,
     edge_checker: Callable[[np.ndarray, np.ndarray], bool],
-    thumb_goal: np.ndarray | None = None,
 ) -> tuple[list, dict]:
     """Interpolate each wrist's own travel with the same progress and arrival time.
 
@@ -177,5 +169,4 @@ def wrist_paths(
         canceled,
         deadline,
         lambda _, a, b: edge_checker(a, b),
-        thumb_goal=thumb_goal,
     )

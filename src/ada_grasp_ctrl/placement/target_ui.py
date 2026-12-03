@@ -116,8 +116,6 @@ class PlacementTargetPanel(PlacementPanel):
         if self.app.state == "PLACEMENT_PREPARING":
             self.save_planning_progress("canceled")
         self.revision += 1
-        if hasattr(self.app, "pregrasp_visual"):
-            self.app.pregrasp_visual.clear()
         self.planning_progress = None
         self.endpoint = None
         self.app.plan = None
@@ -358,8 +356,6 @@ class PlacementTargetPanel(PlacementPanel):
         write_json(
             destination / "planning_progress.json", dict(**monitor.snapshot(), target_revision=revision, status=status)
         )
-        if status in ("canceled", "no_plan", "error") and hasattr(self.app, "pregrasp_visual"):
-            self.app.pregrasp_visual.clear()
 
     def update_planning_progress(self) -> None:
         """Refresh the sidebar clock without accessing or blocking solver state."""
@@ -370,10 +366,7 @@ class PlacementTargetPanel(PlacementPanel):
             return
         now = time.monotonic()
         if now - self.progress_rendered_at >= 0.25:
-            snapshot = monitor.snapshot()
-            self.app.planning_status.content = progress_markdown(snapshot)
-            if hasattr(self.app, "pregrasp_visual"):
-                self.app.pregrasp_visual.update(revision, snapshot)
+            self.app.planning_status.content = progress_markdown(monitor.snapshot())
             self.progress_rendered_at = now
         if now - self.progress_saved_at >= 1.0:
             self.save_planning_progress()
@@ -396,8 +389,6 @@ class PlacementTargetPanel(PlacementPanel):
         if self.endpoint is None or self.app.plan["target_revision"] != self.revision:
             raise ValueError("Reviewed target revision changed")
         self.executing = True
-        if hasattr(self.app, "pregrasp_visual"):
-            self.app.pregrasp_visual.clear()
         for control in (self.choice, self.run_button, self.confirm_button, self.edit_button, *self.xy):
             control.disabled = True
         self.marker.visible = False
@@ -408,8 +399,6 @@ class PlacementTargetPanel(PlacementPanel):
         if self.app.state == "PLACEMENT_PREPARING":
             self.save_planning_progress("canceled")
         self.active = False
-        if hasattr(self.app, "pregrasp_visual"):
-            self.app.pregrasp_visual.clear()
         write_json(
             self.session.root / "target_state.json",
             dict(target_revision=self.revision, status="canceled", preview=None),

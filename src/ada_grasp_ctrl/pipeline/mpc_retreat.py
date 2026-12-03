@@ -27,8 +27,7 @@ def runtime_retreat(
 ) -> tuple[dict, dict]:
     """Plan active measured arm joints, reconcile the command boundary, and check execution.
 
-    Fixed fingers hold their existing release command. Nominal searchable thumbs
-    start and finish at the measured Release-completed values. Reconciliation is
+    Fingers hold their existing release command. Measured finger displacement is
     checked under the release policy before constructing that planning copy.
     No geometry comes from physical object truth and no unchecked fallback exists.
     """
@@ -42,11 +41,6 @@ def runtime_retreat(
     measured, commanded, initial = map(robot.configuration, (measured, commanded, initial))
     start = measured.copy()
     start[fingers] = commanded[fingers]
-    if getattr(scene, "thumb_search", False):
-        from ada_grasp_ctrl.motion_planning.reduced_space import ReducedSpace
-
-        thumbs = ReducedSpace(robot, sides, measured).thumb
-        start[thumbs] = measured[thumbs]
     scene.configure(measured, "grasp", destination)
     pairs = set(contacts(scene.query(measured).hand))
     scene.configure(measured, "release", destination, allowed_pairs=pairs)
@@ -104,7 +98,6 @@ def runtime_retreat(
         commanded_start_q56=command_start.tolist(),
         goal_q56=execution[-1].tolist(),
         planning_goal_q56=path[-1].tolist(),
-        thumb_endpoint_source="measured_release_completed" if getattr(scene, "thumb_search", False) else None,
         path_q56=[q.tolist() for q in path],
         execution_path_q56=[q.tolist() for q in execution],
         object_pose=destination.tolist(),
@@ -143,7 +136,6 @@ def simulation_retreat(executor: object) -> dict:
 
         scene = SimulationTailScene(executor.sim, executor.plan["active_arms"])
         destination = scene.pose.copy()
-        scene.thumb_search = executor.mpc is None
     else:
         source = next(Path(p).parent for p in executor.plan["references"] if Path(p).name == "settled_state.npz")
         _, points, _ = read_observation(source / "object")
@@ -154,35 +146,15 @@ def simulation_retreat(executor: object) -> dict:
         scene = PlanningScene(sim, executor.mpc.side, simulation_planning=True)
         destination = np.asarray(target["Delta_T"]) @ observation.source_pose
     setup = time.monotonic()
-    executor.result["runtime_retreat"] = dict(
-        planning=dict(
-            status="planning",
-            budget_s=10.0 if getattr(scene, "thumb_search", False) else settings(executor.config)["timeout_s"],
-        )
+    stage, report = runtime_retreat(
+        scene,
+        measured,
+        executor.sim.targets,
+        np.asarray(executor.plan["initial_q56"]),
+        destination,
+        settings(executor.config),
+        executor.cancel.is_set,
     )
-    executor.result["planning_segment"] = "retreat"
-    try:
-        stage, report = runtime_retreat(
-            scene,
-            measured,
-            executor.sim.targets,
-            np.asarray(executor.plan["initial_q56"]),
-            destination,
-            settings(executor.config),
-            executor.cancel.is_set,
-        )
-    except (ValueError, TimeoutError, InterruptedError) as error:
-        executor.result["runtime_retreat"]["planning"].update(
-            status="failed",
-            reason=getattr(error, "reason", str(error)),
-            measured_start_q56=measured.tolist(),
-            commanded_start_q56=executor.sim.targets.tolist(),
-            object_pose=destination.tolist(),
-            elapsed_s=time.monotonic() - setup,
-            collision_queries=scene.queries,
-            search_dimension=9 * len(scene.sides) if getattr(scene, "thumb_search", False) else 6 * len(scene.sides),
-        )
-        raise
     if actual_pose:
         scene.require_clear_goal(report["goal_q56"])
         report.update(
@@ -193,17 +165,6 @@ def simulation_retreat(executor: object) -> dict:
         )
     report["timing_s"].update(scene_setup=setup - began, boundary_total=time.monotonic() - began)
     executor.result["runtime_retreat"] = dict(stage=stage, planning=report)
-    if getattr(scene, "thumb_search", False):
-        from ada_grasp_ctrl.motion_planning.placement_collision import contacts
-        from ada_grasp_ctrl.motion_planning.reduced_space import ReducedSpace
-
-        executor.nominal_retreat_monitor = dict(
-            scene=scene,
-            contacts=contacts(scene.observe(executor.sim.data).hand),
-            start=executor.sim.configuration().copy(),
-            indices=ReducedSpace(scene.robot, scene.sides, measured).indices,
-            radius=settings(executor.config)["extension"],
-        )
     return stage
 
 
