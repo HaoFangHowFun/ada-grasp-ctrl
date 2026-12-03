@@ -515,6 +515,11 @@ class SceneContracts(unittest.TestCase):
             self.assertTrue(result["pipeline_completed"], result)
             self.assertFalse(result["scheduled_hold_success"])
             self.assertEqual(result["stage_completion"], "timed")
+            self.assertTrue(result["planning_success"])
+            self.assertFalse(result["physical_grasp_acquisition"])
+            self.assertFalse(result["object_retention"])
+            self.assertFalse(result["cleanup_completed"])
+            self.assertIsNone(result["physical_placement_success"])
             for event in result["phase_events"]:
                 elapsed = event["end_s"] - event["start_s"]
                 self.assertGreaterEqual(elapsed + 1e-9, event["scheduled_total_s"])
@@ -524,10 +529,17 @@ class SceneContracts(unittest.TestCase):
             root = Path(directory)
             scene, _, _ = self.scene(root)
             executor = SimulationExecutor(scene, idle_reference(scene, ["right"]), self.config, root)
-            with patch("ada_grasp_ctrl.pipeline.simulation_executor.forbidden_contacts", return_value=["collision"]):
+            with (
+                patch("ada_grasp_ctrl.pipeline.simulation_executor.forbidden_contacts", return_value=["collision"]),
+                patch.object(scene.sim, "reset", side_effect=AssertionError("Failed scene must remain inspectable")),
+            ):
                 result = executor.run(realtime=False, continue_hold=False)
             self.assertEqual(result["error"], "live_collision")
             self.assertFalse(result["pipeline_completed"])
+            self.assertEqual(len(result["phase_events"]), 1)
+            with np.load(root / "failure_state.npz", allow_pickle=False) as saved:
+                np.testing.assert_array_equal(saved["qpos"], scene.sim.data.qpos)
+                self.assertEqual(float(saved["time"]), scene.sim.data.time)
 
     def test_legacy_plan_preserves_arrival_timeout(self):
         with tempfile.TemporaryDirectory() as directory:

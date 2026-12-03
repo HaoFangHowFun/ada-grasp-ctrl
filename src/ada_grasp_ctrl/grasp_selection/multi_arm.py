@@ -142,15 +142,24 @@ def same_hand_contact(row: dict) -> bool:
 
 
 def forbidden_contacts(
-    rows: list[dict], active_side: str | list[str], *, phase: str = "pregrasp", simulation_planning: bool = False
+    rows: list[dict],
+    active_side: str | list[str],
+    *,
+    phase: str = "pregrasp",
+    simulation_planning: bool = False,
+    simulation_execution: bool = False,
 ) -> list[dict]:
     """Apply stage-aware hand/object checks and retain other legacy collision gates.
 
-    Arm penetration may reach 10 micrometers. Same-hand self and hand/table
-    penetration may reach 10 mm in every phase. Active hand/object penetration
-    has a 10 mm gate only during initialization and pregrasp; later contacts are
-    recorded without that gate. Inter-robot, passive hand/object and unknown
-    environment contacts retain the 10 micrometer gate. Hand membership comes
+    Hardware arm penetration may reach 10 micrometers; simulation execution
+    permits 0.1 mm for CRX/table, CRX self and inter-robot numerical penetration. Same-hand self and hand/table
+    penetration may reach 10 mm in every phase. Hardware active hand/object
+    retains its 10 mm initialization/pregrasp gate. Simulation Approach/Pregrasp
+    planning uses positive clearance in PlanningScene and zero allowed penetration
+    here; simulation execution allows 0.1 mm numerical penetration. Intended later
+    active-hand contacts remain allowed. Passive hand/object and unknown
+    environment contacts retain the 10 micrometer gate. Simulation planning
+    retains the existing same-hand exemption; execution retains its 10 mm cap. Hand membership comes
     from the compiled hand-flange subtrees in the contact diagnostics.
 
     The exact adjacent base/J1 pair is excluded only after source adjacency is
@@ -203,8 +212,26 @@ def forbidden_contacts(
                 or (category == "robot_object" and hands and row["sides"][0] in active)
             ):
                 threshold = 0.01
+        # Simulation numerical allowances never affect hardware or intentional contacts.
+        if category == "left_right" or (is_arm and category in ("robot_table", "within_robot")):
+            if simulation_execution:
+                threshold = 0.0001
+            elif simulation_planning:
+                threshold = 0.0
+        if (simulation_planning or simulation_execution) and (
+            phase in ("initial", "pregrasp")
+            and category == "robot_object"
+            and hands
+            and single_side
+            and row["sides"][0] in active
+        ):
+            threshold = 0.0001 if simulation_execution else 0.0
         if row["penetration_m"] > threshold:
-            rejected.append(row)
+            rejected.append(
+                {**row, "tolerance_m": threshold, "rejected": True, "policy": "simulation_execution"}
+                if simulation_execution
+                else row
+            )
     return rejected
 
 

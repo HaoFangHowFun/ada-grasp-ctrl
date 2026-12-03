@@ -27,7 +27,7 @@ from ada_grasp_ctrl.ros_execution.settings import DEFAULTS
 from .placement_schedule import planned_stage, parameters
 
 LABEL = (
-    "Simulation completion-first execution; collision warnings and explicit linear fallback enabled. "
+    "Simulation execution with collision-checked paths and separate physical grasp outcomes. "
     "Lift / transport / descent / retreat pending actual-state planning."
 )
 COMPLETION_POLICY = "complete_with_warnings"
@@ -70,11 +70,25 @@ def arm_path(
     if allow_fallback:
         scene.robot.configuration(scene.fixed)
         scene.robot.configuration(goal)
+    from ada_grasp_ctrl.motion_planning.reduced_space import ReducedSpace
+
+    reduced = (
+        ReducedSpace(scene.robot, scene.sides, scene.fixed)
+        if (getattr(scene, "thumb_search", False) and scene.mode in ("approach", "retreat"))
+        else None
+    )
+    indices = reduced.indices if reduced is not None else scene.arm
+    decode = reduced.decode if reduced is not None else scene.full
+    fixed = np.ones(56, dtype=bool)
+    fixed[indices] = False
+    if not np.array_equal(scene.fixed[fixed], goal[fixed]):
+        raise ValueError("Path goal changes non-searchable joints")
     deadline = began + options["timeout_s"]
     policy = EdgePolicy(
         scene,
-        scene.fixed[scene.arm],
-        goal[scene.arm],
+        scene.fixed,
+        goal,
+        full=True,
         resolution=options["resolution"],
         connector_radius=options["extension"],
         deadline=deadline,
@@ -86,9 +100,9 @@ def arm_path(
         # a blocked connector must not launch a new unconstrained RRT detour.
         result = PlanResult("invalid_descent", method="direct_descent", edge_queries=1)
         try:
-            if policy(scene.fixed[scene.arm], goal[scene.arm]):
+            if policy(scene.fixed, goal):
                 result.status = "success"
-                result.path = [scene.fixed[scene.arm].copy(), goal[scene.arm].copy()]
+                result.path = [scene.fixed[indices].copy(), goal[indices].copy()]
                 result.original_waypoints = 2
         except TimeoutError:
             result.status = "timeout"
@@ -96,10 +110,10 @@ def arm_path(
             result.status = "canceled"
     else:
         result = search(
-            scene.fixed[scene.arm],
-            goal[scene.arm],
-            scene.robot.limits[scene.arm],
-            policy,
+            scene.fixed[indices],
+            goal[indices],
+            scene.robot.limits[indices],
+            lambda a, b: policy(decode(a), decode(b)),
             **{k: v for k, v in options.items() if k != "resolution"},
             deadline=deadline,
             canceled=canceled,
@@ -109,22 +123,15 @@ def arm_path(
     record.update(
         wall_s=time.monotonic() - began,
         collision_queries=scene.queries - before,
+        search_dimension=len(scene.fixed[indices]),
+        budget_s=options["timeout_s"],
         simplified_waypoints=len(result.path),
         failure_reason=None if result.status == "success" else result.status,
         last_collision=policy.last_failure,
     )
-    path = [scene.full(q) for q in result.path]
-    if allow_fallback and result.status not in ("success", "canceled"):
-        if canceled():
-            raise InterruptedError("Linear fallback canceled")
-        start, target = scene.robot.configuration(scene.fixed), scene.robot.configuration(goal)
-        mask = np.ones(56, dtype=bool)
-        mask[scene.arm] = False
-        if not np.array_equal(start[mask], target[mask]):
-            raise ValueError("Linear fallback changed fingers/passive joints")
-        path = [start, target]
-        # Keep the failed search result; fallback is executable, not collision-certified.
-        record.update(fallback_applied=True, execution_method="linear_fallback", simplified_waypoints=2)
+    path = [decode(q) for q in result.path]
+    # Legacy callers may still pass allow_fallback, but a failed search never
+    # produces an executable unchecked linear path.
     return path, record
 
 
@@ -158,11 +165,11 @@ def transition(
         valid = False
         policy.last_failure = "transition validation timeout"
     if not valid:
-        if warnings is None:
-            raise CandidatePlanningFailure(
-                scene.mode, f"retained transition collision/separation failure: {policy.last_failure}"
-            )
-        warnings.append(dict(phase=scene.mode, reason=policy.last_failure))
+        if warnings is not None:
+            warnings.append(dict(phase=scene.mode, reason=policy.last_failure))
+        raise CandidatePlanningFailure(
+            scene.mode, f"retained transition collision/separation failure: {policy.last_failure}"
+        )
     return policy.hand_pairs
 
 
@@ -708,9 +715,7 @@ class PlacementPlanner:
                 raise
             valid = False
         if not valid:
-            if not self.completion_first:
-                raise ValueError("Reviewed approach no longer valid")
-            self.warn("approach_validation", policy.last_failure)
+            raise ValueError(f"Reviewed approach no longer valid: {policy.last_failure}")
         yield self.accept("pregrasp", path, dwell=DEFAULTS["settle_time"])
         for phase in ("pregrasp_fingers", "grasp", "squeeze"):
             q, pose = self.snapshot(phase)
@@ -752,9 +757,7 @@ class PlacementPlanner:
         """Keep actual object collisions active independently of planning attachment."""
         observed = self.scene.observe(self.executor.sim.data)
         if observed.forbidden:
-            if not self.completion_first:
-                raise ValueError(f"live_object_collision: {observed.forbidden}")
-            self.warn("live_object_collision", observed.forbidden)
+            raise ValueError(f"live_object_collision: {observed.forbidden}")
         state, mode = self.monitor, self.scene.mode
         if mode == "carry":
             if not contacts(observed.hand):
@@ -768,9 +771,7 @@ class PlacementPlanner:
         if mode == "retreat":
             current = contacts(observed.hand)
             if not separating(state["hand"], current):
-                if not self.completion_first:
-                    raise ValueError("live_separation: penetration increased or contact renewed")
-                self.warn("retreat_contact_change", dict(pairs=[list(p) for p in current]))
+                raise ValueError("live_separation: penetration increased or contact renewed")
             state["hand"] = current
 
     def monitor_grasp(self, observed: object) -> None:

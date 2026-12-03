@@ -76,6 +76,11 @@ class SimulationExecutor:
             stage_completion=self.stage_completion,
             pose_adjustment=deepcopy(plan.get("pose_adjustment", {})),
             pipeline_completed=False,
+            planning_success=True,
+            cleanup_completed=False,
+            physical_grasp_acquisition=None,
+            object_retention=None,
+            physical_placement_success=None,
             scheduled_hold_success=None,
             post_hold_retained=None,
             post_hold_drop_latched=False,
@@ -136,6 +141,76 @@ class SimulationExecutor:
             )
             self.planner = PlacementPlanner(self, static)
 
+    def capture_failure(
+        self, phase: str, elapsed: float, reference_q: np.ndarray, rows: list, rejected: list, policy: str
+    ) -> None:
+        """Capture the actual rejected frame before propagating any collision error."""
+        actual = self.sim.configuration()
+        evidence = dict(
+            candidate_id=self.plan["candidate_id"],
+            active_grasp_mode=self.plan["execution_mode"],
+            active_arms=self.plan["active_arms"],
+            phase=phase,
+            subphase=phase,
+            time_s=float(self.sim.data.time),
+            phase_elapsed_s=elapsed,
+            policy=policy,
+            q56=actual.tolist(),
+            reference_q56=np.asarray(reference_q).tolist(),
+            object_pose=body_pose(self.sim).tolist(),
+            contacts=rows,
+            rejected_contacts=rejected,
+            tracking_error_rad=(actual - reference_q).tolist(),
+            maximum_tracking_error_rad=float(np.max(np.abs(actual - reference_q))),
+        )
+        self.result["collision_failure"] = evidence
+        self.latest.update(phase=phase, collision_failure=evidence)
+        write_json(self.root / "collision_failure.json", evidence)
+        np.savez(
+            self.root / "failure_state.npz",
+            time=float(self.sim.data.time),
+            **{
+                key: getattr(self.sim.data, key).copy()
+                for key in ("qpos", "qvel", "ctrl", "qfrc_applied", "xfrc_applied")
+            },
+        )
+
+    def check_retreat_contacts(self, actual: np.ndarray, commanded: np.ndarray, elapsed: float, rows: list) -> None:
+        """Apply the existing directed separation rule to measured thumb/arm motion."""
+        from ada_grasp_ctrl.motion_planning.placement_collision import contacts, ROBOT_TOLERANCE
+
+        monitor = getattr(self, "nominal_retreat_monitor", None)
+        if monitor is None:
+            return
+        current = contacts(monitor["scene"].observe(self.sim.data).hand)
+        prior = monitor["contacts"]
+        outside = np.linalg.norm((actual - monitor["start"])[monitor["indices"]]) > monitor["radius"] + 1e-9
+        bad = []
+        for pair, distance in current.items():
+            if pair not in prior or distance < prior[pair] - ROBOT_TOLERANCE or outside:
+                bad.append(
+                    dict(
+                        category="robot_object",
+                        geom_ids=list(pair),
+                        geoms=[self.sim.model.geom(g).name for g in pair],
+                        bodies=[self.sim.model.body(int(self.sim.model.geom_bodyid[g])).name for g in pair],
+                        distance_m=distance,
+                        penetration_m=max(0.0, -distance),
+                        tolerance_m=ROBOT_TOLERANCE,
+                        rejected=True,
+                        policy="directed_retreat_separation",
+                        reason="new_contact_or_recontact"
+                        if pair not in prior
+                        else "separation_radius_exceeded"
+                        if outside
+                        else "increasing_penetration",
+                    )
+                )
+        if bad:
+            self.capture_failure("retreat", elapsed, commanded, rows, bad, "directed_retreat_separation")
+            raise ValueError("live_separation: " + bad[0]["reason"])
+        monitor["contacts"] = {pair: max(distance, prior.get(pair, distance)) for pair, distance in current.items()}
+
     def tick(self, stage: dict, elapsed: float, stream: object, *, post_hold: bool = False) -> bool:
         """Set every active target before the common step and record actual physical state."""
         q = reference(self.plan, stage, elapsed)
@@ -183,23 +258,30 @@ class SimulationExecutor:
                 contact_phase = "squeeze"
             if self.planner and phase == "pregrasp_fingers":
                 contact_phase = "pregrasp"
-            if forbidden_contacts(rows, self.plan["active_arms"], phase=contact_phase):
-                if self.planner and self.planner.completion_first:
-                    self.planner.warn("live_collision", rows)
-                else:
-                    raise ValueError("live_collision")
+            rejected = forbidden_contacts(
+                rows, self.plan["active_arms"], phase=contact_phase, simulation_execution=True
+            )
+            if rejected:
+                self.capture_failure(phase, elapsed, q, rows, rejected, "simulation_execution")
+                raise ValueError("live_collision")
+            if phase == "retreat" and self.mpc is None:
+                self.check_retreat_contacts(actual, q, elapsed, rows)
             if self.planner:
                 try:
                     self.planner.check_live(actual, q, elapsed)
                 except ValueError:
-                    self.result["collision_failure"] = dict(
-                        time_s=float(self.sim.data.time),
-                        phase=phase,
-                        q56=actual.tolist(),
-                        object_pose=body_pose(self.sim).tolist(),
-                        contacts=rows,
-                    )
+                    self.capture_failure(phase, elapsed, q, rows, rows, "planner_live_check")
                     raise
+            if phase == "squeeze":
+                acquired = all(
+                    any(r["category"] == "robot_object" and s in r["sides"] for r in rows)
+                    for s in self.plan["active_arms"]
+                )
+                self.result["physical_grasp_acquisition"] = bool(acquired)
+            if phase in ("lift", "reorient", "transport", "place"):
+                retained_contact = any(r["category"] == "robot_object" for r in rows)
+                previous_retention = self.result["object_retention"]
+                self.result["object_retention"] = bool(retained_contact and previous_retention is not False)
             errors = {
                 side: (actual[side_slice(side)] - stage["arms"][side]["positions_rad"]).tolist()
                 for side in self.plan["active_arms"]
@@ -515,6 +597,7 @@ class SimulationExecutor:
                         completion_policy=completion,
                     )
                     self.result["phase_events"].append(event)
+                    self.result["planning_segment"] = None
                     while not self.cancel.is_set():
                         elapsed = float(self.sim.data.time) - began
                         arrived = self.tick(stage, elapsed, stream)
@@ -592,12 +675,42 @@ class SimulationExecutor:
                 if self.cancel.is_set():
                     self.result["status"] = "canceled"
         except FloatingPointError as error:
-            self.result.update(status="sim_numerical_failure", error=str(error))
+            self.result.update(
+                status="sim_numerical_failure",
+                error=str(error),
+                numerical_warnings=[
+                    dict(index=i, count=int(w.number), last_info=int(w.lastinfo))
+                    for i, w in enumerate(self.sim.data.warning)
+                    if w.number
+                ],
+            )
         except (RuntimeError, ValueError, TimeoutError, InterruptedError) as error:
             if self.planner:
                 self.planner.failure(error)
             self.result.update(status="motion_failed", error=str(error))
         finally:
+            if self.result["status"] in ("motion_failed", "sim_numerical_failure"):
+                self.result["failed_phase"] = (
+                    self.result["planning_segment"] + "_planning"
+                    if self.result.get("planning_segment")
+                    else self.result["phase_events"][-1]["phase"]
+                    if self.result["phase_events"]
+                    else "initial"
+                )
+                self.result["failure_state"] = dict(
+                    q56=self.sim.configuration().tolist(),
+                    reference_q56=self.sim.targets.tolist(),
+                    object_pose=body_pose(self.sim).tolist(),
+                    time_s=float(self.sim.data.time),
+                )
+                np.savez(
+                    self.root / "failure_state.npz",
+                    time=float(self.sim.data.time),
+                    **{
+                        key: getattr(self.sim.data, key).copy()
+                        for key in ("qpos", "qvel", "ctrl", "qfrc_applied", "xfrc_applied")
+                    },
+                )
             if self.result["phase_events"] and "end_s" not in self.result["phase_events"][-1]:
                 event = self.result["phase_events"][-1]
                 event.update(

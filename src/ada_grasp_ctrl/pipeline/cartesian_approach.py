@@ -57,6 +57,8 @@ def approach_path(
             tuple(scene.sides),
             scene.mode,
             scene.pregrasp_approach,
+            getattr(scene, "hand_object_clearance", 0),
+            getattr(scene, "thumb_search", False),
             scene.fixed.tobytes(),
             np.asarray(goal).tobytes(),
             scene.pose.tobytes(),
@@ -109,6 +111,7 @@ def _search_approach(
                 canceled,
                 began + options["timeout_s"],
                 policy,
+                **({"thumb_goal": goal} if getattr(scene, "thumb_search", False) else {}),
             )
         else:
             paths, report = continuations(
@@ -120,8 +123,18 @@ def _search_approach(
                 "approach",
                 guarded_cancel,
                 edge_checker=policy,
+                **({"thumb_goal": goal} if getattr(scene, "thumb_search", False) else {}),
             )
         path = paths[0]
+        if getattr(scene, "thumb_search", False):
+            # Cartesian IK may choose another branch. The exact selected endpoint
+            # is reached only by an explicitly checked full-state connector.
+            if not policy(path[-1], goal):
+                raise CandidatePlanningFailure(
+                    "approach", dict(reason="selected_endpoint_connector", last_collision=policy.last_failure)
+                )
+            if not np.array_equal(path[-1], goal):
+                path.append(goal.copy())
         report.update(collision_queries=scene.queries - before)
     except (CandidatePlanningFailure, TimeoutError) as error:
         reason = error.reason if isinstance(error, CandidatePlanningFailure) else str(error)
@@ -147,5 +160,6 @@ def _search_approach(
             else path_metrics(scene.robot, side, path, scene.robot.fk(start, side), target)
         )
     report.pop("segment", None)
+    report["search_dimension"] = 9 * len(scene.sides) if getattr(scene, "thumb_search", False) else 6 * len(scene.sides)
     report["wall_s"] = time.monotonic() - began
     return path, report
