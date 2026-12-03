@@ -340,6 +340,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--preview-only", action="store_true")
     mode.add_argument("--placement-only", action="store_true", help="Select placement in 8089; no grasp or execution")
     parser.add_argument("--placement-aware", action="store_true", help="Plan grasp-to-place with a confirmed target")
+    parser.add_argument("--simplified", action="store_true", help="Nominal simulation: Pregrasp to Release")
     parser.add_argument("--placement-execute", action="store_true", help="Enable reviewed grasp-to-place execution")
     parser.add_argument("--placement-planner", choices=("rrt_connect",), help="Opt-in sampled goal-based placement")
     parser.add_argument("--object-root", help="Placement only: reuse an explicitly selected captured object")
@@ -370,6 +371,14 @@ def main(argv: list[str] | None = None) -> int:
                 args.multi_camera_config or "src/ada_grasp_ctrl/config/experiments/multi_camera.yaml"
             )
         environment = args.environment or config["environment"]
+        if args.simplified:
+            if environment != "simulation" or not (args.placement_aware and args.placement_execute):
+                raise ValueError("--simplified requires simulation --placement-aware --placement-execute")
+            if args.placement_planner or config.get("simulation", {}).get("placement_planner"):
+                raise ValueError("--simplified requires nominal placement planning")
+            if config.get("mpc", {}).get("enabled", False):
+                raise ValueError("--simplified does not support MPC execution")
+            config["simplified"] = True
         if args.placement_aware and args.placement_only:
             raise ValueError("--placement-only and --placement-aware are distinct modes")
         if args.placement_execute and (args.preview_only or args.export_only):

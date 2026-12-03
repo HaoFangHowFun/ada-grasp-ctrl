@@ -67,20 +67,22 @@ def prepare_paired_branch(
     cartesian_options = continuation_settings(config, options)
     values = parameters(config.get("simulation", {}).get("placement", {}))
     scene = PlanningScene(sim, sides, simulation_planning=True)
+    simplified = config.get("simplified", False)
     scene.pregrasp_approach = True
     source = scene.pose.copy()
     reports = []
-    preshape = q.copy()
-    preshape[fingers] = (
-        0.0
-        if config["above_object_open_hand"]
-        else endpoints["grasp"][fingers]
-        + config["above_object_hand_factor"] * (endpoints["pregrasp"][fingers] - endpoints["grasp"][fingers])
-    )
-    robot.configuration(preshape)
-    scene.configure(q, "pregrasp", source)
-    with planning_stage("hand_preshape"):
-        transition(scene, q, preshape, options, canceled)
+    if not simplified:
+        preshape = q.copy()
+        preshape[fingers] = (
+            0.0
+            if config["above_object_open_hand"]
+            else endpoints["grasp"][fingers]
+            + config["above_object_hand_factor"] * (endpoints["pregrasp"][fingers] - endpoints["grasp"][fingers])
+        )
+        robot.configuration(preshape)
+        scene.configure(q, "pregrasp", source)
+        with planning_stage("hand_preshape"):
+            transition(scene, q, preshape, options, canceled)
 
     def search(goal: np.ndarray, phase: str) -> list:
         path, report = approach_path(scene, engine.static, goal, options, canceled)
@@ -127,17 +129,23 @@ def prepare_paired_branch(
                 return endpoint
             raise CandidatePlanningFailure(phase, dict(reason="paired_grasp_connector", attempts=failures))
 
-    approach, path, diagnostic = default_approach_path(
-        scene,
-        preshape,
-        endpoints["pregrasp"],
-        source,
-        options,
-        canceled,
-        search,
-        resolve_pregrasp=lambda start: adopt(start, "pregrasp"),
-    )
-    reports.append(diagnostic)
+    if simplified:
+        # Check the accepted endpoint under the existing full-scene policy, without a connector from home.
+        scene.configure(endpoints["pregrasp"], "pregrasp", source)
+        with planning_stage("pregrasp"):
+            transition(scene, endpoints["pregrasp"], endpoints["pregrasp"], options, canceled)
+    else:
+        approach, path, diagnostic = default_approach_path(
+            scene,
+            preshape,
+            endpoints["pregrasp"],
+            source,
+            options,
+            canceled,
+            search,
+            resolve_pregrasp=lambda start: adopt(start, "pregrasp"),
+        )
+        reports.append(diagnostic)
     previous = endpoints["pregrasp"]
     for phase in ("grasp", "squeeze"):
         previous = adopt(previous, phase)
@@ -182,29 +190,33 @@ def prepare_paired_branch(
     adopted["placement"]["T_world_hand_place"] = {s: (destination @ attachments[s]).tolist() for s in sides}
     resolved = resolved_branch(robot, engine.static, adopted, endpoints, q, sides, "forward_cartesian")
     resolved["endpoint_resolution"]["original_place_targets"] = deepcopy(chosen["placement"]["T_world_hand_place"])
-    cartesian = (
-        next(r for r in reversed(reports) if r.get("segment") == "approach" and r["status"] == "success")["method"]
-        == "cartesian"
-    )
-    stages = [
-        planned_stage(
-            sides,
-            "above_object",
-            [q, *path],
-            0.0,
-            dwell=DEFAULTS["settle_time"],
-            continuous_motion=cartesian,
-            continuous_motion_start=1 if cartesian else 0,
+    if simplified:
+        stages = []
+        previous = endpoints["pregrasp"]
+    else:
+        cartesian = (
+            next(r for r in reversed(reports) if r.get("segment") == "approach" and r["status"] == "success")["method"]
+            == "cartesian"
         )
-    ]
-    previous = approach
-    for phase in PHASES[1:9]:
+        stages = [
+            planned_stage(
+                sides,
+                "above_object",
+                [q, *path],
+                0.0,
+                dwell=DEFAULTS["settle_time"],
+                continuous_motion=cartesian,
+                continuous_motion_start=1 if cartesian else 0,
+            )
+        ]
+        previous = approach
+    for phase in PHASES[2:9] if simplified else PHASES[1:9]:
         stages.append(
             planned_stage(
                 sides,
                 phase,
                 carry.get(phase, [previous, endpoints[phase]]),
-                stages[-1]["settled_time"],
+                stages[-1]["settled_time"] if stages else 0.0,
                 continuous_motion=phase in carry,
                 fixed_duration=values["settle_s"] if phase == "settle" else None,
                 dwell=0.0 if phase in ("place", "settle") else DEFAULTS["settle_time"],
@@ -217,7 +229,7 @@ def prepare_paired_branch(
         environment="simulation",
         workflow="grasp_to_place",
         runtime_tail=POLICY,
-        pending_segments=PENDING.copy(),
+        pending_segments=PENDING[:2] if simplified else PENDING.copy(),
         reference_hz=config.get("simulation", {}).get("reference_hz", 25),
         stage_completion="timed",
         schedule=dict(
@@ -225,10 +237,10 @@ def prepare_paired_branch(
             stages=stages,
             end_time=stages[-1]["settled_time"],
             parameters=values,
-            retreat_policy="initial_arm_rrt_connect",
+            retreat_policy=None if simplified else "initial_arm_rrt_connect",
         ),
         execution_phases=[s["phase"] for s in stages],
-        initial_q56=q.tolist(),
+        initial_q56=endpoints["pregrasp"].tolist() if simplified else q.tolist(),
         full_joint_names=list(robot.joint_names),
         references={},
         candidate_id=chosen["candidate_id"],
@@ -275,5 +287,17 @@ def prepare_paired_branch(
         timing_s=dict(approach=approach_done - began, carry=time.monotonic() - approach_done),
     )
     plan["path_checks"] = checks
+    if simplified:
+        plan.update(
+            pipeline_mode="simplified",
+            start_stage="pregrasp",
+            end_stage="release_2",
+            skipped_stages=["hand_preshape", "above_object", "approach", "retreat"],
+            post_release_observation_s=2.0,
+            selector_initial_q56=q.tolist(),
+            label="Simplified — Pregrasp to Release; Release 1 / Release 2 pending measured-state planning.",
+        )
+        checks["retreat"] = "skipped"
+        checks["approach"] = "skipped"
     validate_pending(plan)
     return plan

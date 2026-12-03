@@ -18,7 +18,7 @@ from test_phase2_pipeline import FakeSim, candidate
 
 
 class SimulationApproachTests(unittest.TestCase):
-    def prepare(self, side="right", obstacle="none", *, flipped=False):
+    def prepare(self, side="right", obstacle="none", *, flipped=False, simplified=False):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         obs, geometry, session = target_fixture(temporary.name)
@@ -46,7 +46,7 @@ class SimulationApproachTests(unittest.TestCase):
                 stage["q56"][side_slice(side).start + 5] = 0.2
             selected["placement"]["q56"][side_slice(side).start + 5] = 0.2
         q = np.zeros(56)
-        config = dict(above_object_open_hand=True, above_object_hand_factor=1.5, simulation={})
+        config = dict(above_object_open_hand=True, above_object_hand_factor=1.5, simulation={}, simplified=simplified)
         engine = SimpleNamespace(
             robot=scene.robot,
             static=FakeSim(),

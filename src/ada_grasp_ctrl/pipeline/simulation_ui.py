@@ -126,6 +126,9 @@ class SimulationApp:
         from .mpc_ui import MPCControls
 
         self.mpc_controls = MPCControls(server, builder.config)
+        if builder.config.get("simplified", False):
+            self.mpc_controls.enabled.disabled = self.mpc_controls.force.disabled = True
+            server.gui.add_markdown("**Simplified — Pregrasp to Release**")
         self.summary = server.gui.add_markdown("")
         self.force_overlay = None
         self.force_generation = None
@@ -461,6 +464,8 @@ class SimulationApp:
             self.phase.value = PHASES[0]
             self.summary.content = ""
             self.mpc_controls.reset()
+            if self.builder.config.get("simplified", False):
+                self.mpc_controls.enabled.disabled = self.mpc_controls.force.disabled = True
             self.transition("EDITING")
             self.update_object()
 
@@ -542,6 +547,8 @@ class SimulationApp:
                             "COMPLETED",
                             "Opening and retreat completed after grasp loss; placement incomplete."
                             if self.executor.result.get("cleanup_completed")
+                            else "Simplified motion completed; final scene paused after 2 s observation."
+                            if self.plan.get("pipeline_mode") == "simplified"
                             else "Schedule completed; physics continues until Reset. Hold not evaluated.",
                         )
                     latest = self.executor.latest
@@ -556,10 +563,16 @@ class SimulationApp:
                                 "dropped": "Object dropped; opening and retreating",
                                 "not_acquired": "Object was not grasped; opening and retreating",
                             }.get(evidence.get("outcome"), "Grasp retention not evaluated")
+                            completion_label = (
+                                "Simplified motion"
+                                if self.plan.get("pipeline_mode") == "simplified"
+                                else "Full pipeline"
+                            )
                             self.summary.content = (
                                 f"**{latest['phase']}** · {self.executor.result['status']}\n\n"
                                 f"{outcome}. "
-                                f"Full pipeline completed: {self.executor.result['pipeline_completed']}.\n\n"
+                                f"{completion_label} "
+                                f"completed: {self.executor.result['pipeline_completed']}.\n\n"
                                 "Actual MuJoCo state. Hold not evaluated; no placement success criterion."
                             )
                             continue

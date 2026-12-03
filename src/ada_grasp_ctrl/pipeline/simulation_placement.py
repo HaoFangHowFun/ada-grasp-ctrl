@@ -61,23 +61,25 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
         raise ValueError("Place changed the held hand")
     options, values = settings(config), parameters(config.get("simulation", {}).get("placement", {}))
     scene = PlanningScene(sim, side, simulation_planning=True)
+    simplified = config.get("simplified", False)
     scene.pregrasp_approach = True
     source = scene.pose.copy()
     reports = []
     checks = dict(continuous_path_verified=False, geometry="actual robot/object/table; isolated MuJoCo data")
-    preshape = q.copy()
-    preshape[fingers] = endpoints["pregrasp"][fingers]
-    if config["above_object_open_hand"]:
-        preshape[fingers] = 0.0
-    else:
-        factor = config["above_object_hand_factor"]
-        preshape[fingers] = endpoints["grasp"][fingers] + factor * (
-            endpoints["pregrasp"][fingers] - endpoints["grasp"][fingers]
-        )
-    robot.configuration(preshape)
-    scene.configure(q, "pregrasp", source)
-    with planning_stage("hand_preshape"):
-        transition(scene, q, preshape, options, canceled)
+    if not simplified:
+        preshape = q.copy()
+        preshape[fingers] = endpoints["pregrasp"][fingers]
+        if config["above_object_open_hand"]:
+            preshape[fingers] = 0.0
+        else:
+            factor = config["above_object_hand_factor"]
+            preshape[fingers] = endpoints["grasp"][fingers] + factor * (
+                endpoints["pregrasp"][fingers] - endpoints["grasp"][fingers]
+            )
+        robot.configuration(preshape)
+        scene.configure(q, "pregrasp", source)
+        with planning_stage("hand_preshape"):
+            transition(scene, q, preshape, options, canceled)
 
     def search(goal: np.ndarray, phase: str) -> list:
         path, record = approach_path(scene, engine.static, goal, options, canceled)
@@ -111,17 +113,23 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
         grasp_reports["pregrasp"] = report
         return endpoint
 
-    approach, path, diagnostic = default_approach_path(
-        scene,
-        preshape,
-        endpoints["pregrasp"],
-        source,
-        options,
-        canceled,
-        search,
-        resolve_pregrasp=resolve_pregrasp,
-    )
-    reports.append(diagnostic)
+    if simplified:
+        # Check the accepted endpoint under the existing full-scene policy, without a connector from home.
+        scene.configure(endpoints["pregrasp"], "pregrasp", source)
+        with planning_stage("pregrasp"):
+            transition(scene, endpoints["pregrasp"], endpoints["pregrasp"], options, canceled)
+    else:
+        approach, path, diagnostic = default_approach_path(
+            scene,
+            preshape,
+            endpoints["pregrasp"],
+            source,
+            options,
+            canceled,
+            search,
+            resolve_pregrasp=resolve_pregrasp,
+        )
+        reports.append(diagnostic)
     previous = endpoints["pregrasp"]
     for phase in ("grasp", "squeeze"):
         with planning_stage(phase):
@@ -268,28 +276,34 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
     checks["cartesian_metrics"] = {
         phase: path_metrics(robot, side, points, *desired[phase]) for phase, points in carry.items()
     }
-    cartesian_approach = (
-        next(r for r in reversed(reports) if r.get("segment") == "approach" and r.get("status") == "success")["method"]
-        == "cartesian"
-    )
-    stages = [
-        planned_stage(
-            side,
-            "above_object",
-            [q, *path],
-            0.0,
-            dwell=DEFAULTS["settle_time"],
-            continuous_motion=cartesian_approach,
-            continuous_motion_start=1 if cartesian_approach else 0,
+    if simplified:
+        stages = []
+        previous = endpoints["pregrasp"]
+    else:
+        cartesian_approach = (
+            next(r for r in reversed(reports) if r.get("segment") == "approach" and r.get("status") == "success")[
+                "method"
+            ]
+            == "cartesian"
         )
-    ]
-    previous = approach
-    for phase in PHASES[1:9]:
+        stages = [
+            planned_stage(
+                side,
+                "above_object",
+                [q, *path],
+                0.0,
+                dwell=DEFAULTS["settle_time"],
+                continuous_motion=cartesian_approach,
+                continuous_motion_start=1 if cartesian_approach else 0,
+            )
+        ]
+        previous = approach
+    for phase in PHASES[2:9] if simplified else PHASES[1:9]:
         stage = planned_stage(
             side,
             phase,
             carry.get(phase, [previous, endpoints[phase]]),
-            stages[-1]["settled_time"],
+            stages[-1]["settled_time"] if stages else 0.0,
             continuous_motion=phase in carry,
             fixed_duration=values["settle_s"] if phase == "settle" else None,
             dwell=0.0 if phase in ("place", "settle") else DEFAULTS["settle_time"],
@@ -302,7 +316,7 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
         environment="simulation",
         workflow="grasp_to_place",
         runtime_tail=POLICY,
-        pending_segments=PENDING.copy(),
+        pending_segments=PENDING[:2] if simplified else PENDING.copy(),
         reference_hz=config.get("simulation", {}).get("reference_hz", 25),
         stage_completion="timed",
         schedule=dict(
@@ -310,10 +324,10 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
             stages=stages,
             end_time=stages[-1]["settled_time"],
             parameters=values,
-            retreat_policy="initial_arm_rrt_connect",
+            retreat_policy=None if simplified else "initial_arm_rrt_connect",
         ),
         execution_phases=[s["phase"] for s in stages],
-        initial_q56=q.tolist(),
+        initial_q56=endpoints["pregrasp"].tolist() if simplified else q.tolist(),
         full_joint_names=list(robot.joint_names),
         references={},
         candidate_id=chosen["candidate_id"],
@@ -347,6 +361,18 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
         retreat="pending_runtime",
     )
     plan["path_checks"] = checks
+    if simplified:
+        plan.update(
+            pipeline_mode="simplified",
+            start_stage="pregrasp",
+            end_stage="release_2",
+            skipped_stages=["hand_preshape", "above_object", "approach", "retreat"],
+            post_release_observation_s=2.0,
+            selector_initial_q56=q.tolist(),
+            label="Simplified — Pregrasp to Release; Release 1 / Release 2 pending measured-state planning.",
+        )
+        checks["retreat"] = "skipped"
+        checks["approach"] = "skipped"
     validate_pending(plan)
     return plan
 
@@ -402,24 +428,41 @@ def validate_pending(plan: dict) -> None:
     from .simulation_plan import reference
 
     sides = plan["active_arms"]
+    simplified = plan.get("pipeline_mode") == "simplified"
+    phases = list(PHASES[2:9] if simplified else PHASES[:9])
     if (
         plan.get("runtime_tail") != POLICY
         or plan.get("workflow") != "grasp_to_place"
         or plan.get("environment") != "simulation"
         or sides not in (["left"], ["right"], ["left", "right"])
-        or plan["pending_segments"] != PENDING
+        or plan["pending_segments"] != (PENDING[:2] if simplified else PENDING)
         or plan["stage_completion"] != "timed"
     ):
         raise ValueError("Invalid deferred simulation tail")
     schedule, previous, cursor = plan["schedule"], np.asarray(plan["initial_q56"]), 0.0
     stages = schedule["stages"]
     if (
-        plan["execution_phases"] != list(PHASES[:9])
-        or [s["phase"] for s in stages] != list(PHASES[:9])
+        plan["execution_phases"] != phases
+        or [s["phase"] for s in stages] != phases
         or schedule["active_arms"] != sides
-        or schedule.get("retreat_policy") != "initial_arm_rrt_connect"
+        or schedule.get("retreat_policy") != (None if simplified else "initial_arm_rrt_connect")
     ):
         raise ValueError("Pending review must end at Settle")
+    if simplified:
+        if (
+            plan["initial_q56"] != plan["nominal_endpoints"]["pregrasp"]
+            or plan.get("post_release_observation_s") != 2.0
+            or plan.get("start_stage") != "pregrasp"
+            or plan.get("end_stage") != "release_2"
+            or plan.get("skipped_stages") != ["hand_preshape", "above_object", "approach", "retreat"]
+        ):
+            raise ValueError("Invalid simplified execution boundary")
+        original = np.asarray(plan["selector_initial_q56"])
+        if original.shape != (56,) or not np.isfinite(original).all():
+            raise ValueError("Invalid simplified selector reference")
+        for side in set(("left", "right")) - set(sides):
+            if not np.array_equal(original[side_slice(side)], previous[side_slice(side)]):
+                raise ValueError("Simplified initialization changed passive robot")
     for stage in stages:
         if not np.array_equal(stage["fixed_q56"], previous):
             raise ValueError("Reviewed path discontinuity")

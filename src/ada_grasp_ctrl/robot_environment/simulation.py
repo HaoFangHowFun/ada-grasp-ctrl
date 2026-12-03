@@ -88,6 +88,16 @@ class DualArmSimulation:
         self.data.ctrl[self.actuators] = value
         mujoco.mj_forward(self.model, self.data)
 
+    def initialize_robot(self, q: object) -> None:
+        """Initialize robot joints and commands in place, preserving the settled scene and clock."""
+        value = self.robot.configuration(q)
+        self.data.qpos[self.qpos] = value
+        self.data.qvel[self.qvel] = 0.0
+        self.data.qacc_warmstart[self.qvel] = 0.0
+        self._targets = value.copy()
+        self.data.ctrl[self.actuators] = value
+        mujoco.mj_forward(self.model, self.data)
+
     def configuration(self) -> np.ndarray:
         """Read the robot subset; physics joint limits are soft and may be exceeded."""
         return self.robot.configuration(self.data.qpos[self.qpos], check_limits=False)

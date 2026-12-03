@@ -358,7 +358,7 @@ def runtime_stages(executor: object) -> Iterator[dict]:
         executor.mpc_running = False
         executor.mpc_held = executor.sim.targets[block][6:].copy()
     yield from simulation_release(executor)
-    if executor.cancel.is_set():
+    if executor.cancel.is_set() or executor.plan.get("pipeline_mode") == "simplified":
         return
     from .mpc_retreat import simulation_retreat
 

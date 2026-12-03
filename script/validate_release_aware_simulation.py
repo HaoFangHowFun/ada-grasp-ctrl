@@ -43,6 +43,8 @@ def main() -> None:
     parser.add_argument("target", type=Path, help="Saved placement target directory")
     parser.add_argument("output", type=Path)
     parser.add_argument("--mpc", action="store_true")
+    parser.add_argument("--simplified", action="store_true")
+    parser.add_argument("--config", help="Use an explicit pipeline config instead of the saved effective config")
     parser.add_argument("--target-force", type=float)
     parser.add_argument("--planning-only", action="store_true")
     parser.add_argument("--release-geometry", action="store_true")
@@ -50,6 +52,8 @@ def main() -> None:
     parser.add_argument("--grasp-mode", choices=("auto", "both_only"))
     parser.add_argument("--use-plan", type=Path, help="Execute a previously checked new plan without planning it again")
     args = parser.parse_args()
+    if args.simplified and args.mpc:
+        parser.error("--simplified does not support --mpc")
     sys.meta_path.insert(0, NoROS())
     output, original = args.output.resolve(), args.target.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -78,6 +82,13 @@ def main() -> None:
     )
     if effective is not None:
         config = yaml.safe_load(effective.read_text())
+    if args.config:
+        config = configuration(args.config)
+        effective = Path(args.config).resolve()
+    if args.simplified:
+        config["simplified"] = True
+        if config.get("mpc", {}).get("enabled", False) or config.get("simulation", {}).get("placement_planner"):
+            raise ValueError("Simplified validation requires nominal execution and planning")
     if args.grasp_mode:
         config["grasp_mode"] = args.grasp_mode
     state = read_json(source / "robot_state.json")
@@ -103,6 +114,7 @@ def main() -> None:
         candidate_id=chosen["candidate_id"] if chosen else None,
         seed_index=chosen["seed_index"] if chosen else None,
         mpc=args.mpc,
+        pipeline_mode="simplified" if args.simplified else "full",
         target_force_n=force,
         evidence="nominal_boundary_geometry"
         if args.release_geometry
@@ -178,7 +190,7 @@ def main() -> None:
 
         case["dispatch"] = {
             str(enabled): validate_execution(plan, mpc_settings(config, dict(enabled=enabled)))
-            for enabled in (False, True)
+            for enabled in ((False,) if args.simplified else (False, True))
         }
         write_json(output / "case.json", case)
         if args.planning_only:

@@ -325,7 +325,7 @@ class CheckedPairedTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 continuation_settings(dict(simulation=dict(cartesian_timeout_s=invalid)), options)
 
-    def prepare(self, obstacle=None, flipped=False, placement_joint_offset=0.0):
+    def prepare(self, obstacle=None, flipped=False, placement_joint_offset=0.0, simplified=False):
         from test_nominal_hardware_placement import NominalScene, target_fixture, winner
         from ada_grasp_ctrl.pipeline.simulation_placement import prepare_branch
 
@@ -366,7 +366,9 @@ class CheckedPairedTests(unittest.TestCase):
             robot=scene.robot,
             static=FakeSim(),
             state=dict(full_positions_rad=[0.0] * 56),
-            config=dict(above_object_open_hand=True, above_object_hand_factor=1.5, simulation={}),
+            config=dict(
+                above_object_open_hand=True, above_object_hand_factor=1.5, simulation={}, simplified=simplified
+            ),
             source_hash="fixture",
         )
         samples = []

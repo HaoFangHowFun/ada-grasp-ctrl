@@ -24,7 +24,7 @@ from ada_grasp_ctrl.contact.simulation_forces import SimulationForceSource, unav
 
 
 class SimulationExecutor:
-    """Step position actuators with a simulation clock; never assign object or robot poses."""
+    """Own simulation physics, with optional one-time robot initialization at accepted Pregrasp."""
 
     def __init__(
         self,
@@ -40,6 +40,7 @@ class SimulationExecutor:
         self.config = config
         self.scene, self.sim, self.plan, self.root = scene, scene.sim, deepcopy(plan), root
         self.placement = plan.get("workflow") == "grasp_to_place"
+        self.simplified = plan.get("pipeline_mode") == "simplified"
         self.lock = lock or threading.RLock()
         self.cancel = threading.Event()
         # Older reviewed plans retain their recorded arrival-gated semantics.
@@ -55,6 +56,8 @@ class SimulationExecutor:
         self.substeps = round(self.reference_interval_s / self.dt)
         if self.substeps < 1 or not np.isclose(self.substeps * self.dt, self.reference_interval_s, atol=1e-12, rtol=0):
             raise ValueError("Physics timestep must divide the reviewed reference interval")
+        if self.simplified and not np.isclose(round(2.0 / self.dt) * self.dt, 2.0, atol=1e-12, rtol=0):
+            raise ValueError("Physics timestep must divide the post-release observation")
         snapshot_path = next(
             (Path(p) for p in plan["references"] if Path(p).name == "settled_state.npz"), root / "settled_state.npz"
         )
@@ -100,6 +103,21 @@ class SimulationExecutor:
         from .mpc_episode import settings, validate_execution
 
         self.mpc_settings = settings(config, mpc_settings)
+        if self.simplified and self.mpc_settings["enabled"]:
+            raise ValueError("Simplified execution does not support MPC")
+        if self.simplified:
+            self.result.update(
+                {
+                    key: deepcopy(plan[key])
+                    for key in (
+                        "pipeline_mode",
+                        "start_stage",
+                        "end_stage",
+                        "skipped_stages",
+                        "post_release_observation_s",
+                    )
+                }
+            )
         self.mpc_info = validate_execution(plan, self.mpc_settings)
         self.result["mpc"] = self.mpc_info
         self.mpc = self.mpc_contacts = None
@@ -136,16 +154,24 @@ class SimulationExecutor:
             )
             self.planner = PlacementPlanner(self, static)
 
-    def tick(self, stage: dict, elapsed: float, stream: object, *, post_hold: bool = False) -> bool:
+    def tick(
+        self,
+        stage: dict,
+        elapsed: float,
+        stream: object,
+        *,
+        post_hold: bool = False,
+        observation_steps: int | None = None,
+    ) -> bool:
         """Set every active target before the common step and record actual physical state."""
-        q = reference(self.plan, stage, elapsed)
+        q = self.sim.targets if observation_steps is not None else reference(self.plan, stage, elapsed)
         phase = stage["phase"]
         nominal_q = q.copy()
         with self.lock:
-            if not self.mpc_running:
+            if not self.mpc_running and observation_steps is None:
                 for side in self.plan["active_arms"]:
                     self.sim.set_target(q[side_slice(side)], side=side)
-            for index in range(self.substeps):
+            for index in range(self.substeps if observation_steps is None else observation_steps):
                 if self.mpc_running:
                     self.mpc_solve()
                     self.apply_mpc_command(nominal_q, nominal_tick=index == 0)
@@ -208,7 +234,9 @@ class SimulationExecutor:
                 **self.settings,
                 "hand_arrival_required": stage.get("hand_arrival_required", self.settings["hand_arrival_required"]),
             }
-            if phase == "release_2" and self.plan["schedule"].get("retreat_policy") == "initial_arm_rrt_connect":
+            if phase == "release_2" and (
+                self.simplified or self.plan["schedule"].get("retreat_policy") == "initial_arm_rrt_connect"
+            ):
                 # Simulation-only allowance for the observed thumb/palm zero-pose contact.
                 arrival_settings["hand_tolerance"] = max(arrival_settings["hand_tolerance"], 0.15)
             arrived = all(arrival_reached(e, arrival_settings) for e in errors.values())
@@ -252,7 +280,7 @@ class SimulationExecutor:
                 }
             self.latest = dict(
                 time_s=float(self.sim.data.time),
-                phase=phase,
+                phase="post_release_observation" if observation_steps is not None else phase,
                 post_hold=post_hold,
                 lift_height_m=lift,
                 slip_from_peak_m=max(0.0, self.peak_lift - lift),
@@ -410,10 +438,16 @@ class SimulationExecutor:
         self.mpc_info.update(start_s=self.mpc_next, status="active")
 
     def run(self, *, realtime: bool = True, continue_hold: bool = True) -> dict:
-        """Execute the reviewed prefix, then retain final targets until explicitly canceled."""
+        """Execute the reviewed motion; simplified episodes stop after the final two-second observation."""
         verify_plan(self.plan)
-        if not np.allclose(self.sim.configuration(), self.plan["initial_q56"], atol=1e-10, rtol=0):
-            raise ValueError("Settled robot changed after review")
+        expected = self.plan["selector_initial_q56"] if self.simplified else self.plan["initial_q56"]
+        with self.lock:
+            if not np.allclose(self.sim.configuration(), expected, atol=1e-10, rtol=0):
+                raise ValueError("Settled robot changed after review")
+            if self.simplified:
+                self.sim.initialize_robot(self.plan["initial_q56"])
+                self.initial_targets = self.sim.targets
+        continue_hold = continue_hold and not self.simplified
         wall, start = time.monotonic(), float(self.sim.data.time)
         self.result["status"] = "executing"
 
@@ -560,6 +594,21 @@ class SimulationExecutor:
                         joint_errors=self.latest.get("joint_errors"),
                         arrival_reached=self.latest.get("arrival_reached"),
                     )
+                if self.simplified and not self.cancel.is_set():
+                    began = float(self.sim.data.time)
+                    steps = round(2.0 / self.dt)
+                    record = dict(start_s=began, completed=False)
+                    self.result["post_release_observation"] = record
+                    while steps and not self.cancel.is_set():
+                        count = min(steps, self.substeps)
+                        self.tick(stage, stage["duration_s"], stream, observation_steps=count)
+                        steps -= count
+                        pace()
+                    record.update(
+                        end_s=float(self.sim.data.time),
+                        actual_duration_s=float(self.sim.data.time) - began,
+                        completed=steps == 0,
+                    )
                 if not self.cancel.is_set():
                     if self.placement:
                         self.result.update(status="completed", pipeline_completed=True)
@@ -647,7 +696,8 @@ class SimulationExecutor:
             if self.cancel.is_set():
                 self.result["status"] = "canceled"
             with self.lock:
-                self.force_snapshot = None
+                if not (self.simplified and self.result["pipeline_completed"]):
+                    self.force_snapshot = None
             self.result.update(
                 final_object_pose=body_pose(self.sim).tolist(),
                 last_observation=self.latest,
