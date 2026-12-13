@@ -43,6 +43,13 @@ def main() -> None:
     parser.add_argument("target", type=Path, help="Saved placement target directory")
     parser.add_argument("output", type=Path)
     parser.add_argument("--mpc", action="store_true")
+    parser.add_argument(
+        "--pinky-deg",
+        type=int,
+        choices=(0, 5, 10),
+        default=0,
+        help="Simulation only, extend right pinky CMC by this many degrees per side",
+    )
     parser.add_argument("--simplified", action="store_true")
     parser.add_argument("--config", help="Use an explicit pipeline config instead of the saved effective config")
     parser.add_argument("--target-force", type=float)
@@ -51,9 +58,10 @@ def main() -> None:
     parser.add_argument("--retry", action="store_true")
     parser.add_argument("--grasp-mode", choices=("auto", "both_only"))
     parser.add_argument("--use-plan", type=Path, help="Execute a previously checked new plan without planning it again")
+    from ada_grasp_ctrl.pipeline.simplified_options import add_options, configure
+
+    add_options(parser)
     args = parser.parse_args()
-    if args.simplified and args.mpc:
-        parser.error("--simplified does not support --mpc")
     sys.meta_path.insert(0, NoROS())
     output, original = args.output.resolve(), args.target.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -85,10 +93,13 @@ def main() -> None:
     if args.config:
         config = configuration(args.config)
         effective = Path(args.config).resolve()
+    configure(config, args, "simulation")
+    config["record_me231a"] = bool(config.get("me231a"))
+    if args.pinky_deg and not (args.simplified and args.me231a and args.v3):
+        raise ValueError("Simulation range test requires --simplified --me231a --v3")
+    config["pinky_deg"] = args.pinky_deg
     if args.simplified:
-        config["simplified"] = True
-        if config.get("mpc", {}).get("enabled", False) or config.get("simulation", {}).get("placement_planner"):
-            raise ValueError("Simplified validation requires nominal execution and planning")
+        args.mpc = bool(config["mpc"].get("enabled"))
     if args.grasp_mode:
         config["grasp_mode"] = args.grasp_mode
     state = read_json(source / "robot_state.json")
@@ -106,7 +117,7 @@ def main() -> None:
     )
     force = args.target_force
     episode_path = original / "mpc_episode.json"
-    if force is None and episode_path.exists():
+    if force is None and not args.simplified and episode_path.exists():
         force = read_json(episode_path)["settings"]["target_normal_force"]
     case = dict(
         source=str(source),
@@ -188,9 +199,23 @@ def main() -> None:
         write_json(output / "case.json", case)
         from ada_grasp_ctrl.pipeline.mpc_episode import validate_execution, settings as mpc_settings
 
+        if (
+            (plan.get("pipeline_mode") == "simplified") != args.simplified
+            or bool(plan.get("me231a")) != bool(config.get("me231a"))
+            or bool(plan.get("tilt")) != bool(config.get("tilt"))
+        ):
+            raise ValueError("Replay flags must match the reviewed plan preset")
+        if args.simplified and force is None:
+            force = mpc_settings(config)["target_normal_force"]
+            case["target_force_n"] = force if args.mpc else None
         case["dispatch"] = {
-            str(enabled): validate_execution(plan, mpc_settings(config, dict(enabled=enabled)))
-            for enabled in ((False,) if args.simplified else (False, True))
+            str(enabled): validate_execution(
+                plan,
+                mpc_settings(
+                    config, dict(enabled=enabled, **({"target_normal_force": force} if force is not None else {}))
+                ),
+            )
+            for enabled in ((args.mpc,) if args.simplified else (False, True))
         }
         write_json(output / "case.json", case)
         if args.planning_only:
@@ -201,6 +226,30 @@ def main() -> None:
         if force is not None:
             overrides["target_normal_force"] = force
         executor = SimulationExecutor(scene, plan, config, output, mpc_settings=overrides)
+        if args.simplified and executor.mpc_info != case["dispatch"][str(args.mpc)]:
+            raise RuntimeError("Controller dispatch differs from the replay request")
+        if executor.trial:
+            import subprocess
+
+            case.update(
+                argv=sys.argv,
+                revision=subprocess.check_output(
+                    ["git", "rev-parse", "HEAD"], text=True, cwd=Path(__file__).resolve().parent
+                ).strip(),
+                seed=config.get("seed"),
+                model=scene.metadata,
+                settings=executor.mpc_settings,
+                plan_sha256=file_hash(args.use_plan or output / "simulation_plan.json"),
+                mujoco=mujoco.__version__,
+            )
+            write_json(output / "case.json", jsonable(case))
+            result = executor.run(realtime=False, continue_hold=False)
+            case.update(status=result["status"], error=result.get("error"), controller=result["mpc"]["controller"])
+            write_json(output / "case.json", jsonable(case))
+            print(case["status"], case["error"], flush=True)
+            if result.get("exit_code") or not result["pipeline_completed"]:
+                raise SystemExit(1)
+            return
         original_configuration = scene.robot.configuration
 
         def diagnosed_configuration(value: object, **kwargs: object) -> np.ndarray:

@@ -1,0 +1,68 @@
+"""Shared simulation and replay options for single-hand simplified placement."""
+
+import argparse
+
+
+def add_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--mpc-mode", choices=("load_adaptive", "coorgrasp"), help="Simplified MPC policy (default load_adaptive)"
+    )
+    parser.add_argument("--me231a", action="store_true", help="Vertical 100 mm lift, 2 s hold and supported descent")
+    parser.add_argument("--v3", action="store_true", help="ME231A adaptive release grip tracking")
+    parser.add_argument("--grip-weight", type=float, default=0.002, help="Predicted grip tracking weight in Release 1")
+    parser.add_argument(
+        "--finger-end-factor", type=float, default=0.1, help="Release end finger posture cost multiplier"
+    )
+    parser.add_argument("--mass-kg", type=float, help="ME231A object mass in simulation only")
+    parser.add_argument("--tilt", action="store_true", help="Track 5 degrees during ME231A descent")
+    parser.add_argument("--lock-rp", action="store_true", help="Lock roll/pitch during unloading")
+
+
+def configure(config: dict, args: argparse.Namespace, environment: str) -> None:
+    """Keep simulation policy settings out of hardware packets."""
+    if args.v3 and not (args.simplified and args.me231a and environment == "simulation"):
+        raise ValueError("--v3 requires simulated --simplified --me231a")
+    if args.v3:
+        if not args.grip_weight > 0 or not 0 < args.finger_end_factor <= 1:
+            raise ValueError("Use a positive grip weight and a finger factor in (0,1]")
+        config["me231a_v3"] = True
+        config.setdefault("load_feedback", {}).update(
+            grip_weight=args.grip_weight, finger_end_factor=args.finger_end_factor
+        )
+    if (args.mpc_mode or args.me231a or args.mass_kg is not None or args.tilt or args.lock_rp) and not args.simplified:
+        raise ValueError("Experiment options require --simplified")
+    if args.mpc and environment != "simulation":
+        raise ValueError("--mpc requires simulation")
+    if args.mpc:
+        config.setdefault("mpc", {})["enabled"] = True
+    if not args.simplified:
+        return
+    config["simplified"] = True
+    config["environment"] = environment
+    if config.get("simulation", {}).get("placement_planner"):
+        raise ValueError("--simplified requires default placement planning")
+    if environment != "simulation":
+        if (
+            config.get("mpc", {}).get("enabled")
+            or args.me231a
+            or args.mpc_mode
+            or args.lock_rp
+            or args.tilt
+            or args.mass_kg is not None
+        ):
+            raise ValueError("Simplified MPC and ME231A require simulation")
+        return
+    mpc = config.setdefault("mpc", {})
+    if args.mpc_mode:
+        mpc["enabled"] = True
+        mpc["mode"] = args.mpc_mode
+    if args.lock_rp:
+        mpc["lock_rp"] = True
+    if args.me231a or config.get("me231a"):
+        config["me231a"] = True
+        if args.mass_kg is not None:
+            config["mass_kg"] = args.mass_kg
+        if args.tilt:
+            config["tilt"] = True
+    elif args.mass_kg is not None or args.tilt:
+        raise ValueError("--mass-kg and --tilt require --me231a")

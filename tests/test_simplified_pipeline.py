@@ -66,8 +66,19 @@ class SimplifiedContracts(unittest.TestCase):
                 run.assert_not_called()
         config = dual_runner.configuration("src/ada_grasp_ctrl/config/experiments/dual_grasp_pipeline.yaml")
         config["mpc"] = dict(enabled=True)
-        with patch.object(dual_runner, "configuration", return_value=config):
-            self.assertEqual(dual_runner.main(args + ["--simplified"]), 2)
+        with (
+            patch.object(dual_runner, "configuration", return_value=config),
+            patch("ada_grasp_ctrl.pipeline.simulation_ui.run_simulation", return_value=0) as run,
+        ):
+            self.assertEqual(dual_runner.main(args + ["--simplified"]), 0)
+            self.assertTrue(run.call_args.args[1]["mpc"]["enabled"])
+        with patch("ada_grasp_ctrl.pipeline.simulation_ui.run_simulation", return_value=0) as run:
+            self.assertEqual(
+                dual_runner.main(args + ["--simplified", "--mpc", "--me231a", "--mpc-mode", "coorgrasp"]), 0
+            )
+            self.assertEqual(run.call_args.args[1]["mpc"]["mode"], "coorgrasp")
+            self.assertTrue(run.call_args.args[1]["me231a"])
+            self.assertEqual(dual_runner.main(args + ["--environment", "hardware", "--simplified", "--mpc"]), 2)
 
     def test_planning_skips_approach_preserves_forward_carry_and_strict_contract(self):
         for sides in (["left"], ["right"], ["left", "right"]):
@@ -192,8 +203,12 @@ class SimplifiedPhysics(unittest.TestCase):
                     target=dict(table_plane_world=[0, 0, 1, 0]),
                 )
                 verify_plan(plan)
-                with self.assertRaisesRegex(ValueError, "does not support MPC"):
-                    SimulationExecutor(scene, plan, self.config, root, mpc_settings=dict(enabled=True))
+                if len(sides) == 2:
+                    with self.assertRaisesRegex(ValueError, "Paired simplified MPC"):
+                        SimulationExecutor(scene, plan, self.config, root, mpc_settings=dict(enabled=True))
+                else:
+                    enabled = SimulationExecutor(scene, plan, self.config, root, mpc_settings=dict(enabled=True))
+                    self.assertEqual(enabled.mpc_info["controller"], "load_adaptive")
                 executor = SimulationExecutor(scene, plan, self.config, root)
                 np.testing.assert_array_equal(scene.sim.configuration(), original)
                 original_tick = executor.tick

@@ -71,12 +71,35 @@ def settings(config: dict, override: dict | None = None) -> dict:
 
     values = {**config.get("mpc", {}), **(override or {})}
     overrides = list(values.get("overrides", ()))
+    policy = {}
+    if config.get("simplified") and config.get("environment", "simulation") == "simulation":
+        mode = values.get("mode", "load_adaptive")
+        if mode not in ("coorgrasp", "load_adaptive"):
+            raise ValueError(f"Unknown simplified MPC mode: {mode}")
+        values.setdefault("target_normal_force", 5.0 if mode == "load_adaptive" else 15.0)
+        policy = dict(mode=mode, lock_rp=bool(values.get("lock_rp", False)))
+        overrides.append("task.control.friction_cone_mu=0.5")
+        if mode == "load_adaptive":
+            overrides.extend(
+                [
+                    "task.control.solver_failure_policy=hold_current",
+                    "task.control.stage2_Ks_hand_only=false",
+                    "task.control.stage2_tan_force_constraint=true",
+                    "task.control.use_multi_contact_model=true",
+                    "task.control.jaco_reference_frame=true",
+                ]
+            )
     if "target_normal_force" in values:
         overrides.append(f"task.control.final_sum_force={values['target_normal_force']}")
+    if policy:
+        overrides = list(dict.fromkeys(overrides))
     resolved = load_config(overrides)
     parameters = GraspControllerParameters.from_config(resolved.task.control)
     return dict(
-        enabled=bool(values.get("enabled", False)), target_normal_force=parameters.final_sum_force, overrides=overrides
+        enabled=bool(values.get("enabled", False)),
+        target_normal_force=parameters.final_sum_force,
+        overrides=overrides,
+        **policy,
     )
 
 
@@ -84,6 +107,16 @@ def dispatch(plan: dict, requested: dict) -> dict:
     """Select first; bimanual selections retain nominal execution."""
     identity = plan.get("plan_identity", plan)
     sides = identity["active_arms"]
+    simple = plan.get("nominal_plan", plan).get("pipeline_mode") == "simplified"
+    if requested["enabled"] and simple:
+        if (
+            plan.get("environment") != "simulation"
+            or plan.get("workflow") != "grasp_to_place"
+            or "plan_identity" in plan
+        ):
+            raise ValueError("Simplified placement outside simulation does not support MPC")
+        if len(sides) != 1:
+            raise ValueError("Paired simplified MPC is unsupported")
     active = requested["enabled"] and len(sides) == 1
     nominal = plan.get("nominal_plan", plan)
     offset = next(
@@ -95,7 +128,8 @@ def dispatch(plan: dict, requested: dict) -> dict:
         mode=identity.get("mode", plan.get("execution_mode")),
         side=sides[0] if len(sides) == 1 else None,
         target_normal_force=requested["target_normal_force"],
-        start_stage="pregrasp" if offset else "grasp",
+        start_stage="pregrasp" if offset and not simple else "grasp",
+        **(dict(controller=requested.get("mode", "load_adaptive") if active else "position") if simple else {}),
         selected_offset_mm=offset,
         status="pending" if active else "nominal",
         reason="single_arm" if active else "bimanual_nominal" if requested["enabled"] else "disabled",
@@ -158,6 +192,8 @@ class Episode:
             f"task.control.final_sum_force={requested['target_normal_force']}",
         ]
         self.runner = make_runner(robot, adaptor, approach, squeeze, overrides=overrides)
+        if self.info.get("controller") == "load_adaptive":
+            self.runner.grasp_ctrl.contact_establishment_only = True
         self.controller = Controller("ours")
         self.controller.reset(self.runner)
         self.index = 0
@@ -236,9 +272,21 @@ class Episode:
                     contact_timestamp=observation.timestamp,
                     pose_adjustment=self.pose_adjustment,
                 )
-                native_complete = native_complete and fingers_complete
-                if not native_complete and self.index >= self.controller.max_steps():
-                    termination = "native_timeout_lift"
+                if self.info.get("controller"):
+                    if self.info["controller"] == "load_adaptive":
+                        opposed = f"{self.side}_thumb" in contacting and len(contacting) >= min(3, len(required))
+                        diagnostic.update(
+                            fingers_complete=opposed,
+                            force_complete=state.current_sum_force >= self.controller.policy.final_sum_force - 0.25,
+                        )
+                        native_complete = diagnostic["reference_complete"] and opposed and diagnostic["force_complete"]
+                    if not native_complete and self.index >= self.controller.max_steps():
+                        self.info["native_completion"] = diagnostic
+                        raise TimeoutError("missing_grasp" if not diagnostic["fingers_complete"] else "squeeze_timeout")
+                else:
+                    native_complete = native_complete and fingers_complete
+                    if not native_complete and self.index >= self.controller.max_steps():
+                        termination = "native_timeout_lift"
             if native_complete:
                 termination = "native_complete"
         if termination is not None:

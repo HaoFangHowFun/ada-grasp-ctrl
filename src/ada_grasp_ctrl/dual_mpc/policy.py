@@ -105,7 +105,9 @@ class _CoordinatedWrenchPolicy:
             print(f"check_wrench_balance() time cost: {balance_elapsed}")
             print(f"balance_metric: {balance_metric}")
 
-        if balance_metric < runner.grasp_ctrl.balance_thres or (
+        if getattr(runner.grasp_ctrl, "contact_establishment_only", False):
+            self.stage = 1
+        elif balance_metric < runner.grasp_ctrl.balance_thres or (
             self.control_config.stage2_after_full_path and step.index > len(runner.qpos_path)
         ):
             self.stage = 2

@@ -102,9 +102,9 @@ class SimulationExecutor:
         )
         from .mpc_episode import settings, validate_execution
 
-        self.mpc_settings = settings(config, mpc_settings)
-        if self.simplified and self.mpc_settings["enabled"]:
-            raise ValueError("Simplified execution does not support MPC")
+        self.mpc_settings = settings(
+            {**config, "simplified": self.simplified, "environment": "simulation"}, mpc_settings
+        )
         if self.simplified:
             self.result.update(
                 {
@@ -120,6 +120,16 @@ class SimulationExecutor:
             )
         self.mpc_info = validate_execution(plan, self.mpc_settings)
         self.result["mpc"] = self.mpc_info
+        self.recording = None
+        self.trial = None
+        if self.simplified and (plan.get("me231a") or self.mpc_info["active"]):
+            from .load_feedback import Feedback
+
+            self.trial = Feedback(self)
+            if plan.get("me231a") and config.get("record_me231a"):
+                from .me231a_recording import Recording
+
+                self.recording = Recording(self)
         self.mpc = self.mpc_contacts = None
         self.mpc_running = False
         self.mpc_next = None
@@ -168,25 +178,44 @@ class SimulationExecutor:
         phase = stage["phase"]
         nominal_q = q.copy()
         with self.lock:
-            if not self.mpc_running and observation_steps is None:
+            if not self.trial and not self.mpc_running and observation_steps is None:
                 for side in self.plan["active_arms"]:
                     self.sim.set_target(q[side_slice(side)], side=side)
             for index in range(self.substeps if observation_steps is None else observation_steps):
+                if self.trial and not self.mpc_running and observation_steps is None:
+                    q = reference(self.plan, stage, elapsed + (index + 1) * self.dt)
+                    self.sim.set_target(q[self.trial.block], side=self.trial.side)
                 if self.mpc_running:
                     self.mpc_solve()
                     self.apply_mpc_command(nominal_q, nominal_tick=index == 0)
                     q = self.sim.targets.copy()
-                    if not (self.mpc.grasp_complete and self.mpc.full_placement):
+                    if not self.trial and not (self.mpc.grasp_complete and self.mpc.full_placement):
                         phase = "squeeze" if self.mpc.index >= len(self.mpc.runner.path_approach) else stage["phase"]
                 for side in set(("left", "right")) - set(self.plan["active_arms"]):
                     block = side_slice(side)
                     if not np.array_equal(self.sim.targets[block], self.initial_targets[block]):
                         raise ValueError("Passive command changed")
                 self.scene.apply_forces()
-                self.sim.step()
+                if self.trial:
+                    self.trial.step(phase)
+                    if self.recording:
+                        self.recording.capture(
+                            "post_release_observation" if observation_steps is not None else phase,
+                            q
+                            if observation_steps is not None
+                            else reference(self.plan, stage, elapsed + (index + 1) * self.dt),
+                        )
+                else:
+                    self.sim.step()
                 if np.any(self.sim.data.warning.number != self.warning_start):
                     raise FloatingPointError("MuJoCo numerical warning")
-            mujoco.mj_forward(self.sim.model, self.sim.data)
+                if self.trial and phase == "place" and self.trial.support:
+                    break
+            if self.trial:
+                self.trial.forward()
+                self.trial.sample(phase, 0.0)
+            else:
+                mujoco.mj_forward(self.sim.model, self.sim.data)
             actual = self.sim.configuration()
             overshoot = max(
                 0, np.max(self.scene.robot.limits[:, 0] - actual), np.max(actual - self.scene.robot.limits[:, 1])
@@ -227,7 +256,10 @@ class SimulationExecutor:
                     )
                     raise
             errors = {
-                side: (actual[side_slice(side)] - stage["arms"][side]["positions_rad"]).tolist()
+                side: (
+                    actual[side_slice(side)]
+                    - (q[side_slice(side)] if self.trial and self.mpc_running else stage["arms"][side]["positions_rad"])
+                ).tolist()
                 for side in self.plan["active_arms"]
             }
             arrival_settings = {
@@ -260,7 +292,7 @@ class SimulationExecutor:
                 self.result["post_hold_retention_failure_latched"] |= not retained
                 self.result["post_hold_drop_latched"] |= self.ever_retained and (lift < 0.03 or not contact)
             if phase == "hold":
-                self.ever_retained |= retained
+                self.ever_retained |= bool(retained)
             wrists = {}
             for side in self.plan["active_arms"]:
                 body = self.sim.data.body(side + "_hand_flange")
@@ -313,11 +345,19 @@ class SimulationExecutor:
                 self.force_snapshot = unavailable(
                     float(self.sim.data.time), f"Contact forces: {type(error).__name__}: {str(error)[:180]}"
                 )
+            if self.trial:
+                if observation_steps is None:
+                    nominal_q = reference(self.plan, stage, elapsed + (index + 1) * self.dt)
+                    if phase == "release_1" and self.mpc_running:
+                        nominal_q[self.trial.block] = self.mpc_records[-1]["diagnostics"]["nominal_reference"]
+                self.trial.record(self, nominal_q, wrists[self.trial.side])
             stream.write(json.dumps(self.latest, allow_nan=False) + "\n")
             return arrived
 
     def apply_mpc_command(self, nominal: np.ndarray, *, nominal_tick: bool) -> None:
-        """Compose independent 25 Hz arm and 50 Hz MPC targets before physics.
+        """Interpolate simplified MPC at physics rate and retain the full-mode schedule.
+
+        Full mode composes independent 25 Hz arm and 50 Hz MPC targets.
 
         Five increments each hold for five 4 ms steps. The endpoint is therefore
         applied for the last 20 ms before the next 10 Hz observation/solve.
@@ -327,6 +367,14 @@ class SimulationExecutor:
         if self.mpc_target is None:
             return
         steps = round((float(self.sim.data.time) - self.mpc_started) / self.dt)
+        if getattr(self, "trial", None):
+            # Interpolate the complete actuator vector up to the next physical sample.
+            fraction = min(1.0, (steps + 1) * self.dt / 0.1)
+            command = (
+                self.mpc_anchor + fraction * (self.mpc_target - self.mpc_anchor) if fraction < 1 else self.mpc_target
+            )
+            self.sim.set_target(command, side=self.mpc.side)
+            return
         group_steps = round(0.02 / self.dt)
         increment = min(5, steps // group_steps + 1)
         command_tick = steps % group_steps == 0 and steps < round(0.1 / self.dt)
@@ -386,19 +434,44 @@ class SimulationExecutor:
         if self.mpc.completed or now < self.mpc_next - 1e-9:
             return
         block = side_slice(self.mpc.side)
-        result = self.mpc.step(
-            now,
-            self.sim.configuration()[block],
-            self.sim.targets[block],
-            self.mpc_contacts.observe(),
-            phase=self.mpc_stage["phase"],
-            reference=reference(self.plan, self.mpc_stage, now - self.mpc_stage_began + 0.1)[block],
-            reference_time=now - self.mpc_stage_began + 0.1,
+        phase = self.mpc_stage["phase"]
+        trial = getattr(self, "trial", None)
+        adaptive = trial and trial.method == "load_adaptive"
+        ready = (
+            adaptive
+            and self.mpc.index >= len(self.mpc.runner.qpos_path)
+            and trial.grip >= self.mpc_settings["target_normal_force"] - 0.25
         )
+        if ready:
+            from .mpc_episode import object_contact_fingers, required_contact_fingers
+
+            digits = object_contact_fingers(trial.last, self.mpc.side)
+            required = required_contact_fingers(self.mpc.completion_mode, self.mpc.side)
+            ready = f"{self.mpc.side}_thumb" in digits and len(digits) >= min(3, len(required))
+        if adaptive and (
+            self.mpc.grasp_complete
+            or (phase == "squeeze" and not ready and self.mpc.index < self.mpc.controller.max_steps())
+        ):
+            trial.forward()
+            trial.sample(phase, 0.0)
+            result = trial.control(self, now, phase)
+        else:
+            result = self.mpc.step(
+                now,
+                self.sim.configuration()[block],
+                self.sim.targets[block],
+                self.mpc_contacts.observe(),
+                phase=phase,
+                reference=reference(self.plan, self.mpc_stage, now - self.mpc_stage_began + 0.1)[block],
+                reference_time=now - self.mpc_stage_began + 0.1,
+            )
         result.setdefault("diagnostics", {}).update(
             applied_command=self.sim.targets[block].tolist(),
             measured_configuration=self.sim.configuration()[block].tolist(),
         )
+        if trial and self.mpc_records and self.mpc_records[-1].get("command") is not None:
+            last = self.mpc_records[-1]
+            last["diagnostics"]["endpoint_error_rad"] = float(np.max(np.abs(self.sim.targets[block] - last["command"])))
         self.mpc_records.append(result)
         self.mpc_info.update(self.mpc.info)
         if result["complete"] or (result.get("grasp_complete") and result["command"] is None):
@@ -427,7 +500,16 @@ class SimulationExecutor:
             read_json(Path(self.config["table_plane"])),
             simulation_planning=True,
         )
-        self.mpc = Episode(self.scene, self.plan, self.mpc_settings, self.sim.configuration())
+        self.mpc = Episode(
+            self.scene, self.plan, self.mpc_settings, self.sim.targets if self.trial else self.sim.configuration()
+        )
+        if self.trial and "range_test" in self.trial.meta:
+            test = self.trial.meta["range_test"]
+            index = self.mpc.names.index(test["joint"])
+            bounds = self.mpc.runner.robot_adaptor.joint_limits_f[:, index]
+            if not np.allclose(bounds, test["active_rad"], rtol=0, atol=1e-12):
+                raise ValueError("MPC bounds differ from the active simulation range")
+            test["mpc_rad"] = bounds.tolist()
         self.mpc_contacts = MuJoCoContactAdapter(
             self.sim.model,
             self.sim.data,
@@ -447,6 +529,11 @@ class SimulationExecutor:
             if self.simplified:
                 self.sim.initialize_robot(self.plan["initial_q56"])
                 self.initial_targets = self.sim.targets
+                if self.trial:
+                    self.trial.initialize(self)
+                    if self.recording:
+                        self.trial.sample("pregrasp", 0.0)
+                        self.recording.start()
         continue_hold = continue_hold and not self.simplified
         wall, start = time.monotonic(), float(self.sim.data.time)
         self.result["status"] = "executing"
@@ -474,7 +561,34 @@ class SimulationExecutor:
                         "release_2",
                         "retreat",
                     )
-                    if self.mpc_info["active"] and not generated_tail:
+                    if self.trial and self.mpc_info["active"]:
+                        if stage["phase"] == "grasp":
+                            self.begin_mpc()
+                        elif stage["phase"] == "lift":
+                            from .mpc_handoff import simulation_grasp_state
+
+                            _, self.mpc_held_geometry = simulation_grasp_state(self)
+                            if self.trial.method == "coorgrasp":
+                                block = side_slice(self.mpc.side)
+                                self.mpc.finish_placement(
+                                    float(self.sim.data.time), self.sim.targets[block], self.sim.configuration()[block]
+                                )
+                                self.mpc_info.update(self.mpc.info)
+                                self.mpc_running = False
+                            else:
+                                self.mpc_next = float(self.sim.data.time)
+                        if self.mpc_held is not None and not generated_tail:
+                            side = self.mpc.side
+                            stage = deepcopy(stage)
+                            if stage["phase"] == "lift" and not self.mpc_running:
+                                stage["arms"][side]["start_positions_rad"] = self.sim.targets[self.trial.block].tolist()
+                            for row in stage["waypoints_rad"]:
+                                row[side][6:] = self.mpc_held.tolist()
+                            for key in ("positions_rad", "start_positions_rad"):
+                                stage["arms"][side][key][6:] = self.mpc_held.tolist()
+                        if stage["phase"] == "release_1" and self.mpc_running:
+                            self.mpc_next = float(self.sim.data.time)
+                    elif self.mpc_info["active"] and not generated_tail:
                         if self.mpc is None and stage["phase"] == self.mpc_info["start_stage"]:
                             self.begin_mpc()
                         elif self.mpc is not None and self.mpc.grasp_complete:
@@ -560,6 +674,23 @@ class SimulationExecutor:
                         ):
                             event["interrupted_for_cleanup"] = True
                             break
+                        if self.trial and stage["phase"] == "place":
+                            if self.trial.support:
+                                self.trial.meta["support_s"] = float(self.sim.data.time)
+                                self.trial.frozen = reference(self.plan, stage, elapsed)[self.trial.block]
+                                break
+                            if elapsed >= timed_duration - 1e-9:
+                                raise TimeoutError("table_support_timeout")
+                        if self.trial and self.mpc_running:
+                            if stage["phase"] == "grasp" and elapsed >= len(self.mpc.runner.path_approach) * 0.1 - 1e-9:
+                                break
+                            if stage["phase"] == "squeeze" and self.mpc.index >= len(self.mpc.runner.qpos_path):
+                                self.mpc_solve()
+                            if stage["phase"] == "release_1":
+                                if self.trial.release_done(elapsed):
+                                    break
+                                pace()
+                                continue
                         if self.mpc_running:
                             if stage["phase"] in ("pregrasp", "grasp", "squeeze"):
                                 if self.mpc.grasp_complete:
@@ -673,6 +804,8 @@ class SimulationExecutor:
             if self.mpc is not None:
                 from ada_grasp_ctrl.mpc.offline import json_value
 
+                if self.trial:
+                    self.mpc_info.update(self.mpc.info)
                 self.mpc_info["solver_degraded"] = self.mpc.runner.grasp_ctrl.solver_degraded
                 if self.mpc_info["solver_degraded"]:
                     self.result["exit_code"] = 1
@@ -691,6 +824,8 @@ class SimulationExecutor:
                         )
                     ),
                 )
+            if self.trial:
+                self.trial.close(self.root)
             if self.planner:
                 self.planner.save()
             if self.cancel.is_set():
@@ -704,4 +839,6 @@ class SimulationExecutor:
                 pre_lift_pose=self.pre_lift_pose.tolist() if self.pre_lift_pose is not None else None,
             )
             write_json(self.root / "execution_report.json", self.result)
+            if self.recording:
+                self.recording.finish(self.root)
         return self.result

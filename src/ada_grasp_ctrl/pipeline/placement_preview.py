@@ -146,6 +146,10 @@ class PlacementPreview:
                 self.state["full_positions_rad"],
                 self.config["hierarchical_selector"],
                 native_diagnostics=self.native,
+                single_only=bool(
+                    self.config.get("simplified")
+                    and (self.config.get("me231a") or self.config.get("mpc", {}).get("enabled"))
+                ),
                 grasp_mode=self.config.get("grasp_mode", "auto"),
                 endpoint_gate=gate,
                 **({"branch_gate": try_branch, "canceled": canceled} if online else {}),

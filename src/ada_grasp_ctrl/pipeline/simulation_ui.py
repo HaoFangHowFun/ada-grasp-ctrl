@@ -127,7 +127,6 @@ class SimulationApp:
 
         self.mpc_controls = MPCControls(server, builder.config)
         if builder.config.get("simplified", False):
-            self.mpc_controls.enabled.disabled = self.mpc_controls.force.disabled = True
             server.gui.add_markdown("**Simplified — Pregrasp to Release**")
         self.summary = server.gui.add_markdown("")
         self.force_overlay = None
@@ -464,8 +463,6 @@ class SimulationApp:
             self.phase.value = PHASES[0]
             self.summary.content = ""
             self.mpc_controls.reset()
-            if self.builder.config.get("simplified", False):
-                self.mpc_controls.enabled.disabled = self.mpc_controls.force.disabled = True
             self.transition("EDITING")
             self.update_object()
 

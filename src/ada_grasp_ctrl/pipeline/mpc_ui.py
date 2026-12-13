@@ -11,7 +11,9 @@ class MPCControls:
         defaults = settings(config)
         self.enabled = server.gui.add_checkbox("Enable MPC", initial_value=defaults["enabled"])
         self.force = server.gui.add_number(
-            "Target Normal Force [N]", initial_value=defaults["target_normal_force"], step=0.1
+            "Grip Floor [N]" if defaults.get("mode") == "load_adaptive" else "Target Normal Force [N]",
+            initial_value=defaults["target_normal_force"],
+            step=0.1,
         )
         self.plan = None
         self.status = server.gui.add_markdown("")
@@ -30,7 +32,7 @@ class MPCControls:
                 if info
                 else ("requested; awaiting selection" if values["enabled"] else "disabled")
             )
-            reason = info["reason"] if info else ""
+            reason = (info["reason"] if info else "") + " " + values.get("mode", "")
             self.status.content = (
                 f"MPC {state} · {values['target_normal_force']:g} N · {reason}. "
                 "Preview is nominal; executed grasp and held fingers may differ."

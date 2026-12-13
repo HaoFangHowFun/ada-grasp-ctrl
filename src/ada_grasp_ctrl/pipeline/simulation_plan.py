@@ -71,7 +71,7 @@ def simulation_candidates(rows: list[dict], config: dict) -> list[dict]:
     result = []
     for row in rows:
         active = dispatch(dict(active_arms=row["required_arms"]), requested)["active"]
-        ratio = explicit if explicit is not None else 1.0 if active else 2.0
+        ratio = explicit if explicit is not None else 1.0 if active and not config.get("me231a") else 2.0
         result.extend(adjust_squeeze_candidates([row], ratio))
     return result
 

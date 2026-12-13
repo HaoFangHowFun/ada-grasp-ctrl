@@ -30,6 +30,37 @@ LABEL = (
 )
 
 
+VERTICAL_CLOCK = {"lift": 5.0, "hold": 2.0, "place": 5.5}
+
+
+def vertical_path(robot: object, side: str, q: np.ndarray, tilt: bool, canceled: Callable[[], bool]) -> dict:
+    """Replace only carry geometry with uniform IK samples, including 10 mm support search."""
+    from scipy.spatial.transform import Rotation
+
+    base = robot.fk(q, side)
+    carry = {}
+    for phase, duration in VERTICAL_CLOCK.items():
+        path = [q]
+        if phase == "hold":
+            path.append(q)
+        else:
+            for i in range(1, round(duration * 10) + 1):
+                if canceled():
+                    raise InterruptedError("Vertical planning canceled")
+                target = base.copy()
+                target[2, 3] += i * 0.002 if phase == "lift" else 0.1 - i * 0.002
+                if tilt and phase == "place":
+                    target[:3, :3] = (
+                        Rotation.from_euler("x", 5 * min(i / 20, 1), degrees=True).as_matrix() @ base[:3, :3]
+                    )
+                q, report = robot.solve_arm_ik(q, side, target)
+                if not report["accepted"]:
+                    raise CandidatePlanningFailure(phase, report)
+                path.append(q)
+        carry[phase] = path
+    return carry
+
+
 def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canceled: Callable[[], bool]) -> dict:
     """Prepare one retained branch without publishing or checking a nominal release.
 
@@ -38,7 +69,10 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
         InterruptedError: The owner canceled preparation.
         ValueError: An input or solver contract is malformed.
     """
+    vertical = engine.config.get("me231a", False)
     if chosen["required_arms"] == ["left", "right"]:
+        if vertical or (engine.config.get("simplified") and engine.config.get("mpc", {}).get("enabled")):
+            raise CandidatePlanningFailure("grasp", "Paired simplified MPC or vertical placement is unsupported")
         from .paired_simulation_placement import prepare_paired_branch
 
         return prepare_paired_branch(engine, chosen, target, sim, canceled)
@@ -148,10 +182,10 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
     reports.extend(grasp_reports.values())
     approach_done = time.monotonic()
     adapter = SideAdapter(robot, engine.static, q, side)
-    lift_height = config.get("simulation", {}).get("placement_lift_height_m", 0.15)
+    lift_height = 0.10 if vertical else config.get("simulation", {}).get("placement_lift_height_m", 0.15)
     lift_pose = robot.fk(endpoints["squeeze"], side)
     lift_pose[:3, 3] += [0, 0, lift_height]
-    if config.get("endpoint_inward_offset_m", 0.0):
+    if not vertical and config.get("endpoint_inward_offset_m", 0.0):
         try:
             lift = lift_target(
                 adapter,
@@ -168,12 +202,17 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
     poses = endpoint_poses(endpoint, chosen["candidate"], values, legacy_retreat=False)
     rotation = lift_pose.copy()
     rotation[:3, :3] = poses["preplace"][:3, :3]
-    lift_paths, lift_report = continuations(
-        robot, engine.static, side, endpoints["squeeze"], lift_pose, "lift", canceled
-    )
+    if vertical:
+        carry = vertical_path(robot, side, endpoints["squeeze"], config.get("tilt", False), canceled)
+        place = carry["place"][-1]
+        lift_paths = []
+    else:
+        lift_paths, lift_report = continuations(
+            robot, engine.static, side, endpoints["squeeze"], lift_pose, "lift", canceled
+        )
+        reports.append(lift_report)
+        carry = None
     backward_paths = None
-    reports.append(lift_report)
-    carry = None
     failures = []
     for lift_path in lift_paths:
         try:
@@ -266,6 +305,10 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
         if any(r.get("segment") == "place" and r.get("endpoint_policy") == "forward_cartesian" for r in reports)
         else "retained_rrt_fallback"
     )
+    if vertical:
+        place_method = "vertical_support_search"
+        chosen = deepcopy(chosen)
+        chosen["placement"]["T_world_hand_place"] = robot.fk(place, side).tolist()
     resolved = resolved_branch(robot, engine.static, chosen, endpoints, q, side, place_method)
     desired = dict(
         lift=(robot.fk(endpoints["squeeze"], side), lift_pose),
@@ -273,6 +316,8 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
         transport=(rotation, poses["preplace"]),
         place=(poses["preplace"], np.asarray(chosen["placement"]["T_world_hand_place"])),
     )
+    if vertical:
+        desired.update(hold=(lift_pose, lift_pose), place=(lift_pose, robot.fk(place, side)))
     checks["cartesian_metrics"] = {
         phase: path_metrics(robot, side, points, *desired[phase]) for phase, points in carry.items()
     }
@@ -298,15 +343,18 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
             )
         ]
         previous = approach
-    for phase in PHASES[2:9] if simplified else PHASES[1:9]:
+    phases = PHASES[2:9] if simplified else PHASES[1:9]
+    if vertical:
+        phases = ("grasp", "squeeze", *VERTICAL_CLOCK)
+    for phase in phases:
         stage = planned_stage(
             side,
             phase,
             carry.get(phase, [previous, endpoints[phase]]),
             stages[-1]["settled_time"] if stages else 0.0,
             continuous_motion=phase in carry,
-            fixed_duration=values["settle_s"] if phase == "settle" else None,
-            dwell=0.0 if phase in ("place", "settle") else DEFAULTS["settle_time"],
+            fixed_duration=VERTICAL_CLOCK.get(phase) if vertical else values["settle_s"] if phase == "settle" else None,
+            dwell=0.0 if vertical or phase in ("place", "settle") else DEFAULTS["settle_time"],
         )
         stages.append(stage)
         previous = endpoints[phase]
@@ -350,6 +398,8 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
         placement_lift_height_m=lift_height,
         label=LABEL,
     )
+    if vertical:
+        plan.update(reference_hz=50, me231a=True, tilt=config.get("tilt", False))
     # Preserve the existing static carry check, but sample every actual waypoint edge.
     check_reference(robot, engine.static, plan, canceled, checks)
     plan["preparation_s"] = time.monotonic() - began
@@ -371,6 +421,8 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
             selector_initial_q56=q.tolist(),
             label="Simplified — Pregrasp to Release; Release 1 / Release 2 pending measured-state planning.",
         )
+        if vertical:
+            plan["label"] = "ME231A vertical return to source; stop at measured support."
         checks["retreat"] = "skipped"
         checks["approach"] = "skipped"
     validate_pending(plan)
@@ -430,6 +482,11 @@ def validate_pending(plan: dict) -> None:
     sides = plan["active_arms"]
     simplified = plan.get("pipeline_mode") == "simplified"
     phases = list(PHASES[2:9] if simplified else PHASES[:9])
+    vertical = plan.get("me231a", False)
+    if vertical:
+        phases = ["grasp", "squeeze", *VERTICAL_CLOCK]
+        if not simplified or len(sides) != 1:
+            raise ValueError("ME231A requires single-arm simplified placement")
     if (
         plan.get("runtime_tail") != POLICY
         or plan.get("workflow") != "grasp_to_place"
@@ -480,7 +537,7 @@ def validate_pending(plan: dict) -> None:
             not np.array_equal(point[fingers], points[1][fingers]) for point in points[2:]
         ):
             raise ValueError("Arm approach changed the preshaped hand")
-        if phase in ("lift", "reorient", "transport", "place", "settle") and any(
+        if phase in ("lift", "hold", "reorient", "transport", "place", "settle") and any(
             not np.array_equal(point[fingers], np.asarray(plan["nominal_endpoints"]["squeeze"])[fingers])
             for point in points
         ):
@@ -492,8 +549,12 @@ def validate_pending(plan: dict) -> None:
             cursor,
             continuous_motion=stage.get("continuous_motion", False),
             continuous_motion_start=stage.get("continuous_motion_start", 0),
-            fixed_duration=schedule["parameters"]["settle_s"] if phase == "settle" else None,
-            dwell=0.0 if phase in ("place", "settle") else DEFAULTS["settle_time"],
+            fixed_duration=VERTICAL_CLOCK.get(phase)
+            if vertical
+            else schedule["parameters"]["settle_s"]
+            if phase == "settle"
+            else None,
+            dwell=0.0 if vertical or phase in ("place", "settle") else DEFAULTS["settle_time"],
         )
         if expected != stage:
             raise ValueError("Reviewed path timing or endpoint changed")

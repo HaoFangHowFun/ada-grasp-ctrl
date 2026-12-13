@@ -312,7 +312,7 @@ def runtime_release(
     return stages
 
 
-def simulation_release(executor: object) -> list[dict]:
+def simulation_release(executor: object, *, opening_only: bool = False) -> list[dict]:
     """Use actual placed-object geometry in isolated buffers, without changing physics."""
     scene = SimulationTailScene(executor.sim, executor.plan["active_arms"])
     measured = planning_state(
@@ -332,7 +332,9 @@ def simulation_release(executor: object) -> list[dict]:
         scene,
         measured,
         executor.sim.targets,
-        np.asarray(executor.plan["release_grasp_fingers"]),
+        executor.sim.targets[executor.trial.block][6:]
+        if opening_only
+        else np.asarray(executor.plan["release_grasp_fingers"]),
         scene.pose.copy(),
         np.asarray(executor.plan["target"]["table_plane_world"][:3]),
         settings(executor.config),
@@ -340,15 +342,39 @@ def simulation_release(executor: object) -> list[dict]:
         executor.cancel.is_set,
         report,
     )
+    if opening_only:
+        # With the actual grip as the midpoint, the first direct edge is stationary.
+        # Preserve checked approach edges if the release planner used its fallback.
+        if report.get("fallback") is None:
+            stages = stages[1:]
+        else:
+            stages[0]["phase"] = "release_2"
     executor.result["runtime_release"]["stages"] = stages
     return stages
 
 
 def runtime_stages(executor: object) -> Iterator[dict]:
     """Yield the reviewed prefix, then plan each tail once under the sole owner clock."""
-    yield from executor.plan["schedule"]["stages"]
+    if executor.plan.get("me231a"):
+        q = np.array(executor.plan["initial_q56"])
+        yield planned_stage(executor.plan["active_arms"], "pregrasp", [q, q], 0.0, fixed_duration=0.4)
+    for stage in executor.plan["schedule"]["stages"]:
+        if stage["phase"] == "settle" and getattr(executor, "trial", None):
+            continue
+        yield stage
     if executor.cancel.is_set():
         return
+    trial = getattr(executor, "trial", None)
+    if trial and trial.method == "load_adaptive":
+        q = executor.sim.targets
+        goal = q.copy()
+        goal[trial.block][6:] = executor.plan["release_grasp_fingers"]
+        stage = planned_stage(
+            trial.side, "release_1", [q, goal], 0.0, fixed_duration=trial.options["align_s"] + trial.options["ramp_s"]
+        )
+        yield stage
+        if executor.cancel.is_set():
+            return
     if executor.mpc is not None and not executor.mpc.completed:
         block = side_slice(executor.mpc.side)
         executor.mpc.finish_placement(
@@ -357,7 +383,13 @@ def runtime_stages(executor: object) -> Iterator[dict]:
         executor.mpc_info.update(executor.mpc.info)
         executor.mpc_running = False
         executor.mpc_held = executor.sim.targets[block][6:].copy()
-    yield from simulation_release(executor)
+    if trial and trial.method == "load_adaptive":
+        # Plan opening from the actual corrected wrist and finger deflections.
+        opening = simulation_release(executor, opening_only=True)
+        trial.meta["pre_open"] = dict(angle_deg=trial.angle(), grip=trial.grip)
+        yield from opening
+    else:
+        yield from simulation_release(executor)
     if executor.cancel.is_set() or executor.plan.get("pipeline_mode") == "simplified":
         return
     from .mpc_retreat import simulation_retreat

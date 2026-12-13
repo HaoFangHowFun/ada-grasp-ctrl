@@ -324,7 +324,7 @@ def preview_points(plan: dict, robot: object, points: np.ndarray, q: np.ndarray,
     """Compute display-only attachment from immutable points, never from a prior frame."""
     if plan.get("placement_planner") == "rrt_connect" or phase in PHASES[:4]:
         return points
-    if phase in ("lift", "reorient", "transport", "place"):
+    if phase in ("lift", "hold", "reorient", "transport", "place"):
         side = plan["active_arms"][0]
         held = plan["T_world_hand_source_held"]
         transform = robot.fk(q, side) @ np.linalg.inv(rigid(held[side] if isinstance(held, dict) else held))

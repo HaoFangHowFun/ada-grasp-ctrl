@@ -914,6 +914,9 @@ class GraspController:
         )
         if warm_start is not None:
             diagnostics["warm_start"] = warm_start
+        if solver_name == "load_adaptive" and diagnostics["finite"]:
+            # Preserve the raw SLSQP output independently of a hold-current fallback.
+            diagnostics["candidate_rad"] = (current_qpos_a + np.asarray(result.x)[:num_dof]).tolist()
         self._record_solver_diagnostic(solver_name, diagnostics, stage=stage)
         if decision.episode_aborted:
             raise ControlSolveEpisodeAbort(
@@ -1353,7 +1356,10 @@ class GraspController:
         if stage == 1:
             if n_con:
                 add_constraint("contact_model", "eq", contact_model_constraint, contact_model_constraint_grad)
-                add_constraint("force_magnitude", "ineq", force_magnitude_constraint, force_magnitude_constraint_grad)
+                if not getattr(self, "contact_establishment_only", False):
+                    add_constraint(
+                        "force_magnitude", "ineq", force_magnitude_constraint, force_magnitude_constraint_grad
+                    )
             if coordinated and not use_arm_motion:
                 add_constraint("arm_doa", "eq", arm_doa_constraint, arm_doa_constraint_grad)
         elif stage >= 3:

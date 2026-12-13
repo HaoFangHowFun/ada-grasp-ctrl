@@ -235,9 +235,9 @@ def planned_stage(
         weights = np.maximum(weights, 1e-12)
         durations = prefix + (total * weights / weights.sum()).tolist()
     if fixed_duration is not None:
-        if len(durations) != 1:
-            raise ValueError("Fixed duration is only for existing settle/release transitions")
-        durations = [_duration(fixed_duration, phase)]
+        if len(durations) != 1 and not continuous_motion:
+            raise ValueError("Fixed duration requires one edge or uniform continuous samples")
+        durations = [_duration(fixed_duration, phase) / len(durations)] * len(durations)
     duration = _duration(sum(durations), phase)
     return dict(
         **({"continuous_motion": True} if continuous_motion else {}),
