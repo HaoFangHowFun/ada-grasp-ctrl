@@ -198,6 +198,10 @@ class SimulationExecutor:
                 self.scene.apply_forces()
                 if self.trial:
                     self.trial.step(phase)
+                    if phase == "place" and self.trial.support and "v6" in self.trial.options:
+                        from .me231a_v6 import latch
+
+                        latch(self, reference(self.plan, stage, float(self.sim.data.time) - self.mpc_stage_began))
                     if self.recording:
                         self.recording.capture(
                             "post_release_observation" if observation_steps is not None else phase,
@@ -586,7 +590,7 @@ class SimulationExecutor:
                                 row[side][6:] = self.mpc_held.tolist()
                             for key in ("positions_rad", "start_positions_rad"):
                                 stage["arms"][side][key][6:] = self.mpc_held.tolist()
-                        if stage["phase"] == "release_1" and self.mpc_running:
+                        if stage["phase"] == "release_1" and self.mpc_running and "v6" not in self.trial.options:
                             self.mpc_next = float(self.sim.data.time)
                     elif self.mpc_info["active"] and not generated_tail:
                         if self.mpc is None and stage["phase"] == self.mpc_info["start_stage"]:
@@ -676,8 +680,11 @@ class SimulationExecutor:
                             break
                         if self.trial and stage["phase"] == "place":
                             if self.trial.support:
-                                self.trial.meta["support_s"] = float(self.sim.data.time)
-                                self.trial.frozen = reference(self.plan, stage, elapsed)[self.trial.block]
+                                if "v6" in self.trial.options:
+                                    self.trial.meta["forward_grip_n"] = self.trial.grip
+                                else:
+                                    self.trial.meta["support_s"] = float(self.sim.data.time)
+                                    self.trial.frozen = reference(self.plan, stage, elapsed)[self.trial.block]
                                 break
                             if elapsed >= timed_duration - 1e-9:
                                 raise TimeoutError("table_support_timeout")

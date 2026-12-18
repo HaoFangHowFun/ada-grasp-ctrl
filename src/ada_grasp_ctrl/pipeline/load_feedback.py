@@ -155,6 +155,7 @@ class Feedback:
         self.tracks = []
         self.events = []
         self.serial = 0
+        self.release_ready_since = None
         self.support_time = 0.0
         self.support = False
         self.grip = 0.0
@@ -183,6 +184,14 @@ class Feedback:
             model = sim.model
             if not np.isfinite(self.mass) or self.mass <= 0:
                 raise ValueError("Object mass must be positive")
+            if executor.config.get("v6_row"):
+                from .me231a_v6 import configure
+
+                configure(self, executor.config["v6_row"])
+            elif executor.config.get("v4_row"):
+                from .me231a_v4 import configure_trial
+
+                configure_trial(self, executor.config["v4_row"])
             if executor.config.get("pinky_deg"):
                 if self.side != "right":
                     raise ValueError("The diagnosed CMC joint is on the right hand")
@@ -237,11 +246,17 @@ class Feedback:
         self.table = table_force(sim)
         self.support_time = self.support_time + dt if self.table > self.options["support_n"] else 0.0
         self.support = self.support_time >= self.options["support_s"] - 1e-10
+        if phase == "place" and "v6" in self.options and "first_contact_s" not in self.meta:
+            if any({sim.body_labels[int(i)] for i in m.geom_bodyid[c.geom]} == {"object", "table"} for c in d.contact):
+                self.meta["first_contact_s"] = now
         if phase == "place" and self.table > self.options["support_n"] and self.first_support is None:
             self.first_support = dict(time_s=now, angle_deg=self.angle())
             self.meta["first_support"] = self.first_support
         contacts = [c for c in self.adapter.observe().contacts if c["normal_force"] > 1e-6]
         self.grip = sum(c["normal_force"] for c in contacts)
+        # A brief loss of support or re-grasp between gate checks breaks continuity.
+        if phase == "release_1" and self.options.get("dwell_s") and not self.release_ready():
+            self.release_ready_since = None
         keys = [(tuple(sorted(c["geom_ids"])), c["contact_pos_local"].ravel()) for c in contacts]
         assigned = match(self.tracks, keys)
         tracks = []
@@ -339,7 +354,9 @@ class Feedback:
     def unloading_cost(self, elapsed: float) -> dict:
         """Latch measured grip once at the first solve after alignment, independently of SLSQP."""
         opts = self.options
-        if elapsed < opts["align_s"] - 1e-9 or "grip_weight" not in opts:
+        if "grip_weight" not in opts:
+            return {}
+        if elapsed < opts["align_s"] - 1e-9 and not ("v6" in opts and self.meta["active_hold"]):
             return {}
         if self.initial_grip is None:
             self.initial_grip = self.grip
@@ -363,6 +380,7 @@ class Feedback:
         current = reference(executor.plan, stage, elapsed)[self.block]
         ref = reference(executor.plan, stage, elapsed + 0.1)[self.block]
         floor = executor.mpc_settings["target_normal_force"]
+        options = self.options
         contacts = self.last
         mins = np.zeros(len(contacts))
         if phase == "squeeze":
@@ -379,7 +397,13 @@ class Feedback:
                 ref[j] = grasp[j] + fraction * (ref[j] - grasp[j])
             floor = floor if contacts else 0.0
         elif phase == "release_1":
-            alpha = np.clip((elapsed + 0.1 - self.options["align_s"]) / self.options["ramp_s"], 0, 1)
+            if "v6" in options:
+                from .me231a_v6 import schedule
+
+                elapsed = now - self.meta["support_s"]
+                alpha, options = schedule(self, elapsed)
+            else:
+                alpha = np.clip((elapsed + 0.1 - options["align_s"]) / options["ramp_s"], 0, 1)
             ref = self.frozen.copy()
             ref[6:] = (1 - alpha) * executor.mpc_held + alpha * np.asarray(executor.plan["release_grasp_fingers"])
             floor *= 1 - alpha
@@ -391,6 +415,10 @@ class Feedback:
                 mins[i] = t.reference(now, True) * t.gamma / 0.5
         previous = now_q - episode.previous_command if episode.previous_command is not None else np.zeros_like(now_q)
         episode.previous_command = now_q.copy()
+        if "v4" in self.meta and "mpc_kp" not in self.meta:
+            from .me231a_v4 import verify_controller
+
+            verify_controller(self, episode)
         command, details = solve(
             episode.runner.grasp_ctrl,
             now_q,
@@ -403,10 +431,21 @@ class Feedback:
             phase,
             floor,
             mins,
-            self.options,
-            executor.mpc_settings["lock_rp"],
+            options,
+            executor.mpc_settings["lock_rp"] or options.get("v6") == "L",
             **(self.unloading_cost(elapsed) if phase == "release_1" else {}),
         )
+        if "v6" in options and phase == "release_1":
+            details.update(
+                elapsed_s=elapsed,
+                alpha=alpha,
+                weights=options["v4"],
+                predicted_grip=float(np.sum(details["predicted"][::3])),
+            )
+        if "audit" in details:
+            from .me231a_v4 import moments
+
+            details["audit"]["physical"] = moments(self, True)
         episode.index += 1
         details.update(
             time_s=now,
@@ -419,10 +458,26 @@ class Feedback:
             command=command.tolist(), complete=False, grasp_complete=episode.grasp_complete, diagnostics=details
         )
 
+    def release_ready(self) -> bool:
+        if "v6" in self.options:
+            return self.support and self.grip < self.options["release_n"]
+        return self.support and self.grip <= self.options["release_n"]
+
     def release_done(self, elapsed: float) -> bool:
         ramp = self.options["align_s"] + self.options["ramp_s"]
-        if elapsed >= ramp - 1e-9 and self.support and self.grip <= self.options["release_n"]:
-            return True
+        if "v6" in self.options and elapsed >= 1.5 - 1e-9 and self.support and self.grip <= 1.0:
+            self.meta.setdefault("legacy_gate_elapsed_s", elapsed)
+        if elapsed >= ramp - 1e-9 and self.release_ready():
+            dwell = self.options.get("dwell_s", 0.0)
+            if not dwell:
+                return True
+            if self.release_ready_since is None:
+                self.release_ready_since = elapsed
+            if elapsed - self.release_ready_since >= dwell - 1e-9:
+                self.meta["release_ready_elapsed_s"] = self.release_ready_since
+                return True
+        else:
+            self.release_ready_since = None
         if elapsed >= ramp + self.options["timeout_s"] - 1e-9:
             self.meta["residual_grip"] = self.grip
             raise TimeoutError(f"unloading_timeout: grip={self.grip:.3f} N, support={self.support}")

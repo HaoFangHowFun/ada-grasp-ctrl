@@ -33,7 +33,15 @@ LABEL = (
 VERTICAL_CLOCK = {"lift": 5.0, "hold": 2.0, "place": 5.5}
 
 
-def vertical_path(robot: object, side: str, q: np.ndarray, tilt: bool, canceled: Callable[[], bool]) -> dict:
+def vertical_path(
+    robot: object,
+    side: str,
+    q: np.ndarray,
+    tilt: bool,
+    canceled: Callable[[], bool],
+    *,
+    tilt_deg: float = 5.0,
+) -> dict:
     """Replace only carry geometry with uniform IK samples, including 10 mm support search."""
     from scipy.spatial.transform import Rotation
 
@@ -51,7 +59,7 @@ def vertical_path(robot: object, side: str, q: np.ndarray, tilt: bool, canceled:
                 target[2, 3] += i * 0.002 if phase == "lift" else 0.1 - i * 0.002
                 if tilt and phase == "place":
                     target[:3, :3] = (
-                        Rotation.from_euler("x", 5 * min(i / 20, 1), degrees=True).as_matrix() @ base[:3, :3]
+                        Rotation.from_euler("x", tilt_deg * min(i / 20, 1), degrees=True).as_matrix() @ base[:3, :3]
                     )
                 q, report = robot.solve_arm_ik(q, side, target)
                 if not report["accepted"]:
@@ -203,7 +211,9 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
     rotation = lift_pose.copy()
     rotation[:3, :3] = poses["preplace"][:3, :3]
     if vertical:
-        carry = vertical_path(robot, side, endpoints["squeeze"], config.get("tilt", False), canceled)
+        carry = vertical_path(
+            robot, side, endpoints["squeeze"], config.get("tilt", False), canceled, tilt_deg=config.get("tilt_deg", 5.0)
+        )
         place = carry["place"][-1]
         lift_paths = []
     else:
@@ -400,6 +410,8 @@ def prepare_branch(engine: object, chosen: dict, target: dict, sim: object, canc
     )
     if vertical:
         plan.update(reference_hz=50, me231a=True, tilt=config.get("tilt", False))
+        if "tilt_deg" in config:
+            plan["tilt_deg"] = config["tilt_deg"]
     # Preserve the existing static carry check, but sample every actual waypoint edge.
     check_reference(robot, engine.static, plan, canceled, checks)
     plan["preparation_s"] = time.monotonic() - began

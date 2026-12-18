@@ -110,6 +110,12 @@ def solve(
     if release:
         pose[3:5] *= 0.05
         W[3:5] *= 10
+        if options.get("v4", "").startswith("B"):
+            from ada_grasp_ctrl.pipeline.me231a_v4 import WEIGHTS
+
+            moment_scale, tracking_scale = WEIGHTS[options["v4"]]
+            W[3:5] *= moment_scale
+            pose[3:5] *= tracking_scale
     Q = np.eye(len(qd))
     if not (release or squeeze):
         Q[6:, 6:] *= 0.01
@@ -141,6 +147,10 @@ def solve(
         )
     else:
         constraints.append(dict(type="eq", fun=lambda u: (error + u)[:6], jac=lambda u: np.eye(6, len(qd))))
+    if release and "v6" in options:
+        from ada_grasp_ctrl.pipeline.me231a_v6 import wrist_bounds
+
+        constraints.append(wrist_bounds(adapter, frame, qd, ref, options))
     lo, hi = model.joint_limits - qd
     lower = np.maximum(lo, -model.max_delta_qpos)
     upper = np.minimum(hi, model.max_delta_qpos)
@@ -185,5 +195,30 @@ def solve(
             finger_factor=finger_factor,
             predicted_grip=predicted[::3].sum(),
             finger_error_rad=np.linalg.norm((error + u)[6:]),
+        )
+    if release and options.get("v4", "").startswith("B"):
+        from ada_grasp_ctrl.pipeline.me231a_v4 import audit_solve
+
+        diagnostics["audit"] = audit_solve(
+            u,
+            J,
+            Q,
+            pose,
+            error,
+            W,
+            G,
+            B,
+            f,
+            predicted,
+            previous,
+            R,
+            grip_target,
+            grip_weight,
+            objective,
+            gradient,
+            constraints,
+            lower,
+            upper,
+            lock_rp,
         )
     return result["q_a"], diagnostics

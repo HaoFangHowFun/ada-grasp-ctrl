@@ -36,6 +36,7 @@ class Recording:
         excess = np.maximum(active[:, 0] - q, q - active[:, 1])
         opt = np.full_like(ctrl, np.nan)
         candidate = opt.copy()
+        info = {}
         target = np.nan
         if e.mpc_running and e.mpc_records:
             step = e.mpc_records[-1]
@@ -90,6 +91,14 @@ class Recording:
                 constraint_torque=d.qfrc_constraint[s.qvel],
             )
         )
+        if "v4" in trial.meta:
+            from .me231a_v4 import measurements
+
+            self.rows[-1].update(measurements(trial))
+        if "v6" in trial.meta:
+            from .me231a_v6 import capture
+
+            self.rows[-1].update(capture(trial, info if phase == "release_1" else {}))
         self.phase = phase
 
     def finish(self, root: Path) -> None:
@@ -98,6 +107,10 @@ class Recording:
         if s.data.time > self.rows[-1]["time_s"]:
             self.capture(self.phase, self.rows[-1]["nominal"])
         frames = {k: np.asarray([r[k] for r in self.rows]) for k in self.rows[0]}
+        if "v4" in t.meta:
+            from .me231a_v4 import add_fk
+
+            add_fk(t, frames)
         np.savez_compressed(root / "replay.npz", **frames)
         limits = s.robot.limits
         cmd = frames["command"]
@@ -105,9 +118,15 @@ class Recording:
         outcome = e.result.get("error") or e.result["status"]
         if outcome == "completed" and np.any(np.isin(frames["phase"], ["lift", "hold"]) & (frames["grip"] == 0)):
             outcome = "grasp_lost"
+        version = "v4 " + t.meta["v4"] if "v4" in t.meta else "v3" if e.config.get("me231a_v3") else "Original"
+        if "v6" in t.meta:
+            version = "v6 " + t.meta["v6"]
+        if "tilt_deg" in e.plan:
+            version += f" · {e.plan['tilt_deg']:g}° descent"
+            t.meta["tilt_deg"] = e.plan["tilt_deg"]
         meta = dict(
             schema_version=1,
-            version="v3" if e.config.get("me231a_v3") else "Original",
+            version=version,
             method=t.method,
             mass_g=round(1000 * t.mass),
             frames=len(self.rows),

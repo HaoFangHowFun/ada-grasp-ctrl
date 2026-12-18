@@ -60,8 +60,34 @@ def main() -> None:
     parser.add_argument("--use-plan", type=Path, help="Execute a previously checked new plan without planning it again")
     from ada_grasp_ctrl.pipeline.simplified_options import add_options, configure
 
+    from ada_grasp_ctrl.pipeline.me231a_v4 import GAINS, RELEASE_CASES, WEIGHTS
+
+    parser.add_argument(
+        "--v4-row", choices=(*GAINS, *WEIGHTS, *RELEASE_CASES), help="Opt in to a matched ME231A v4 row"
+    )
+    parser.add_argument("--tilt-deg", type=float, help="Override nominal descent roll for a tilted simulation plan")
+    from ada_grasp_ctrl.pipeline.me231a_v6 import ROWS
+
+    parser.add_argument("--v6-row", choices=ROWS, help="Matched alignment before unloading")
     add_options(parser)
     args = parser.parse_args()
+    if args.v6_row and not (
+        args.v3
+        and args.mpc
+        and args.mpc_mode == "load_adaptive"
+        and args.tilt
+        and not (args.pinky_deg or args.v4_row or args.lock_rp)
+    ):
+        parser.error("Use adaptive v3 with --tilt and original joint limits for V6")
+    if args.v4_row and not (
+        args.v3
+        and args.mpc
+        and args.mpc_mode == "load_adaptive"
+        and not args.pinky_deg
+        and args.tilt == (args.v4_row not in GAINS)
+        and args.lock_rp == (args.v4_row == "B0")
+    ):
+        parser.error("Use adaptive v3, original limits, --tilt for B/C rows and --lock-rp only for B0")
     sys.meta_path.insert(0, NoROS())
     output, original = args.output.resolve(), args.target.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -98,6 +124,14 @@ def main() -> None:
     if args.pinky_deg and not (args.simplified and args.me231a and args.v3):
         raise ValueError("Simulation range test requires --simplified --me231a --v3")
     config["pinky_deg"] = args.pinky_deg
+    if args.v6_row:
+        config["v6_row"] = args.v6_row
+    if args.v4_row:
+        config["v4_row"] = args.v4_row
+    if args.tilt_deg is not None:
+        if not args.tilt or not np.isfinite(args.tilt_deg):
+            parser.error("--tilt-deg requires --tilt and a finite angle")
+        config["tilt_deg"] = args.tilt_deg
     if args.simplified:
         args.mpc = bool(config["mpc"].get("enabled"))
     if args.grasp_mode:
@@ -203,6 +237,7 @@ def main() -> None:
             (plan.get("pipeline_mode") == "simplified") != args.simplified
             or bool(plan.get("me231a")) != bool(config.get("me231a"))
             or bool(plan.get("tilt")) != bool(config.get("tilt"))
+            or plan.get("tilt_deg", 5.0) != config.get("tilt_deg", 5.0)
         ):
             raise ValueError("Replay flags must match the reviewed plan preset")
         if args.simplified and force is None:
