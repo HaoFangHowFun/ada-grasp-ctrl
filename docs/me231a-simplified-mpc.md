@@ -1,5 +1,8 @@
 # ME231A single-hand placement in MuJoCo
 
+See the [load-adaptive MPC guide](load-adaptive-mpc.md) for the control flow,
+V4 and V6 experiments, and tests that run without a saved scene.
+
 The experiment uses the existing placement preview, simulation worker and
 `SimulationExecutor`. The interactive entry point and the headless validator use
 the same controller settings. Only simulated single-arm simplified placement
