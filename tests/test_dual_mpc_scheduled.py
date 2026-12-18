@@ -304,6 +304,26 @@ class ScheduledLifecycle(unittest.TestCase):
                 patch.object(mpc_adapter, "LiveFeed", return_value=SimpleNamespace(sample=lambda: (None, {}))),
                 patch.object(mpc_adapter, "HardwareMPC", driver),
             ):
+                from ada_grasp_ctrl.ros_execution.shared_hardware import KIND
+
+                hardware = placement_packet((side,), rotated=True)
+                self.assertIn("reorient", hardware["nominal_plan"]["execution_phases"])
+                hardware.update(
+                    environment="hardware",
+                    kind=KIND,
+                    operator_review_required=True,
+                    source=dict(plan_path="fixture", references={"fixture": "0" * 64}),
+                )
+                for family in ("two", "three", "full"):
+                    hardware["plan_identity"]["mode"] = "right_" + family
+                    _, hw_result = PublicationTests().run_fake(
+                        hardware, mpc_config=config, environment="hardware", validator=lambda *_: dict(status="success")
+                    )
+                    info = hw_result["mpc"]
+                    self.assertEqual(
+                        (info["active"], info["status"], info["side"], info["mode"], info["target_normal_force"]),
+                        (True, "completed", side, side + "_" + family, 15),
+                    )
                 records, result = PublicationTests().run_fake(packet, mpc_config=config)
             worker = Worker.instances[-1]
             self.assertTrue(result["task_completed"], result)

@@ -99,7 +99,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def placement_packet(active=("left", "right")):
+def placement_packet(active=("left", "right"), *, rotated=False):
     import tempfile
     import numpy as np
     from test_nominal_hardware_placement import target_fixture, NominalScene, winner
@@ -107,6 +107,22 @@ def placement_packet(active=("left", "right")):
 
     with tempfile.TemporaryDirectory() as root:
         obs, geometry, session = target_fixture(root)
+        if rotated:
+            from scipy.spatial.transform import Rotation
+            from ada_grasp_ctrl.placement.session import PlacementCandidate
+
+            session.candidates.append(
+                PlacementCandidate(
+                    "P01",
+                    "uop_net",
+                    Rotation.from_euler("z", 0.1).as_matrix().tolist(),
+                    obs.sha256,
+                    instance_id=1,
+                    inlier_count=8,
+                    inlier_ratio=1.0,
+                )
+            )
+            session.select("P01")
         target = geometry.resolve(session, [0.02, 0.01], 1)
         nominal = plan_nominal(
             NominalScene(list(active)), winner(list(active), target), target, obs.source_pose, np.zeros(56), {}

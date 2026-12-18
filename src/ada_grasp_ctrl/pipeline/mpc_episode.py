@@ -122,10 +122,14 @@ def dispatch(plan: dict, requested: dict) -> dict:
     offset = next(
         (r["selected_offset_mm"] for r in nominal.get("planning_reports", []) if "selected_offset_mm" in r), 0
     )
+    mode = identity.get("mode", plan.get("execution_mode"))
+    if "plan_identity" in plan and len(sides) == 1 and mode in ("right_two", "right_three", "right_full"):
+        # Native single-hand ranking keeps the training mode, including for mirrored left candidates.
+        mode = sides[0] + mode.removeprefix("right")
     return dict(
         requested=bool(requested["enabled"]),
         active=active,
-        mode=identity.get("mode", plan.get("execution_mode")),
+        mode=mode,
         side=sides[0] if len(sides) == 1 else None,
         target_normal_force=requested["target_normal_force"],
         start_stage="pregrasp" if offset and not simple else "grasp",

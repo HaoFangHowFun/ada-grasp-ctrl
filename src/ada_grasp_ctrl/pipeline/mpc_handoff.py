@@ -1,5 +1,6 @@
 """Checked runtime stage copies and adaptive Retreat through the existing planner."""
 
+from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
 
@@ -69,10 +70,7 @@ class CarryChecks:
         """
         from ada_grasp_ctrl.robot_environment.model import side_slice
         from .placement_execution import check_reference
-        from .rrt_placement import transition
-        from ada_grasp_ctrl.motion_planning.placement_collision import contacts
 
-        block = side_slice(self.side)
         initial = np.concatenate([self.packet["snapshot"][s]["positions_rad"] for s in ("left", "right")])
         reports = []
         for passive_measured in (True, False):
@@ -92,52 +90,10 @@ class CarryChecks:
                 )
                 reports.append(checked)
                 continue
-            scene, nominal = self.scene, self.nominal
-            source = np.asarray(nominal["source_object_pose"])
-            squeeze = np.asarray(nominal["nominal_endpoints"]["squeeze"])
-            scene.configure(squeeze, "squeeze", source)
-            pairs = set(contacts(scene.query(squeeze).hand))
-            attachment = np.linalg.solve(np.asarray(nominal["attachments"][self.side]), np.eye(4))
-            for stage in stages:
-                phase = stage["phase"]
-                start = q.copy()
-                start[block] = stage["arms"][self.side]["start_positions_rad"]
-                pose = np.asarray(stage["nominal_object_start"])
-                if phase in ("lift", "transport", "place"):
-                    clearance = nominal["clearance_settings"]
-                    scene.configure(
-                        start,
-                        "carry",
-                        pose,
-                        attachment=attachment,
-                        allowed_pairs=pairs,
-                        table_plane=np.asarray(nominal["target"]["table_plane_world"]),
-                        table_clearance=clearance["transport_robot_min_m"] if phase == "transport" else 0,
-                        object_table_clearance=clearance["transport_object_min_m"] if phase == "transport" else 0,
-                    )
-                else:
-                    if phase == "retreat":
-                        scene.configure(start, "grasp", pose)
-                        pairs = set(contacts(scene.query(start).hand))
-                    mode = "release" if phase.startswith("release") else phase
-                    scene.configure(start, mode, pose, allowed_pairs=pairs)
-                before = scene.queries
-                # Validate the changed actual-state boundary, avoiding a fictitious
-                # stationary retreat edge (the original policy requires separation).
-                if not np.array_equal(q, start):
-                    transition(scene, q, start, self.options, lambda: False)
-                if phase == "retreat":
-                    q = check_retreat(scene, stage, start, self.side, self.options)
-                else:
-                    q = start
-                    for point in stage["waypoints_rad"]:
-                        goal = q.copy()
-                        goal[block] = point[self.side]
-                        transition(scene, q, goal, self.options, lambda: False)
-                        q = goal
-                reports.append(
-                    dict(phase=phase, collision_queries=scene.queries - before, passive_measured=passive_measured)
-                )
+            checked = check_single_placement_stages(
+                self.scene, self.nominal, self.side, q, stages, self.options, lambda: False
+            )
+            reports.extend(dict(item, passive_measured=passive_measured) for item in checked)
         return dict(
             status="success",
             method="existing_connection_checks",
@@ -145,6 +101,68 @@ class CarryChecks:
             attachment="unchanged_nominal",
             replanned=False,
         )
+
+
+def check_single_placement_stages(
+    scene: object,
+    nominal: dict,
+    side: str,
+    q: np.ndarray,
+    stages: list[dict],
+    options: dict,
+    canceled: Callable[[], bool],
+) -> list[dict]:
+    """Check retained single-arm waypoints with a fixed passive configuration and the original phase policies."""
+    from ada_grasp_ctrl.robot_environment.model import side_slice
+    from ada_grasp_ctrl.motion_planning.placement_collision import contacts
+    from .rrt_placement import transition
+
+    block = side_slice(side)
+    reports = []
+    source = np.asarray(nominal["source_object_pose"])
+    squeeze = np.asarray(nominal["nominal_endpoints"]["squeeze"])
+    scene.configure(squeeze, "squeeze", source)
+    pairs = set(contacts(scene.query(squeeze).hand))
+    attachment = np.linalg.solve(np.asarray(nominal["attachments"][side]), np.eye(4))
+    for stage in stages:
+        phase = stage["phase"]
+        start = q.copy()
+        start[block] = stage["arms"][side]["start_positions_rad"]
+        pose = np.asarray(stage["nominal_object_start"])
+        if phase in ("lift", "reorient", "transport", "place"):
+            clearance = nominal["clearance_settings"]
+            scene.configure(
+                start,
+                "carry",
+                pose,
+                attachment=attachment,
+                allowed_pairs=pairs,
+                table_plane=np.asarray(nominal["target"]["table_plane_world"]),
+                table_clearance=clearance["transport_robot_min_m"] if phase in ("transport", "reorient") else 0,
+                object_table_clearance=clearance["transport_object_min_m"] if phase in ("transport", "reorient") else 0,
+            )
+        else:
+            if phase == "retreat":
+                scene.configure(start, "grasp", pose)
+                pairs = set(contacts(scene.query(start).hand))
+            mode = "release" if phase.startswith("release") or phase == "post_release_observation" else phase
+            scene.configure(start, mode, pose, allowed_pairs=pairs)
+        before = scene.queries
+        # Validate the changed actual-state boundary, avoiding a fictitious
+        # stationary retreat edge (the original policy requires separation).
+        if not np.array_equal(q, start):
+            transition(scene, q, start, options, canceled)
+        if phase == "retreat":
+            q = check_retreat(scene, stage, start, side, options)
+        else:
+            q = start
+            for point in stage["waypoints_rad"]:
+                goal = q.copy()
+                goal[block] = point[side]
+                transition(scene, q, goal, options, canceled)
+                q = goal
+        reports.append(dict(phase=phase, collision_queries=scene.queries - before))
+    return reports
 
 
 def check_retreat(

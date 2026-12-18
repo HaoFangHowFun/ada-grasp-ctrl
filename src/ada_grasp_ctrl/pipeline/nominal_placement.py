@@ -429,7 +429,7 @@ def plan_nominal(
         stage.update(
             nominal_object_start=object_start.tolist(),
             nominal_object_end=object_end.tolist(),
-            object_attached=phase in ("lift", "transport", "place", "settle"),
+            object_attached=phase in ("lift", "reorient", "transport", "place", "settle"),
         )
         cursor = stage["settled_time"]
         stages.append(stage)
@@ -501,8 +501,14 @@ def plan_nominal(
     lift = scene.clearance_pose(scene.data, plane, lift_clearance, pose=source)
     preplace = scene.clearance_pose(scene.data, plane, lift_clearance, pose=destination)
     pose = source
-    for phase, goal_pose in (("lift", lift), ("transport", preplace), ("place", destination)):
-        margin = TRANSPORT_CLEARANCE_M if phase == "transport" else 0.0
+    carry = [("lift", lift)]
+    if not np.allclose(lift[:3, :3], destination[:3, :3], rtol=0, atol=1e-12):
+        rotation = lift.copy()
+        rotation[:3, :3] = destination[:3, :3]
+        carry.append(("reorient", scene.clearance_pose(scene.data, plane, lift_clearance, pose=rotation)))
+    carry.extend([("transport", preplace), ("place", destination)])
+    for phase, goal_pose in carry:
+        margin = TRANSPORT_CLEARANCE_M if phase in ("reorient", "transport") else 0.0
         scene.configure(
             q,
             "carry",
@@ -511,7 +517,7 @@ def plan_nominal(
             allowed_pairs=pairs,
             table_plane=plane if margin else None,
             table_clearance=margin,
-            object_table_clearance=float(clearance) if clearance is not None and phase == "transport" else 0.0,
+            object_table_clearance=float(clearance) if clearance is not None and margin else 0.0,
         )
         if len(sides) == 2:
             with planning_stage(phase):
@@ -597,7 +603,7 @@ def plan_nominal(
             ),
             planning_reports=reports,
             pending_segments=[],
-            execution_phases=list(PHASES),
+            execution_phases=[stage["phase"] for stage in stages],
             schedule=dict(active_arms=sides, stages=stages, end_time=cursor),
             object_pose_semantics="nominal/predicted; never measured",
             physical_validation=False,

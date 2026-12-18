@@ -24,6 +24,7 @@ PLACEMENT_PHASES = (
     "release_2",
     "retreat",
 )
+ORIENTED_PHASES = (*PLACEMENT_PHASES[:6], "reorient", *PLACEMENT_PHASES[6:])
 LEGACY_PLACEMENT_PHASES = PLACEMENT_PHASES[1:]
 
 
@@ -126,7 +127,7 @@ def retime(source: dict, initial: dict, limits: dict, *, task: str, speed_scale:
         raise ValueError("Noncanonical active arms")
     phases = tuple(s["phase"] for s in source["stages"])
     if task not in ("grasp", "placement") or (
-        phases not in (PLACEMENT_PHASES, LEGACY_PLACEMENT_PHASES)
+        phases not in (PLACEMENT_PHASES, ORIENTED_PHASES, LEGACY_PLACEMENT_PHASES)
         if task == "placement"
         else phases not in PHASE_SEQUENCES
     ):
@@ -206,7 +207,7 @@ def retime_stages(source: dict, initial: dict, limits: dict, *, task: str, speed
             points = [points[-1]]
         # Legacy minimums apply to stages, never to every dense IK sample.
         minimum = original["duration_s"] if task == "grasp" or phase in ("settle", "release_1", "release_2") else 2.0
-        if task == "placement" and phases == PLACEMENT_PHASES and phase == "pregrasp" and stationary:
+        if task == "placement" and phases in (PLACEMENT_PHASES, ORIENTED_PHASES) and phase == "pregrasp" and stationary:
             minimum = DT
         total = sum(durations)
         factor = max(1.0, minimum / total) / (1.0 if stationary else speed_scale)
@@ -223,10 +224,12 @@ def retime_stages(source: dict, initial: dict, limits: dict, *, task: str, speed
             if task == "grasp"
             else (DEFAULTS["settle_time"] if phase in ("approach", "pregrasp", "grasp", "squeeze") else 0.0)
         )
-        if task == "placement" and phases == PLACEMENT_PHASES and phase == "approach":
+        if task == "placement" and phases in (PLACEMENT_PHASES, ORIENTED_PHASES) and phase == "approach":
             # The retained Pregrasp endpoint owns the dwell after the arm arrives.
             dwell = 0.0
-        completion = "arrival" if task == "grasp" or phase not in ("lift", "transport", "settle") else "timed"
+        completion = (
+            "arrival" if task == "grasp" or phase not in ("lift", "reorient", "transport", "settle") else "timed"
+        )
         stage.update(
             waypoints_rad=deepcopy(points),
             segment_ticks=ticks,
