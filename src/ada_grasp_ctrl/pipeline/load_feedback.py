@@ -148,7 +148,7 @@ class Feedback:
         self.options.update(executor.config.get("load_feedback", {}))
         self.adapter = MuJoCoContactAdapter(sim.model, sim.data, **simulation_body_sets(sim, self.side))
         self.obj = sim.model.body("object").id
-        self.normal = np.array(executor.plan["target"]["table_plane_world"][:3])
+        self.normal = np.array(executor.plan.get("target", executor.plan)["table_plane_world"][:3])
         self.base = body_pose(sim)[:3, :3].T @ self.normal
         if executor.plan.get("me231a") and "core_mug_a3cd44" in executor.scene.config["object"]["name"]:
             self.base = np.array([0.0, 1.0, 0.0])
@@ -395,6 +395,9 @@ class Feedback:
             for j, name in enumerate(episode.names[6:], 6):
                 fraction = min(1.0, self.squeeze_stop.get(name.split("_")[1], 1.0) / alpha + 0.1)
                 ref[j] = grasp[j] + fraction * (ref[j] - grasp[j])
+            search = getattr(episode, "search", None)
+            if search is not None and search.strategy == "C":
+                ref = search.ref.copy()
             floor = floor if contacts else 0.0
         elif phase == "release_1":
             if "v6" in options:

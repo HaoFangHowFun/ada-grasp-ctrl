@@ -191,7 +191,29 @@ def verify_plan(plan: dict) -> None:
     hz = float(plan.get("reference_hz", 100))
     if not np.isfinite(hz) or hz <= 0:
         raise ValueError("Simulation reference_hz must be finite and positive")
-    if plan.get("placement_planner") == "rrt_connect":
+    if plan.get("workflow") == "me231a_grasp":
+        stages = plan["schedule"]["stages"]
+        phases = ["pregrasp", "grasp", "squeeze", "lift", "hold"]
+        if (
+            not plan.get("me231a")
+            or plan.get("pipeline_mode") != "simplified"
+            or plan.get("runtime_tail")
+            or plan.get("placement_planner")
+            or plan["active_arms"] != ["right"]
+            or plan["execution_mode"] != "right_full"
+            or plan["stage_completion"] != "timed"
+            or plan["execution_phases"] != phases
+            or [s["phase"] for s in stages] != phases
+            or not np.allclose([s["duration_s"] for s in stages[-2:]], [5, 2])
+        ):
+            raise ValueError("Invalid ME231A grasp-only schedule")
+        prev = plan["initial_q56"][side_slice("right")]
+        for stage in stages:
+            arm = stage["arms"]["right"]
+            if not np.allclose(arm["start_positions_rad"], prev):
+                raise ValueError("Discontinuous grasp-only schedule")
+            prev = arm["positions_rad"]
+    elif plan.get("placement_planner") == "rrt_connect":
         from .placement_schedule import validate_rrt_schedule
 
         if plan.get("workflow") != "grasp_to_place":

@@ -41,6 +41,7 @@ def vertical_path(
     canceled: Callable[[], bool],
     *,
     tilt_deg: float = 5.0,
+    lift_only: bool = False,
 ) -> dict:
     """Replace only carry geometry with uniform IK samples, including 10 mm support search."""
     from scipy.spatial.transform import Rotation
@@ -48,6 +49,8 @@ def vertical_path(
     base = robot.fk(q, side)
     carry = {}
     for phase, duration in VERTICAL_CLOCK.items():
+        if lift_only and phase == "place":
+            break
         path = [q]
         if phase == "hold":
             path.append(q)

@@ -7,6 +7,9 @@ def add_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--mpc-mode", choices=("load_adaptive", "coorgrasp"), help="Simplified MPC policy (default load_adaptive)"
     )
+    parser.add_argument(
+        "--squeeze-strategy", choices=("A", "B", "C"), help="Adaptive simulation: legacy, wait or digit search"
+    )
     parser.add_argument("--me231a", action="store_true", help="Vertical 100 mm lift, 2 s hold and supported descent")
     parser.add_argument("--v3", action="store_true", help="ME231A adaptive release grip tracking")
     parser.add_argument("--grip-weight", type=float, default=0.002, help="Predicted grip tracking weight in Release 1")
@@ -20,6 +23,16 @@ def add_options(parser: argparse.ArgumentParser) -> None:
 
 def configure(config: dict, args: argparse.Namespace, environment: str) -> None:
     """Keep simulation policy settings out of hardware packets."""
+    strategy = getattr(args, "squeeze_strategy", None)
+    if strategy is not None:
+        if not (
+            environment == "simulation"
+            and args.simplified
+            and (args.mpc or args.mpc_mode)
+            and (args.mpc_mode or config.get("mpc", {}).get("mode", "load_adaptive")) == "load_adaptive"
+        ):
+            raise ValueError("--squeeze-strategy requires simulated simplified load_adaptive MPC")
+        config.setdefault("mpc", {})["squeeze_strategy"] = strategy
     if args.v3 and not (args.simplified and args.me231a and environment == "simulation"):
         raise ValueError("--v3 requires simulated --simplified --me231a")
     if args.v3:

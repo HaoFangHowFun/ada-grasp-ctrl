@@ -79,6 +79,12 @@ def settings(config: dict, override: dict | None = None) -> dict:
         values.setdefault("target_normal_force", 5.0 if mode == "load_adaptive" else 15.0)
         policy = dict(mode=mode, lock_rp=bool(values.get("lock_rp", False)))
         overrides.append("task.control.friction_cone_mu=0.5")
+        if mode == "load_adaptive" and "squeeze_strategy" in values:
+            if values["squeeze_strategy"] not in ("A", "B", "C"):
+                raise ValueError("Unknown squeeze_strategy")
+            policy["squeeze_strategy"] = values["squeeze_strategy"]
+            if "squeeze_reference_ratio" in values:
+                policy["squeeze_reference_ratio"] = float(values["squeeze_reference_ratio"])
         if mode == "load_adaptive":
             overrides.extend(
                 [
@@ -111,7 +117,7 @@ def dispatch(plan: dict, requested: dict) -> dict:
     if requested["enabled"] and simple:
         if (
             plan.get("environment") != "simulation"
-            or plan.get("workflow") != "grasp_to_place"
+            or plan.get("workflow") not in ("grasp_to_place", "me231a_grasp")
             or "plan_identity" in plan
         ):
             raise ValueError("Simplified placement outside simulation does not support MPC")
@@ -200,10 +206,13 @@ class Episode:
             self.runner.grasp_ctrl.contact_establishment_only = True
         self.controller = Controller("ours")
         self.controller.reset(self.runner)
+        self.search = None
         self.index = 0
         self.completed = False
         self.grasp_complete = False
-        self.full_placement = any(s["phase"] == "place" for s in plan["schedule"]["stages"])
+        self.full_placement = plan.get("workflow") == "me231a_grasp" or any(
+            s["phase"] == "place" for s in plan["schedule"]["stages"]
+        )
         self.previous_command = None
         self.last = None
         self.hand_posture_reference = None
@@ -219,6 +228,7 @@ class Episode:
         phase: str | None = None,
         reference: np.ndarray | None = None,
         reference_time: float | None = None,
+        squeeze_decision: object | None = None,
     ) -> dict:
         """Scope mode-aware completion and bounded timeout-to-Lift to simulation placement."""
         from ada_grasp_ctrl.tasks.control_eval_func.episode_runner import EpisodeStep
@@ -284,6 +294,18 @@ class Episode:
                             force_complete=state.current_sum_force >= self.controller.policy.final_sum_force - 0.25,
                         )
                         native_complete = diagnostic["reference_complete"] and opposed and diagnostic["force_complete"]
+                        if squeeze_decision is not None:
+                            diagnostic.update(
+                                squeeze_reason=squeeze_decision.reason,
+                                fingers_complete=squeeze_decision.full,
+                                force_complete=squeeze_decision.force_ok,
+                            )
+                            native_complete = squeeze_decision.lift
+                            if not native_complete:
+                                self.info["native_completion"] = diagnostic
+                                raise TimeoutError(
+                                    "missing_grasp" if not squeeze_decision.legacy else "squeeze_timeout"
+                                )
                     if not native_complete and self.index >= self.controller.max_steps():
                         self.info["native_completion"] = diagnostic
                         raise TimeoutError("missing_grasp" if not diagnostic["fingers_complete"] else "squeeze_timeout")

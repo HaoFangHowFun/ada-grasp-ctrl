@@ -40,6 +40,7 @@ class SimulationExecutor:
         self.config = config
         self.scene, self.sim, self.plan, self.root = scene, scene.sim, deepcopy(plan), root
         self.placement = plan.get("workflow") == "grasp_to_place"
+        self.grasp_only = plan.get("workflow") == "me231a_grasp"
         self.simplified = plan.get("pipeline_mode") == "simplified"
         self.lock = lock or threading.RLock()
         self.cancel = threading.Event()
@@ -144,6 +145,8 @@ class SimulationExecutor:
             self.force_source = SimulationForceSource(self.sim)
         except Exception as error:
             self.force_error = f"Contact forces: {type(error).__name__}: {str(error)[:180]}"
+        if self.grasp_only:
+            self.result["success_criterion"] = "ME231A lift and hold evaluated offline"
         if self.placement:
             self.result.pop("success_criterion")
             self.result["hold_evaluation"] = "not_evaluated_no_hold_stage"
@@ -452,9 +455,23 @@ class SimulationExecutor:
             digits = object_contact_fingers(trial.last, self.mpc.side)
             required = required_contact_fingers(self.mpc.completion_mode, self.mpc.side)
             ready = f"{self.mpc.side}_thumb" in digits and len(digits) >= min(3, len(required))
-        if adaptive and (
-            self.mpc.grasp_complete
-            or (phase == "squeeze" and not ready and self.mpc.index < self.mpc.controller.max_steps())
+        decision = observation = None
+        strategy = self.mpc_settings.get("squeeze_strategy") if adaptive else None
+        if strategy and phase == "squeeze" and self.mpc.index >= len(self.mpc.runner.qpos_path):
+            from .squeeze_contact import observe_end
+
+            observation = self.mpc_contacts.observe()
+            check = observe_end(self, observation, now)
+            if strategy in ("B", "C"):
+                decision = check
+        if (
+            decision.reason == "wait"
+            if decision is not None
+            else adaptive
+            and (
+                self.mpc.grasp_complete
+                or (phase == "squeeze" and not ready and self.mpc.index < self.mpc.controller.max_steps())
+            )
         ):
             trial.forward()
             trial.sample(phase, 0.0)
@@ -464,7 +481,8 @@ class SimulationExecutor:
                 now,
                 self.sim.configuration()[block],
                 self.sim.targets[block],
-                self.mpc_contacts.observe(),
+                observation if observation is not None else self.mpc_contacts.observe(),
+                **({"squeeze_decision": decision} if decision is not None else {}),
                 phase=phase,
                 reference=reference(self.plan, self.mpc_stage, now - self.mpc_stage_began + 0.1)[block],
                 reference_time=now - self.mpc_stage_began + 0.1,
@@ -732,7 +750,14 @@ class SimulationExecutor:
                         joint_errors=self.latest.get("joint_errors"),
                         arrival_reached=self.latest.get("arrival_reached"),
                     )
-                if self.simplified and not self.cancel.is_set():
+                if self.grasp_only and self.mpc_running and not self.cancel.is_set():
+                    block = self.trial.block
+                    self.mpc.finish_placement(
+                        float(self.sim.data.time), self.sim.targets[block], self.sim.configuration()[block]
+                    )
+                    self.mpc.info.update(termination="hold_complete")
+                    self.mpc_running = False
+                if self.simplified and not self.grasp_only and not self.cancel.is_set():
                     began = float(self.sim.data.time)
                     steps = round(2.0 / self.dt)
                     record = dict(start_s=began, completed=False)
@@ -748,7 +773,7 @@ class SimulationExecutor:
                         completed=steps == 0,
                     )
                 if not self.cancel.is_set():
-                    if self.placement:
+                    if self.placement or self.grasp_only:
                         self.result.update(status="completed", pipeline_completed=True)
                         if self.planner and self.planner.cleanup_requested():
                             self.result.update(pipeline_completed=False, cleanup_completed=True)

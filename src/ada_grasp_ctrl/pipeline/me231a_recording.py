@@ -91,6 +91,9 @@ class Recording:
                 constraint_torque=d.qfrc_constraint[s.qvel],
             )
         )
+        if e.mpc_settings.get("squeeze_strategy"):
+            self.rows[-1]["actuator_force"] = d.actuator_force[s.actuators].copy()
+            self.rows[-1]["object_xpos"] = d.xpos[trial.obj].copy()
         if "v4" in trial.meta:
             from .me231a_v4 import measurements
 
@@ -99,6 +102,15 @@ class Recording:
             from .me231a_v6 import capture
 
             self.rows[-1].update(capture(trial, info if phase == "release_1" else {}))
+        if e.plan.get("workflow") == "me231a_grasp":
+            contacts = sum(
+                {s.body_labels[int(i)] for i in s.model.geom_bodyid[c.geom]} == {"object", "table"} for c in d.contact
+            )
+            self.rows[-1].update(
+                table_contacts=contacts,
+                hand_contacts=len(trial.last),
+                object_force_n=d.xfrc_applied[trial.obj, :3].copy(),
+            )
         self.phase = phase
 
     def finish(self, root: Path) -> None:
@@ -111,6 +123,13 @@ class Recording:
             from .me231a_v4 import add_fk
 
             add_fk(t, frames)
+        if e.plan.get("workflow") == "me231a_grasp":
+            limits = np.array([g["force_nm"] for g in t.meta["gains"]])
+            joints = np.array([g["joint_force_nm"] for g in t.meta["gains"]])
+            cap = np.minimum(
+                np.where(limits[:, 1] > 0, limits[:, 1], np.inf), np.where(joints[:, 1] > 0, joints[:, 1], np.inf)
+            )
+            frames["saturated"] = np.abs(frames["torque"][:, t.block][:, 6:]) >= cap - 1e-8
         np.savez_compressed(root / "replay.npz", **frames)
         limits = s.robot.limits
         cmd = frames["command"]
@@ -119,6 +138,8 @@ class Recording:
         if outcome == "completed" and np.any(np.isin(frames["phase"], ["lift", "hold"]) & (frames["grip"] == 0)):
             outcome = "grasp_lost"
         version = "v4 " + t.meta["v4"] if "v4" in t.meta else "v3" if e.config.get("me231a_v3") else "Original"
+        if e.plan.get("workflow") == "me231a_grasp":
+            version = "v5 " + e.plan["fixture"]
         if "v6" in t.meta:
             version = "v6 " + t.meta["v6"]
         if "tilt_deg" in e.plan:
