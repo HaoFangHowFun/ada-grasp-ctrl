@@ -104,7 +104,7 @@ class SimulationExecutor:
         from .mpc_episode import settings, validate_execution
 
         self.mpc_settings = settings(
-            {**config, "simplified": self.simplified, "environment": "simulation"}, mpc_settings
+            {**config, "simplified": self.simplified, "environment": "simulation"}, mpc_settings, plan=plan
         )
         if self.simplified:
             self.result.update(
@@ -498,6 +498,8 @@ class SimulationExecutor:
         self.mpc_info.update(self.mpc.info)
         if result["complete"] or (result.get("grasp_complete") and result["command"] is None):
             self.mpc_held = self.sim.targets[block][6:].copy()
+            if getattr(self.mpc, "native", None) and phase == "squeeze":
+                self.mpc.native.reanchor(self)
             self.mpc_info.update(
                 final_reference=self.mpc_target.tolist(), final_command=self.sim.targets[block].tolist()
             )
@@ -505,6 +507,8 @@ class SimulationExecutor:
             target = self._bounded_mpc_target(result["command"])
             self.mpc_anchor = self.sim.targets[block].copy()
             self.mpc_target = target
+            if getattr(self.mpc, "native", None):
+                result["diagnostics"]["bounded_command"] = target.tolist()
             self.mpc_started = now
         self.mpc_next += 0.1
 

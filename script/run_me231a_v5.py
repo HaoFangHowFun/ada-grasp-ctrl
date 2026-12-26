@@ -108,7 +108,7 @@ def restore(source, dest):
     return scene
 
 
-def trial(path, digest, dest, method, mass):
+def trial(path, digest, dest, method, mass, *, adaptive_profile: str | None = None):
     if file_hash(path) != digest:
         raise ValueError("Frozen plan hash mismatch")
     plan = read_json(path)
@@ -127,6 +127,8 @@ def trial(path, digest, dest, method, mass):
         mass_kg=mass / 1000,
         mpc=dict(enabled=enabled, mode=method if enabled else "load_adaptive"),
     )
+    if method == "load_adaptive" and adaptive_profile is not None:
+        config["mpc"]["adaptive_profile"] = adaptive_profile
     executor = SimulationExecutor(scene, plan, config, dest)
     obj = sim.model.body("object").id
     unit = sim.model.body_inertia[obj] / sim.model.body_mass[obj]
@@ -163,15 +165,20 @@ def trial(path, digest, dest, method, mass):
     )
 
 
-def batch(root, group, plans, masses, workers):
+def batch(root, group, plans, masses, workers, *, adaptive_profile: str | None = None):
     def execute(job):
         name, mass, method = job
         path = root / "plans" / (name + ".json")
         dest = root / group / name / f"{method}_{mass}"
+        profile = adaptive_profile if method == "load_adaptive" else None
         done = dest / "done.json"
         if done.exists():
             record = read_json(done)
             assert (record["plan_sha256"], record["mass_g"], record["method"]) == (plans[name], mass, method)
+            if method == "load_adaptive":
+                saved = read_json(dest / "case.json")["settings"].get("adaptive_profile", "legacy")
+                if saved != (profile or "WR-REF-NATIVE"):
+                    raise ValueError(f"Cannot resume {dest} with a different adaptive profile")
             return True
         if dest.exists():
             import time
@@ -180,7 +187,18 @@ def batch(root, group, plans, masses, workers):
         dest.mkdir(parents=True, exist_ok=True)
         with (dest / "run.log").open("a") as log:
             run = subprocess.run(
-                [sys.executable, __file__, str(root), "trial", str(path), plans[name], str(dest), method, str(mass)],
+                [
+                    sys.executable,
+                    __file__,
+                    str(root),
+                    "trial",
+                    str(path),
+                    plans[name],
+                    str(dest),
+                    method,
+                    str(mass),
+                    *(["--adaptive-profile", profile] if profile else []),
+                ],
                 stdout=log,
                 stderr=subprocess.STDOUT,
             )
@@ -197,7 +215,7 @@ def smoke(root, workers):
     plan = control()
     name = plan["fixture"]
     digest = freeze(root / "plans" / (name + ".json"), plan)
-    batch(root, "regression", {name: digest}, [400], workers)
+    batch(root, "regression", {name: digest}, [400], workers, adaptive_profile="legacy")
     comparison = {}
     for method in METHODS:
         folder = f"{method}_400"
@@ -445,11 +463,12 @@ def main():
     parser.add_argument("action", choices=["smoke", "trial", "screen", "primary", "followup", "extra"])
     parser.add_argument("args", nargs="*")
     parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--adaptive-profile", choices=("legacy", "WR-REF-NATIVE"))
     a = parser.parse_args()
     root = a.root
     if a.action == "trial":
         path, digest, dest, method, mass = a.args
-        trial(Path(path), digest, Path(dest), method, int(mass))
+        trial(Path(path), digest, Path(dest), method, int(mass), adaptive_profile=a.adaptive_profile)
     elif a.action == "smoke":
         smoke(root, a.workers)
     elif a.action == "screen":
@@ -457,11 +476,20 @@ def main():
     elif a.action == "extra":
         fixtures = read_json(root / "eligible.json")
         order = sorted(fixtures, key=lambda name: not name.startswith("mug_"))
-        batch(root, "extra", {key: fixtures[key] for key in order}, [300, 500], a.workers)
+        batch(
+            root,
+            "extra",
+            {key: fixtures[key] for key in order},
+            [300, 500],
+            a.workers,
+            adaptive_profile=a.adaptive_profile,
+        )
     else:
         primary = a.action == "primary"
         plans = read_json(root / ("eligible.json" if primary else "selected.json"))
-        batch(root, a.action, plans, [200, 600] if primary else [400, 800], a.workers)
+        batch(
+            root, a.action, plans, [200, 600] if primary else [400, 800], a.workers, adaptive_profile=a.adaptive_profile
+        )
 
 
 if __name__ == "__main__":

@@ -64,7 +64,7 @@ def object_contact_fingers(contacts: list[dict], side: str) -> frozenset[str]:
     )
 
 
-def settings(config: dict, override: dict | None = None) -> dict:
+def settings(config: dict, override: dict | None = None, *, plan: dict | None = None) -> dict:
     """Resolve the isolated target with its existing validation, once per execution."""
     from ada_grasp_ctrl.dual_mpc.config import load_config
     from ada_grasp_ctrl.dual_mpc.grasp_controller import GraspControllerParameters
@@ -86,11 +86,30 @@ def settings(config: dict, override: dict | None = None) -> dict:
             if "squeeze_reference_ratio" in values:
                 policy["squeeze_reference_ratio"] = float(values["squeeze_reference_ratio"])
         if mode == "load_adaptive":
+            # Only the single-arm vertical grasp workflow ends at Hold. Placement
+            # schedules and explicit historical search experiments stay isolated.
+            eligible = (
+                values.get("enabled")
+                and plan is not None
+                and plan.get("workflow") == "me231a_grasp"
+                and plan.get("environment") == "simulation"
+                and len(plan.get("active_arms", ())) == 1
+            )
+            native = False
+            if eligible:
+                default = "legacy" if values.get("squeeze_strategy", "A") != "A" else "WR-REF-NATIVE"
+                profile = values.get("adaptive_profile", default)
+                if profile not in ("legacy", "WR-REF-NATIVE"):
+                    raise ValueError(f"Unknown adaptive profile: {profile}")
+                policy["adaptive_profile"] = profile
+                native = profile == "WR-REF-NATIVE"
+                if native:
+                    policy.update(squeeze_strategy="A", squeeze_reference_ratio=2.0)
             overrides.extend(
                 [
                     "task.control.solver_failure_policy=hold_current",
-                    "task.control.stage2_Ks_hand_only=false",
-                    "task.control.stage2_tan_force_constraint=true",
+                    f"task.control.stage2_Ks_hand_only={str(native).lower()}",
+                    f"task.control.stage2_tan_force_constraint={str(not native).lower()}",
                     "task.control.use_multi_contact_model=true",
                     "task.control.jaco_reference_frame=true",
                 ]
@@ -202,8 +221,14 @@ class Episode:
             f"task.control.final_sum_force={requested['target_normal_force']}",
         ]
         self.runner = make_runner(robot, adaptor, approach, squeeze, overrides=overrides)
+        self.native = None
         if self.info.get("controller") == "load_adaptive":
-            self.runner.grasp_ctrl.contact_establishment_only = True
+            if requested.get("adaptive_profile") == "WR-REF-NATIVE" and plan.get("workflow") == "me231a_grasp":
+                from .native_adaptive import NativeAdaptive
+
+                self.native = NativeAdaptive(requested["target_normal_force"])
+            else:
+                self.runner.grasp_ctrl.contact_establishment_only = True
         self.controller = Controller("ours")
         self.controller.reset(self.runner)
         self.search = None
@@ -353,14 +378,18 @@ class Episode:
             self.controller.policy.last_delta_qpos_a = commanded - self.previous_command
         self.previous_command = commanded.copy()
         hold = self.hand_posture_reference if not hardware and stage in (2, 4) and self.grasp_complete else None
-        control = self.controller.step(
-            state,
-            observation,
-            0.1,
-            timestamp=observation.timestamp,
-            stage=stage,
-            extended_stage2=extended_stage2,
-            hand_posture_reference=hold,
+        control = (
+            self.native.approach(self, state)
+            if getattr(self, "native", None) and not hardware
+            else self.controller.step(
+                state,
+                observation,
+                0.1,
+                timestamp=observation.timestamp,
+                stage=stage,
+                extended_stage2=extended_stage2,
+                hand_posture_reference=hold,
+            )
         )
         if hold is not None:
             mapping = self.runner.robot_adaptor.doa2dof_matrix[self.runner.robot.arm.n_dof :, :]

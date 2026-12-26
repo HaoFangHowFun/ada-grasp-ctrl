@@ -756,6 +756,7 @@ class GraspController:
         current_qpos_f: np.ndarray,
         target_qpos_f: np.ndarray,
         contacts: list[dict[str, Any]] | None,
+        hand_only: bool | None = None,
     ) -> _ControlProblemContext:
         """Build shared dimensions, contact linearization, and target pose.
 
@@ -766,6 +767,7 @@ class GraspController:
             current_qpos_f: Current full-joint vector.
             target_qpos_f: Target full-joint vector.
             contacts: Current hand-object contacts.
+            hand_only: Optional per-solve stiffness selection.
 
         Returns:
             Immutable context consumed by either optimization policy.
@@ -789,7 +791,7 @@ class GraspController:
                 axis=0,
             )
             contact_jacobian = stacked["jaco_a"]
-            if stage in (2, 3) and self.stage2_Ks_hand_only:
+            if stage in (2, 3) and (self.stage2_Ks_hand_only if hand_only is None else hand_only):
                 stiffness = stacked["Ks_h"]
                 contact_jacobian[:, :num_arm_dof] = 0
             else:

@@ -14,7 +14,9 @@ class TrialExecutor(v5.SimulationExecutor):
 
     def __init__(self, scene: object, plan: dict, config: dict, dest: Path) -> None:
         config["mpc"].update(
-            squeeze_strategy=dest.name, squeeze_reference_ratio=2.0 if dest.parents[2].name == "P" else 1.0
+            adaptive_profile="legacy",
+            squeeze_strategy=dest.name,
+            squeeze_reference_ratio=2.0 if dest.parents[2].name == "P" else 1.0,
         )
         super().__init__(scene, plan, config, dest)
 

@@ -152,6 +152,7 @@ class Feedback:
         self.base = body_pose(sim)[:3, :3].T @ self.normal
         if executor.plan.get("me231a") and "core_mug_a3cd44" in executor.scene.config["object"]["name"]:
             self.base = np.array([0.0, 1.0, 0.0])
+        self.memory = None
         self.tracks = []
         self.events = []
         self.serial = 0
@@ -238,6 +239,8 @@ class Feedback:
         if not np.isfinite(d.qpos).all() or not np.isfinite(d.qvel).all():
             raise RuntimeError("MuJoCo produced nonfinite state")
         self.sample(phase, m.opt.timestep)
+        if self.memory is not None and phase in ("lift", "hold"):
+            self.memory.sample(float(d.time), self.tracks, self.hand_load())
 
     def sample(self, phase: str, dt: float) -> None:
         sim = self.sim
@@ -368,6 +371,10 @@ class Feedback:
             finger_factor=1 - a + a * opts["finger_end_factor"],
         )
 
+    def hand_load(self) -> float:
+        """Measured world Z component, independent of configured mass."""
+        return float(sum((c["contact_frame"] @ c["contact_force"][:3])[2] for c in self.last))
+
     def control(self, executor: object, now: float, phase: str) -> dict:
         """Build references from the same plan clock and latest applied endpoint."""
         from ada_grasp_ctrl.dual_mpc.load_adaptive import solve
@@ -383,7 +390,11 @@ class Feedback:
         options = self.options
         contacts = self.last
         mins = np.zeros(len(contacts))
-        if phase == "squeeze":
+        native = getattr(episode, "native", None)
+        if native and phase == "squeeze":
+            path = episode.runner.path_squeeze
+            ref = path[min(len(path) - 1, episode.index - len(episode.runner.path_approach))].copy()
+        elif phase == "squeeze":
             path = episode.runner.path_squeeze
             alpha = min(1, (episode.index - len(episode.runner.path_approach) + 1) / len(path))
             grasp = episode.runner.path_approach[-1]
@@ -414,30 +425,56 @@ class Feedback:
             if not contacts:
                 raise ValueError("drop: no loaded hand contacts")
             ref[6:] = executor.mpc_held
-            for i, t in enumerate(self.tracks):
-                mins[i] = t.reference(now, True) * t.gamma / 0.5
+            if native:
+                if self.memory is None:
+                    self.memory = native.memory
+                    for track in self.tracks:
+                        track.fired = False
+                        track.pending.clear()
+                        track.duration = 0.0
+                load = self.memory.decision(now, self.tracks, self.hand_load())
+                floor = load["base"] + load["slip_n"]
+            else:
+                for i, t in enumerate(self.tracks):
+                    mins[i] = t.reference(now, True) * t.gamma / 0.5
         previous = now_q - episode.previous_command if episode.previous_command is not None else np.zeros_like(now_q)
         episode.previous_command = now_q.copy()
         if "v4" in self.meta and "mpc_kp" not in self.meta:
             from .me231a_v4 import verify_controller
 
             verify_controller(self, episode)
-        command, details = solve(
-            episode.runner.grasp_ctrl,
-            now_q,
-            self.sim.configuration()[self.block],
-            contacts,
-            self.sim.data.xipos[self.obj].copy(),
-            ref,
-            current,
-            previous,
-            phase,
-            floor,
-            mins,
-            options,
-            executor.mpc_settings["lock_rp"] or options.get("v6") == "L",
-            **(self.unloading_cost(elapsed) if phase == "release_1" else {}),
-        )
+        if native:
+            command, details = native.solve(
+                episode,
+                now_q,
+                self.sim.configuration()[self.block],
+                contacts,
+                self.sim.data.xipos[self.obj].copy(),
+                ref,
+                current,
+                phase,
+                floor,
+                options,
+            )
+            if phase != "squeeze":
+                details.update(load, hand_fz=self.hand_load())
+        else:
+            command, details = solve(
+                episode.runner.grasp_ctrl,
+                now_q,
+                self.sim.configuration()[self.block],
+                contacts,
+                self.sim.data.xipos[self.obj].copy(),
+                ref,
+                current,
+                previous,
+                phase,
+                floor,
+                mins,
+                options,
+                executor.mpc_settings["lock_rp"] or options.get("v6") == "L",
+                **(self.unloading_cost(elapsed) if phase == "release_1" else {}),
+            )
         if "v6" in options and phase == "release_1":
             details.update(
                 elapsed_s=elapsed,

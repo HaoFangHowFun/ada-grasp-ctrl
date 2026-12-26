@@ -25,14 +25,22 @@ class MPCControls:
         """Display effective selection/settings without freezing the next execution."""
         self.plan = plan
         try:
-            values = settings(self.config, dict(enabled=self.enabled.value, target_normal_force=self.force.value))
+            values = settings(
+                self.config, dict(enabled=self.enabled.value, target_normal_force=self.force.value), plan=plan
+            )
             info = validate_execution(plan, values) if plan is not None else None
             state = (
                 ("active" if info["active"] else "inactive")
                 if info
                 else ("requested; awaiting selection" if values["enabled"] else "disabled")
             )
-            reason = (info["reason"] if info else "") + " " + values.get("mode", "")
+            reason = (
+                (info["reason"] if info else "")
+                + " "
+                + values.get("mode", "")
+                + " "
+                + values.get("adaptive_profile", "")
+            )
             self.status.content = (
                 f"MPC {state} · {values['target_normal_force']:g} N · {reason}. "
                 "Preview is nominal; executed grasp and held fingers may differ."
@@ -42,7 +50,9 @@ class MPCControls:
 
     def freeze(self, plan: dict) -> dict:
         """Validate and snapshot requested settings for this execution only."""
-        values = settings(self.config, dict(enabled=self.enabled.value, target_normal_force=self.force.value))
+        values = settings(
+            self.config, dict(enabled=self.enabled.value, target_normal_force=self.force.value), plan=plan
+        )
         info = validate_execution(plan, values)
         self.enabled.disabled = self.force.disabled = True
         self.status.content = (
