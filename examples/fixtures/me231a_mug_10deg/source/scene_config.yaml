@@ -1,0 +1,177 @@
+{
+  "execution": {
+    "arm_bias_compensation": false
+  },
+  "object": {
+    "collision_meshes": [
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_000.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_001.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_002.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_003.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_004.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_005.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_006.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_007.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_008.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_009.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_010.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_011.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_012.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_013.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_014.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_015.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_016.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_017.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_018.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_019.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_020.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_021.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_022.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_023.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_024.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_025.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_026.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_027.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_028.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_029.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_030.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_031.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_032.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_033.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_034.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_035.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_036.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_037.obj",
+      "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_038.obj"
+    ],
+    "freejoint": true,
+    "mesh": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/mesh/simplified.obj",
+    "name": "core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06",
+    "physics": {
+      "assumptions": "Existing config/simulation_scene.yaml diagnostic 100 g and friction; not measured. Fixed mass across scales; equal mass per convex piece, uniform density inertia. Friction overridden by explicit DexGraspBench contact profile.",
+      "friction": [
+        0.8,
+        0.02,
+        0.0001
+      ],
+      "mass_kg": 0.1
+    },
+    "placement": "settle_on_table",
+    "pose": {
+      "frame_id": "world",
+      "position_m": [
+        0.49,
+        -0.53,
+        -0.05089208645770788
+      ],
+      "quaternion_wxyz": [
+        0.7141045157896764,
+        0.7000367229657808,
+        -0.0012897728719936804,
+        0.0012897728719936993
+      ]
+    },
+    "scale": [
+      0.105,
+      0.105,
+      0.105
+    ]
+  },
+  "point_cloud": {
+    "num_points": 8192,
+    "object_only": true,
+    "seed": 4,
+    "source": "complete_mesh"
+  },
+  "scene": {
+    "contact_profile": "dexgraspbench",
+    "gravity_mode": "object_only",
+    "initial_robot_state": {
+      "left_J1": 0.0,
+      "left_J2": 0.5235987755982988,
+      "left_J3": -0.5235987755982988,
+      "left_J4": 0.0,
+      "left_J5": 1.0471975511965976,
+      "left_J6": 0.0,
+      "left_index_DIP": 0.0001,
+      "left_index_MCP_AA": 0.0,
+      "left_index_MCP_FE": 0.0,
+      "left_index_PIP": 0.0001,
+      "left_middle_DIP": 0.0001,
+      "left_middle_MCP_AA": 0.0,
+      "left_middle_MCP_FE": 0.0,
+      "left_middle_PIP": 0.0001,
+      "left_pinky_CMC": 0.0001,
+      "left_pinky_DIP": 0.0001,
+      "left_pinky_MCP_AA": 0.0,
+      "left_pinky_MCP_FE": 0.0,
+      "left_pinky_PIP": 0.0001,
+      "left_ring_DIP": 0.0001,
+      "left_ring_MCP_AA": 0.0,
+      "left_ring_MCP_FE": 0.0,
+      "left_ring_PIP": 0.0001,
+      "left_thumb_CMC_AA": 0.0,
+      "left_thumb_CMC_FE": 0.0,
+      "left_thumb_IP": 0.0001,
+      "left_thumb_MCP_AA": 0.0,
+      "left_thumb_MCP_FE": 0.0,
+      "right_J1": -1.5707963267948966,
+      "right_J2": -0.5235987755982988,
+      "right_J3": 3.6651914291880923,
+      "right_J4": 0.0,
+      "right_J5": -1.0471975511965976,
+      "right_J6": 0.0,
+      "right_index_DIP": 0.0001,
+      "right_index_MCP_AA": 0.0,
+      "right_index_MCP_FE": 0.0,
+      "right_index_PIP": 0.0001,
+      "right_middle_DIP": 0.0001,
+      "right_middle_MCP_AA": 0.0,
+      "right_middle_MCP_FE": 0.0,
+      "right_middle_PIP": 0.0001,
+      "right_pinky_CMC": 0.0001,
+      "right_pinky_DIP": 0.0001,
+      "right_pinky_MCP_AA": 0.0,
+      "right_pinky_MCP_FE": 0.0,
+      "right_pinky_PIP": 0.0001,
+      "right_ring_DIP": 0.0001,
+      "right_ring_MCP_AA": 0.0,
+      "right_ring_MCP_FE": 0.0,
+      "right_ring_PIP": 0.0001,
+      "right_thumb_CMC_AA": 0.0,
+      "right_thumb_CMC_FE": 0.0,
+      "right_thumb_IP": 0.0001,
+      "right_thumb_MCP_AA": 0.0,
+      "right_thumb_MCP_FE": 0.0
+    },
+    "robot_snapshot": "@run/robot",
+    "settling": {
+      "orientation_span_deg": 2.0,
+      "position_span_m": 0.003,
+      "timeout_s": 10.0,
+      "window_s": 0.5
+    },
+    "table": {
+      "assumptions": "Explicit 1.2 x 1.4 m laboratory footprint assumption; physical boundaries unmeasured. Top follows current dual pipeline plane, preserving its acceptance status.",
+      "center_xy_m": [
+        0.35,
+        -0.4
+      ],
+      "half_extents_xy_m": [
+        0.6,
+        0.7
+      ],
+      "thickness_m": 0.04
+    },
+    "table_plane": {
+      "normal_xyz": [
+        -0.0036478420138288514,
+        0.01989384597053863,
+        0.9997954431488187
+      ],
+      "d": 0.13042859548391367,
+      "frame_id": "world",
+      "unit": "m"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "base_config": "@run/effective_config.yaml",
+  "load_feedback": {
+    "ramp_s": 2.5
+  }
+}

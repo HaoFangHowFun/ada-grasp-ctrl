@@ -1,0 +1,13 @@
+{
+  "trimesh_version": "4.11.5",
+  "dae_to_stl": {
+    "meshes/m000_base.dae": "meshes/m000_base.stl",
+    "meshes/m002_j1.dae": "meshes/m002_j1.stl",
+    "meshes/m004_j2.dae": "meshes/m004_j2.stl",
+    "meshes/m006_j3.dae": "meshes/m006_j3.stl",
+    "meshes/m008_j4.dae": "meshes/m008_j4.stl",
+    "meshes/m010_j5.dae": "meshes/m010_j5.stl",
+    "meshes/m012_j6.dae": "meshes/m012_j6.stl"
+  },
+  "limitations": "DAE geometry and node transforms retained; textures/materials are not retained in STL. MuJoCo uses convex hulls for mesh collision; no decomposition or exclusions added."
+}
