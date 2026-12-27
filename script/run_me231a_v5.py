@@ -16,6 +16,7 @@ import yaml
 from ada_grasp_ctrl.experiments.simulated_object_cloud import ObjectScene
 from ada_grasp_ctrl.grasp_selection.adapters.dexlearn import file_hash, read_json
 from ada_grasp_ctrl.grasp_selection.types import jsonable
+from ada_grasp_ctrl.pipeline.mpc_episode import DEFAULT_LIFT_POSTURE_GROUP
 from ada_grasp_ctrl.pipeline.placement_schedule import planned_stage
 from ada_grasp_ctrl.pipeline.simulation_executor import SimulationExecutor
 from ada_grasp_ctrl.pipeline.simulation_plan import verify_plan
@@ -108,7 +109,9 @@ def restore(source, dest):
     return scene
 
 
-def trial(path, digest, dest, method, mass, *, adaptive_profile: str | None = None):
+def trial(
+    path, digest, dest, method, mass, *, adaptive_profile: str | None = None, lift_posture_group: str | None = None
+):
     if file_hash(path) != digest:
         raise ValueError("Frozen plan hash mismatch")
     plan = read_json(path)
@@ -129,6 +132,8 @@ def trial(path, digest, dest, method, mass, *, adaptive_profile: str | None = No
     )
     if method == "load_adaptive" and adaptive_profile is not None:
         config["mpc"]["adaptive_profile"] = adaptive_profile
+    if method == "load_adaptive" and lift_posture_group is not None:
+        config["mpc"]["lift_posture_group"] = lift_posture_group
     executor = SimulationExecutor(scene, plan, config, dest)
     obj = sim.model.body("object").id
     unit = sim.model.body_inertia[obj] / sim.model.body_mass[obj]
@@ -165,20 +170,28 @@ def trial(path, digest, dest, method, mass, *, adaptive_profile: str | None = No
     )
 
 
-def batch(root, group, plans, masses, workers, *, adaptive_profile: str | None = None):
+def batch(
+    root, group, plans, masses, workers, *, adaptive_profile: str | None = None, lift_posture_group: str | None = None
+):
     def execute(job):
         name, mass, method = job
         path = root / "plans" / (name + ".json")
         dest = root / group / name / f"{method}_{mass}"
         profile = adaptive_profile if method == "load_adaptive" else None
+        posture = lift_posture_group if method == "load_adaptive" and profile != "legacy" else None
         done = dest / "done.json"
         if done.exists():
             record = read_json(done)
             assert (record["plan_sha256"], record["mass_g"], record["method"]) == (plans[name], mass, method)
             if method == "load_adaptive":
-                saved = read_json(dest / "case.json")["settings"].get("adaptive_profile", "legacy")
-                if saved != (profile or "WR-REF-NATIVE"):
+                saved = read_json(dest / "case.json")["settings"]
+                if saved.get("adaptive_profile", "legacy") != (profile or "WR-REF-NATIVE"):
                     raise ValueError(f"Cannot resume {dest} with a different adaptive profile")
+                # Before Group E became the default, unlabelled native trials used Group A.
+                if profile != "legacy" and saved.get("lift_posture_group", "A") != (
+                    posture or DEFAULT_LIFT_POSTURE_GROUP
+                ):
+                    raise ValueError(f"Cannot resume {dest} with a different Lift posture group")
             return True
         if dest.exists():
             import time
@@ -198,6 +211,7 @@ def batch(root, group, plans, masses, workers, *, adaptive_profile: str | None =
                     method,
                     str(mass),
                     *(["--adaptive-profile", profile] if profile else []),
+                    *(["--lift-posture-group", posture] if posture else []),
                 ],
                 stdout=log,
                 stderr=subprocess.STDOUT,
@@ -464,11 +478,13 @@ def main():
     parser.add_argument("args", nargs="*")
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--adaptive-profile", choices=("legacy", "WR-REF-NATIVE"))
+    parser.add_argument("--lift-posture-group", choices=("A", "E"), help="WR-REF-NATIVE Lift only (default E)")
     a = parser.parse_args()
     root = a.root
+    policy = dict(adaptive_profile=a.adaptive_profile, lift_posture_group=a.lift_posture_group)
     if a.action == "trial":
         path, digest, dest, method, mass = a.args
-        trial(Path(path), digest, Path(dest), method, int(mass), adaptive_profile=a.adaptive_profile)
+        trial(Path(path), digest, Path(dest), method, int(mass), **policy)
     elif a.action == "smoke":
         smoke(root, a.workers)
     elif a.action == "screen":
@@ -482,14 +498,12 @@ def main():
             {key: fixtures[key] for key in order},
             [300, 500],
             a.workers,
-            adaptive_profile=a.adaptive_profile,
+            **policy,
         )
     else:
         primary = a.action == "primary"
         plans = read_json(root / ("eligible.json" if primary else "selected.json"))
-        batch(
-            root, a.action, plans, [200, 600] if primary else [400, 800], a.workers, adaptive_profile=a.adaptive_profile
-        )
+        batch(root, a.action, plans, [200, 600] if primary else [400, 800], a.workers, **policy)
 
 
 if __name__ == "__main__":

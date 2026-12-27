@@ -15,6 +15,11 @@ class ProfileTests(unittest.TestCase):
         default = settings(CONFIG, plan=PLAN)
         self.assertEqual(default, settings(CONFIG, dict(adaptive_profile="WR-REF-NATIVE"), plan=PLAN))
         self.assertEqual(default, settings(CONFIG, default, plan=PLAN))
+        self.assertEqual(default["lift_posture_group"], "E")
+        baseline = settings(CONFIG, dict(lift_posture_group="A"), plan=PLAN)
+        self.assertEqual(baseline, dict(default, lift_posture_group="A"))
+        with self.assertRaisesRegex(ValueError, "Lift posture group"):
+            settings(CONFIG, dict(lift_posture_group="F"), plan=PLAN)
         self.assertEqual(default["squeeze_strategy"], "A")
         self.assertEqual(default["squeeze_reference_ratio"], 2)
         self.assertEqual(default["target_normal_force"], 5)
@@ -24,6 +29,7 @@ class ProfileTests(unittest.TestCase):
         self.assertIn("task.control.stage2_Ks_hand_only=false", old["overrides"])
         self.assertIn("task.control.stage2_tan_force_constraint=true", old["overrides"])
         self.assertNotIn("squeeze_strategy", old)
+        self.assertNotIn("lift_posture_group", old)
         self.assertEqual(settings(CONFIG, dict(squeeze_strategy="C"), plan=PLAN)["adaptive_profile"], "legacy")
 
     def test_isolation(self) -> None:
@@ -35,6 +41,7 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(settings(CONFIG, plan=plan), settings(CONFIG))
         for cfg in (dict(CONFIG, environment="hardware"), dict(CONFIG, simplified=False)):
             self.assertNotIn("adaptive_profile", settings(cfg, plan=PLAN))
+            self.assertNotIn("lift_posture_group", settings(cfg, dict(lift_posture_group="E"), plan=PLAN))
         self.assertNotIn("adaptive_profile", settings(CONFIG, dict(enabled=False), plan=PLAN))
         c = settings(CONFIG, dict(mode="coorgrasp"), plan=PLAN)
         self.assertEqual(c["target_normal_force"], 15)

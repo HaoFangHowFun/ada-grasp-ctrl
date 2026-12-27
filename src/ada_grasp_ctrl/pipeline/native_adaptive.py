@@ -6,6 +6,7 @@ import time
 import numpy as np
 from ada_grasp_ctrl.dual_mpc.native_force import joint_solve
 from ada_grasp_ctrl.tasks.control_eval_func.episode_runner import StepControl
+from .mpc_episode import DEFAULT_LIFT_POSTURE_GROUP
 from .placement_schedule import planned_stage
 from .simulation_placement import vertical_path, VERTICAL_CLOCK
 
@@ -145,7 +146,8 @@ class Memory:
 class NativeAdaptive:
     """Share applied increments and force ramp across both grasp samplers."""
 
-    def __init__(self, goal: float = 5.0) -> None:
+    def __init__(self, goal: float = 5.0, lift_posture_group: str = DEFAULT_LIFT_POSTURE_GROUP) -> None:
+        self.lift_posture_group = lift_posture_group
         self.ramp = State(goal=goal)
         self.memory = Memory(goal)
         self.last_qd = None
@@ -233,7 +235,14 @@ class NativeAdaptive:
             if info["stage"] == 2:
                 ref = ref.copy()
                 ref[:6] = qd[:6]
-            result, audit = joint_solve(ctrl, qd, q, contacts, com, ref, current, previous, phase, floor, options)
+            measured_entry = None
+            if phase == "lift" and self.lift_posture_group == "E":
+                measured_entry = ep.hand_posture_reference
+                if measured_entry is None:
+                    raise ValueError("Group E requires the measured Lift-entry posture")
+            result, audit = joint_solve(
+                ctrl, qd, q, contacts, com, ref, current, previous, phase, floor, options, measured_entry=measured_entry
+            )
             info.update(audit)
         solver = ctrl.r_data["solver_diagnostics"][-1]
         info.update(

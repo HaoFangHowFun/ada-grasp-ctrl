@@ -8,6 +8,8 @@ import numpy as np
 from ada_grasp_ctrl.experiments.right_ros_contract import side_names
 from ada_grasp_ctrl.ros_execution.shared_packet import stage_reference
 
+DEFAULT_LIFT_POSTURE_GROUP = "E"
+
 
 def scheduled_stage(phase: str) -> int | None:
     """Map the existing carry/place schedule to isolated controller stages."""
@@ -104,7 +106,10 @@ def settings(config: dict, override: dict | None = None, *, plan: dict | None = 
                 policy["adaptive_profile"] = profile
                 native = profile == "WR-REF-NATIVE"
                 if native:
-                    policy.update(squeeze_strategy="A", squeeze_reference_ratio=2.0)
+                    group = values.get("lift_posture_group", DEFAULT_LIFT_POSTURE_GROUP)
+                    if group not in ("A", "E"):
+                        raise ValueError(f"Unknown Lift posture group: {group}")
+                    policy.update(squeeze_strategy="A", squeeze_reference_ratio=2.0, lift_posture_group=group)
             overrides.extend(
                 [
                     "task.control.solver_failure_policy=hold_current",
@@ -226,7 +231,9 @@ class Episode:
             if requested.get("adaptive_profile") == "WR-REF-NATIVE" and plan.get("workflow") == "me231a_grasp":
                 from .native_adaptive import NativeAdaptive
 
-                self.native = NativeAdaptive(requested["target_normal_force"])
+                self.native = NativeAdaptive(
+                    requested["target_normal_force"], requested.get("lift_posture_group", DEFAULT_LIFT_POSTURE_GROUP)
+                )
             else:
                 self.runner.grasp_ctrl.contact_establishment_only = True
         self.controller = Controller("ours")
@@ -346,11 +353,17 @@ class Episode:
             self.completed = not self.full_placement
             self.previous_command = commanded.copy()
             if self.full_placement and not hardware:
-                mapping = self.runner.robot_adaptor.doa2dof_matrix[self.runner.robot.arm.n_dof :, :]
-                self.hand_posture_reference = (mapping @ commanded).copy()
+                arm = self.runner.robot.arm.n_dof
+                actual = getattr(self, "native", None) is not None and self.native.lift_posture_group == "E"
+                # Capture at the Squeeze handoff, before the first Lift interpolation.
+                if actual:
+                    self.hand_posture_reference = measured[arm:].copy()
+                else:
+                    mapping = self.runner.robot_adaptor.doa2dof_matrix[arm:, :]
+                    self.hand_posture_reference = (mapping @ commanded).copy()
                 self.hand_posture_reference.setflags(write=False)
                 self.info["hand_posture_capture"] = dict(
-                    source="last_applied_actuator_target",
+                    source="measured_lift_entry" if actual else "last_applied_actuator_target",
                     time_s=now,
                     reference=self.hand_posture_reference.tolist(),
                 )

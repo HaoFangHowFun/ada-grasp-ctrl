@@ -17,6 +17,8 @@ def joint_solve(
     phase: str,
     floor: float,
     options: dict,
+    *,
+    measured_entry: np.ndarray | None = None,
 ) -> tuple:
     """Use contact-centred N cm in S2 and a transported COM map in carry."""
     carry = phase in ("lift", "hold")
@@ -53,7 +55,17 @@ def joint_solve(
     R = np.diag(np.where(mask, 100.0, 1.0))
     Q = np.eye(n)
     Q[:6, :6] = J.T @ (pose[:, None] * J)
-    Q[6:, 6:] = np.diag((~mask[6:]) * (0.01 if carry else 1.0))
+    command_weights = (~mask[6:]) * (0.01 if carry else 1.0)
+    Q[6:, 6:] = np.diag(command_weights)
+    actual = phase == "lift" and measured_entry is not None
+    if actual:
+        # Ks freezes both Jacobians. Contact loads oppose the command at the
+        # measured pose (jaco_hf), while the increment mask still uses J(qd).
+        hand_jacobian = np.vstack([c["jaco_hf"] for c in contacts]) if k else np.empty((0, n - 6))
+        compliance = ctrl.Kp_inv[6:, 6:] @ hand_jacobian.T
+        weights = np.full(n - 6, 100.0)
+    else:
+        weights = command_weights
     jn = model.contact_jacobian[::3, 6:].copy()
     e = qd - ref
     wf = float(carry)
@@ -113,16 +125,34 @@ def joint_solve(
         r[::3] = 0.0
         return u, h, r, max(0.0, floor - h[::3].sum())
 
+    def predict(u: np.ndarray, h: np.ndarray) -> np.ndarray:
+        # The native Sharpa hand has one position actuator per joint.
+        return q[6:] + u[6:] - compliance @ (h - f)
+
     def obj(x: np.ndarray) -> float:
         u, h, r, d = split(x)
         a, v = e + u, u - previous
-        return float(a @ Q @ a + u @ R @ u + 10 * (v @ v) + h @ H @ h + 0.1 * (r @ r) + wf * d * d)
+        cost = a @ Q @ a + u @ R @ u + 10 * (v @ v) + h @ H @ h + 0.1 * (r @ r) + wf * d * d
+        if actual:
+            error = predict(u, h) - measured_entry
+            # Match the validated ablation's evaluation order. Removing the
+            # command block before summation changes SLSQP rounding and can
+            # shift later contact transitions in closed-loop simulation.
+            cost -= command_weights @ (a[6:] ** 2)
+            cost += weights @ (error * error)
+        return float(cost)
 
     def jac(x: np.ndarray) -> np.ndarray:
         u, h, r, d = split(x)
         gh = 2 * (H @ h) + 0.2 * r
         gh[::3] -= 2 * wf * d
-        return np.concatenate([2 * (Q @ (e + u) + R @ u) + 20 * (u - previous) - 0.2 * (B.T @ r), gh])
+        gu = 2 * (Q @ (e + u) + R @ u) + 20 * (u - previous) - 0.2 * (B.T @ r)
+        if actual:
+            gradient = 2 * weights * (predict(u, h) - measured_entry)
+            gu[6:] -= 2 * command_weights * (e[6:] + u[6:])
+            gu[6:] += gradient
+            gh -= compliance.T @ gradient
+        return np.concatenate([gu, gh])
 
     result = ctrl._solve_control_problem(
         solver_name="load_adaptive",
@@ -139,7 +169,7 @@ def joint_solve(
         print_details=False,
     )
     valid = ctrl.r_data["solver_diagnostics"][-1]["accepted"] and contacts
-    return result, dict(
+    audit = dict(
         fmin=floor,
         measured=f,
         predicted_wrench=G @ result["cf"] if valid else None,
@@ -147,6 +177,16 @@ def joint_solve(
         W=W,
         B_arm_norm=np.linalg.norm(B[:, :6]),
         velocity_weights=np.diag(R),
-        position_weights=np.diag(Q),
+        position_weights=np.r_[np.diag(Q)[:6], weights],
         grip_weight=wf,
     )
+    if phase == "lift":
+        audit.update(
+            lift_posture_group="E" if actual else "A",
+            hand_posture_reference=measured_entry if actual else ref[6:],
+            posture_contact_mask=not actual,
+        )
+        if actual and valid:
+            predicted = predict(result["dq_a"], np.asarray(result["cf"]).ravel())
+            audit.update(predicted_actual=predicted, posture_cost=float(weights @ ((predicted - measured_entry) ** 2)))
+    return result, audit

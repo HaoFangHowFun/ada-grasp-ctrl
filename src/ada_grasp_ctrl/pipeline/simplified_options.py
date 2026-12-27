@@ -13,6 +13,11 @@ def add_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--adaptive-profile", choices=("legacy", "WR-REF-NATIVE"), help="Single-arm simulated grasp through Hold only"
     )
+    parser.add_argument(
+        "--lift-posture-group",
+        choices=("A", "E"),
+        help="Simulated WR-REF-NATIVE Lift: E (default) tracks measured posture, A tracks masked commands",
+    )
     parser.add_argument("--me231a", action="store_true", help="Vertical 100 mm lift, 2 s hold and supported descent")
     parser.add_argument("--v3", action="store_true", help="ME231A adaptive release grip tracking")
     parser.add_argument("--grip-weight", type=float, default=0.002, help="Predicted grip tracking weight in Release 1")
@@ -71,6 +76,8 @@ def configure(config: dict, args: argparse.Namespace, environment: str) -> None:
     mpc = config.setdefault("mpc", {})
     if getattr(args, "adaptive_profile", None):
         mpc["adaptive_profile"] = args.adaptive_profile
+    if getattr(args, "lift_posture_group", None):
+        mpc["lift_posture_group"] = args.lift_posture_group
     if args.mpc_mode:
         mpc["enabled"] = True
         mpc["mode"] = args.mpc_mode
