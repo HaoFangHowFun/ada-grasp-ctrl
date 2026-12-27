@@ -170,13 +170,25 @@ for frame diagnostics. Default MuJoCo parent/weld contact filtering remains; no 
 or colliders were added/removed. In particular, the existing right pipeline's base/J1 exclusion is
 not imported into this independent model.
 
-Numerical actuation reuses existing conventions: arm kp/kv = 100/10, hand kp/kv = 7.5/0, with source
-effort bounds. Hand damping 0.05 and armature 1e-5 follow
-`HUGS-DexGraspBench/assets/hand/sharpa_wave/right.xml`; these are numerical settings, not identified
-hardware parameters. Both hands use those settings with their own actual geometry. Without these
-existing joint dynamics, the raw hand URDF's tiny inertias caused large short-step oscillations.
-The new scene uses a 2 ms timestep and `implicitfast`. Gains are provisional; sustained control and
-grasp performance are not validated. MuJoCo soft limits can be slightly exceeded during physics.
+## CRX simulation defaults
+
+Both arms use the same [position servo gains](../src/ada_grasp_ctrl/config/experiments/crx_simulation.yaml)
+in J1–J6 order. MuJoCo calls the derivative gain `kv`.
+
+| Gain | J1 | J2 | J3 | J4 | J5 | J6 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Kp | 500 | 500 | 500 | 1000 | 1000 | 200 |
+| Kd | 75 | 75 | 70 | 60 | 60 | 26.8328 |
+
+`DualArmSimulation` applies these gains to a private scene specification before compilation.
+At initialization, MPC reads the active arm's compiled gains by actuator name. All six Kp values
+fit the existing range of 0–1000. The hardware MPC worker continues to use the original shared model.
+The default grasp simulation uses the `dexgraspbench` profile at **4 ms** (250 Hz) with `implicitfast`.
+The standalone Phase 1 preview and legacy `source` profile retain their 2 ms timestep.
+
+Both hands retain Kp 7.5, Kd 0, passive damping 0.05 and armature 1e-5, following
+`HUGS-DexGraspBench/assets/hand/sharpa_wave/right.xml`. All actuators retain their URDF effort
+bounds. MuJoCo soft position limits can be slightly exceeded during physics.
 
 The zero pose has natural palm/thumb contacts (~2.17 mm penetration) and tiny base/J1 touching
 contacts. These remain visible in diagnostics. Static checking proves nothing about intervening

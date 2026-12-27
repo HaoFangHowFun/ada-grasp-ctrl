@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from importlib.resources import files
+
 import mujoco
 import numpy as np
+import yaml
 
 from .model import DualArmModel, side_slice
 
@@ -29,7 +32,15 @@ class DualArmSimulation:
         table_bodies: tuple[str, ...] = ("calibration_table_surface",),
     ) -> None:
         self.robot = robot
-        self.model = robot.mj_model if scene_spec is None else scene_spec.compile()
+        # The hardware MPC worker reads robot.mj_model directly. Tune only the simulation copy.
+        spec = (robot.spec if scene_spec is None else scene_spec).copy()
+        config = files("ada_grasp_ctrl.config").joinpath("experiments/crx_simulation.yaml")
+        defaults = yaml.safe_load(config.read_text(encoding="utf-8"))
+        for side in ("left", "right"):
+            names = robot.joint_names[side_slice(side, arm_only=True)]
+            for name, kp, kd in zip(names, defaults["arm_kp"], defaults["arm_kd"], strict=True):
+                spec.actuator(f"{name}_position").set_to_position(kp=kp, kv=kd)
+        self.model = spec.compile()
         self.mapping = robot.mapping_for(self.model)
         self.qpos = np.array([self.mapping[n]["qpos"] for n in robot.joint_names])
         self.qvel = np.array([self.mapping[n]["qvel"] for n in robot.joint_names])

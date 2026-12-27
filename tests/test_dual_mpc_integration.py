@@ -279,6 +279,40 @@ class RealEpisodeContracts(unittest.TestCase):
         cls.robot = DualArmModel.load(snapshot)
         cls.scene = SimpleNamespace(robot=cls.robot, sim=SimpleNamespace(model=cls.robot.mj_model))
 
+    def test_simulated_crx_gains_reach_mpc_without_changing_shared_model(self) -> None:
+        from ada_grasp_ctrl.experiments.sharpa_contact_profile import (
+            BENCH_FRICTION,
+            BENCH_PROFILE,
+            apply_contact_profile,
+        )
+        from ada_grasp_ctrl.robot_environment import DualArmSimulation
+        from ada_grasp_ctrl.robot_environment.model import side_slice
+
+        kp = np.array([500, 500, 500, 1000, 1000, 200] + [7.5] * 22)
+        kd = np.array([75, 75, 70, 60, 60, 26.8328] + [0] * 22)
+        base = self.robot.mj_model
+        spec = self.robot.spec.copy()
+        apply_contact_profile(spec, BENCH_PROFILE, np.array(BENCH_FRICTION))
+        sim = DualArmSimulation(self.robot, scene_spec=spec)
+        scene = SimpleNamespace(robot=self.robot, sim=sim)
+        self.assertEqual(sim.model.opt.timestep, 0.004)
+        for side in ("left", "right"):
+            with self.subTest(side=side):
+                ids = sim.actuators[side_slice(side)]
+                np.testing.assert_array_equal(sim.model.actuator_gainprm[ids, 0], kp)
+                np.testing.assert_array_equal(sim.model.actuator_biasprm[ids, 1], -kp)
+                np.testing.assert_array_equal(sim.model.actuator_biasprm[ids, 2], -kd)
+                np.testing.assert_array_equal(sim.model.actuator_forcerange[ids], base.actuator_forcerange[ids])
+                np.testing.assert_array_equal(base.actuator_gainprm[ids[:6], 0], 100)
+                np.testing.assert_array_equal(base.actuator_biasprm[ids[:6], 2], -10)
+                episode = Episode(
+                    scene, timed((side,)), settings({}, {"enabled": True}), self.robot.home_configuration()
+                )
+                ctrl = episode.runner.grasp_ctrl
+                np.testing.assert_array_equal(ctrl.robot.doa_kp, kp)
+                np.testing.assert_array_equal(ctrl.Kp, np.diag(kp))
+                np.testing.assert_allclose(ctrl.Kp_inv, np.diag(1 / kp), rtol=1e-12, atol=1e-12)
+
     def test_six_modes_actual_side_names_and_one_native_episode(self):
         from ada_grasp_ctrl.robot_environment.model import side_slice
         from ada_grasp_ctrl.dual_mpc import Controller

@@ -237,7 +237,8 @@ The existing adjacent base/J1 exclusions are unchanged. No collision geom is glo
 
 ## Execution, replay and outcomes
 
-`dual_arm_grasp_episode.execute` keeps Phase 1 source gains and the 2 ms implicitfast timestep.
+`dual_arm_grasp_episode.execute` uses the [per-joint CRX simulation gains](dual-arm-environment.md#crx-simulation-defaults).
+The default grasp profile uses 4 ms physics. The legacy source profile retains 2 ms physics.
 It sends only the selected side's 28-joint targets, retaining the passive side's prior command.
 The explicit experimental `arm_bias_compensation` option supplies model-based feedforward to both
 arms for gravity holding. Combined actuator/applied arm torque is bounded by source effort at each
