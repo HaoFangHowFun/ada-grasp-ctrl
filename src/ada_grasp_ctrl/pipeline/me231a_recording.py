@@ -102,7 +102,17 @@ class Recording:
             from .me231a_v6 import capture
 
             self.rows[-1].update(capture(trial, info if phase == "release_1" else {}))
-        if e.plan.get("workflow") == "me231a_grasp":
+        if e.mpc_settings.get("adaptive_placement"):
+            solver = info.get("solver", {})
+            self.rows[-1].update(
+                grip_target=info.get(
+                    "grip_target", info.get("fmin", info.get("desired_sum_force", info.get("desired", target)))
+                ),
+                slip_n=info.get("slip_n", 0.0),
+                sliding=any(track.fired for track in trial.tracks),
+                solver_status=solver.get("decision", "inactive"),
+            )
+        if e.plan.get("workflow") == "me231a_grasp" or e.mpc_settings.get("adaptive_placement"):
             contacts = sum(
                 {s.body_labels[int(i)] for i in s.model.geom_bodyid[c.geom]} == {"object", "table"} for c in d.contact
             )
@@ -138,6 +148,8 @@ class Recording:
         if outcome == "completed" and np.any(np.isin(frames["phase"], ["lift", "hold"]) & (frames["grip"] == 0)):
             outcome = "grasp_lost"
         version = "v4 " + t.meta["v4"] if "v4" in t.meta else "v3" if e.config.get("me231a_v3") else "Original"
+        if e.mpc_settings.get("adaptive_placement"):
+            version = "Adaptive Placement · Round 1"
         if e.plan.get("workflow") == "me231a_grasp":
             version = "v5 " + e.plan["fixture"]
         if "v6" in t.meta:

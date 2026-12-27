@@ -32,6 +32,16 @@ class ProfileTests(unittest.TestCase):
         self.assertNotIn("lift_posture_group", old)
         self.assertEqual(settings(CONFIG, dict(squeeze_strategy="C"), plan=PLAN)["adaptive_profile"], "legacy")
 
+    def test_placement_opt_in(self) -> None:
+        plan = dict(PLAN, workflow="grasp_to_place", me231a=True)
+        config = dict(CONFIG, v4_row="B1")
+        self.assertNotIn("adaptive_profile", settings(config, plan=plan))
+        new = settings(config, {"adaptive_placement": True}, plan=plan)
+        self.assertEqual(new, dict(settings(CONFIG, plan=PLAN), adaptive_placement=True))
+        for key, value in (("environment", "hardware"), ("active_arms", ["left", "right"]), ("me231a", False)):
+            other = dict(plan, **{key: value})
+            self.assertNotIn("adaptive_placement", settings(config, {"adaptive_placement": True}, plan=other))
+
     def test_isolation(self) -> None:
         for plan in (
             dict(PLAN, active_arms=["left", "right"]),

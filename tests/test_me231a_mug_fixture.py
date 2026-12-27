@@ -43,6 +43,20 @@ class MugFixtureTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Stale reviewed source"):
                 verify_plan(plan)
 
+    def test_current_index_preserves_original_builder_reference(self) -> None:
+        old = json.loads(
+            mug.checked(
+                mug.INDEX.with_name("manifest.json"), "ad24f50137a8c0a44a94249a551d1dfa7eebd0309394f99e0610fbd5737d439c"
+            )
+        )
+        current = json.loads(mug.checked(mug.INDEX, mug.PIN))
+        source = next(row for row in current["files"] if row["path"].endswith("/simulated_object_cloud.py"))
+        source["sha256"] = source.pop("original_sha256")
+        self.assertEqual(current, old)
+        scene = json.loads((mug.INDEX.parent / "source/scene_config.yaml").read_text())
+        self.assertNotIn("table_support", scene["object"]["physics"])
+        self.assertEqual(list(mug.CASES), ["position", "coorgrasp", "b1_video", "b1_report"])
+
     def test_digest_rejects_changed_input(self) -> None:
         with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
             mug.checked(mug.INDEX, "0" * 64)

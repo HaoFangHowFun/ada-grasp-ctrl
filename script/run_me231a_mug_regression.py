@@ -10,8 +10,8 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-INDEX = ROOT / "examples/fixtures/me231a_mug_10deg/manifest.json"
-PIN = "ad24f50137a8c0a44a94249a551d1dfa7eebd0309394f99e0610fbd5737d439c"
+INDEX = ROOT / "examples/fixtures/me231a_mug_10deg/manifest-main.json"
+PIN = "6def08d7ea2e91bbbd30c6dd3dacd8c16861af6c8bde74d051ff74690163717f"
 PLAN = "simulation_plan.json"
 B1 = [
     "--mpc",
@@ -92,7 +92,7 @@ def prepare(destination: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prepare-only", action="store_true", help="Verify and materialize inputs without simulation")
-    parser.add_argument("--case", choices=CASES, help="Run just one case (default: all four)")
+    parser.add_argument("--case", choices=[*CASES, "adaptive_placement"], help="Run just one case (default: all four)")
     args = parser.parse_args()
     output = ROOT / "output/me231a_mug"
     output.mkdir(parents=True, exist_ok=True)
@@ -122,7 +122,8 @@ def main() -> int:
         str(inputs / PLAN),
     ]
     results = {}
-    for name, options in CASES.items():
+    cases = {"adaptive_placement": B1 + ["--adaptive-placement"]} if args.case == "adaptive_placement" else CASES
+    for name, options in cases.items():
         if args.case and name != args.case:
             continue
         command = [

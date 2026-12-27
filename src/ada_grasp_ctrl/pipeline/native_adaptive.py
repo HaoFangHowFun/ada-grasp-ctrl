@@ -1,4 +1,4 @@
-"""Single-arm grasp-only WR-REF-NATIVE feedback and accepted-command handoff."""
+"""Single-arm simulated WR-REF-NATIVE feedback and accepted-command handoff."""
 
 from collections import deque
 from dataclasses import dataclass
@@ -157,8 +157,10 @@ class NativeAdaptive:
         side = executor.mpc.side
         q = executor.sim.targets.copy()
         path = vertical_path(executor.sim.robot, side, q, False, executor.cancel.is_set, lift_only=True)
-        for stage in executor.plan["schedule"]["stages"][-2:]:
+        for stage in executor.plan["schedule"]["stages"]:
             phase = stage["phase"]
+            if phase not in ("lift", "hold"):
+                continue
             stage.update(
                 planned_stage(
                     side,
@@ -236,7 +238,7 @@ class NativeAdaptive:
                 ref = ref.copy()
                 ref[:6] = qd[:6]
             measured_entry = None
-            if phase == "lift" and self.lift_posture_group == "E":
+            if phase in ("lift", "place") and self.lift_posture_group == "E":
                 measured_entry = ep.hand_posture_reference
                 if measured_entry is None:
                     raise ValueError("Group E requires the measured Lift-entry posture")
@@ -254,3 +256,40 @@ class NativeAdaptive:
             t_ctrl_opt=time.monotonic() - start,
         )
         return result["q_a"], info
+
+
+def descent_from_hold(robot: object, side: str, command: np.ndarray, reviewed: dict) -> dict:
+    """Join the applied Hold command to the reviewed tilted endpoint on the original clock.
+
+    Preserve vertical speed until the endpoint. Blend the transverse and rotational
+    offset away over the original two-second roll, without moving below the goal.
+    """
+    from scipy.spatial.transform import Rotation
+    from ada_grasp_ctrl.robot_environment.model import side_slice
+
+    arm = side_slice(side, arm_only=True)
+    q = command.copy()
+    start = robot.fk(q, side)
+    goal = q.copy()
+    goal[arm] = reviewed["arms"][side]["positions_rad"][:6]
+    end = robot.fk(goal, side)
+    turn = Rotation.from_matrix(end[:3, :3] @ start[:3, :3].T).as_rotvec()
+    path = [q]
+    elapsed = 0.0
+    for dt in reviewed["segment_durations_s"]:
+        elapsed += dt
+        fraction = min(elapsed / 2.0, 1.0)
+        target = start.copy()
+        target[:2, 3] += fraction * (end[:2, 3] - start[:2, 3])
+        target[2, 3] = max(end[2, 3], start[2, 3] - 0.02 * elapsed)
+        target[:3, :3] = Rotation.from_rotvec(fraction * turn).as_matrix() @ start[:3, :3]
+        if fraction == 1 and target[2, 3] == end[2, 3]:
+            q = goal.copy()
+        else:
+            q, report = robot.solve_arm_ik(q, side, target)
+            if not report["accepted"]:
+                raise ValueError(f"Adaptive descent IK failed at {elapsed:.3f} s: {report}")
+        path.append(q)
+    return planned_stage(
+        side, "place", path, reviewed["stage_start_time"], continuous_motion=True, fixed_duration=reviewed["duration_s"]
+    )

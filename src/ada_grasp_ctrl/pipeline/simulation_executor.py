@@ -612,6 +612,12 @@ class SimulationExecutor:
                                 row[side][6:] = self.mpc_held.tolist()
                             for key in ("positions_rad", "start_positions_rad"):
                                 stage["arms"][side][key][6:] = self.mpc_held.tolist()
+                        if stage["phase"] == "place" and self.mpc_settings.get("adaptive_placement"):
+                            from .native_adaptive import descent_from_hold
+
+                            stage = descent_from_hold(self.sim.robot, side, self.sim.targets, stage)
+                            self.trial.meta["descent_reference"] = stage
+                            self.mpc_next = float(self.sim.data.time)
                         if stage["phase"] == "release_1" and self.mpc_running and "v6" not in self.trial.options:
                             self.mpc_next = float(self.sim.data.time)
                     elif self.mpc_info["active"] and not generated_tail:

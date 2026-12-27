@@ -69,6 +69,7 @@ def main() -> None:
     from ada_grasp_ctrl.pipeline.me231a_v6 import ROWS
 
     parser.add_argument("--v6-row", choices=ROWS, help="Matched alignment before unloading")
+    parser.add_argument("--adaptive-placement", action="store_true", help="Native carry through descent, B1 release")
     add_options(parser)
     args = parser.parse_args()
     if args.v6_row and not (
@@ -120,6 +121,10 @@ def main() -> None:
         config = configuration(args.config)
         effective = Path(args.config).resolve()
     configure(config, args, "simulation")
+    if args.adaptive_placement:
+        if not (args.me231a and args.simplified and args.v4_row == "B1"):
+            parser.error("Adaptive placement requires the simplified ME231A B1 simulation")
+        config["mpc"].update(adaptive_placement=True, adaptive_profile="WR-REF-NATIVE", lift_posture_group="E")
     config["record_me231a"] = bool(config.get("me231a"))
     if args.pinky_deg and not (args.simplified and args.me231a and args.v3):
         raise ValueError("Simulation range test requires --simplified --me231a --v3")
@@ -261,6 +266,8 @@ def main() -> None:
         if force is not None:
             overrides["target_normal_force"] = force
         executor = SimulationExecutor(scene, plan, config, output, mpc_settings=overrides)
+        if args.adaptive_placement and not executor.mpc_settings.get("adaptive_placement"):
+            raise RuntimeError("Reviewed plan did not select native Adaptive Placement")
         if args.simplified and executor.mpc_info != case["dispatch"][str(args.mpc)]:
             raise RuntimeError("Controller dispatch differs from the replay request")
         if executor.trial:

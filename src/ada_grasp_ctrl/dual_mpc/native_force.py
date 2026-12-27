@@ -21,7 +21,8 @@ def joint_solve(
     measured_entry: np.ndarray | None = None,
 ) -> tuple:
     """Use contact-centred N cm in S2 and a transported COM map in carry."""
-    carry = phase in ("lift", "hold")
+    carry = phase in ("lift", "hold", "place")
+    vertical = phase in ("lift", "place")
     stage = 3 if carry else 2
     model = ctrl._prepare_control_problem(
         stage=stage,
@@ -57,7 +58,7 @@ def joint_solve(
     Q[:6, :6] = J.T @ (pose[:, None] * J)
     command_weights = (~mask[6:]) * (0.01 if carry else 1.0)
     Q[6:, 6:] = np.diag(command_weights)
-    actual = phase == "lift" and measured_entry is not None
+    actual = vertical and measured_entry is not None
     if actual:
         # Ks freezes both Jacobians. Contact loads oppose the command at the
         # measured pose (jaco_hf), while the increment mask still uses J(qd).
@@ -96,7 +97,7 @@ def joint_solve(
             )
 
     dim = n + k
-    if phase == "lift":
+    if vertical:
         C = np.pad(np.delete(J, [2], axis=0), ((0, 0), (0, n - 6)))
         D = np.pad(np.vstack((J[[2]], -J[[2]])), ((0, 0), (0, n - 6)))
         cs.extend(
@@ -180,7 +181,9 @@ def joint_solve(
         position_weights=np.r_[np.diag(Q)[:6], weights],
         grip_weight=wf,
     )
-    if phase == "lift":
+    if phase == "place":
+        audit["rigid_increment"] = b
+    if vertical:
         audit.update(
             lift_posture_group="E" if actual else "A",
             hand_posture_reference=measured_entry if actual else ref[6:],

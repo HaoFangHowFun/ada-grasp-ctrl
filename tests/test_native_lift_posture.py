@@ -31,9 +31,9 @@ class NativeLiftPostureTests(unittest.TestCase):
             ep.runner.grasp_ctrl.r_data["solver_diagnostics"].append(dict(accepted=True))
             result = dict(q_a=qd, cf=np.empty(0))
             with patch("ada_grasp_ctrl.pipeline.native_adaptive.joint_solve", return_value=(result, {})) as solve:
-                for phase in ("lift", "lift", "hold"):
+                for phase in ("lift", "lift", "hold", "place"):
                     ep.native.solve(ep, qd, q, [], np.zeros(3), qd, qd, phase, 7.0, {})
-                    active = group == "E" and phase == "lift"
+                    active = group == "E" and phase in ("lift", "place")
                     self.assertIs(solve.call_args.kwargs["measured_entry"], ref if active else None)
 
     def setUp(self) -> None:
@@ -85,6 +85,21 @@ class NativeLiftPostureTests(unittest.TestCase):
         )
         return ctrl._solve_control_problem.call_args.kwargs, audit
 
+    def test_descent_matches_native_lift(self) -> None:
+        lift, _ = self.problem(self.entry)
+        descent, audit = self.problem(self.entry, phase="place")
+        self.assertEqual(audit["wrench_origin"], "COM")
+        self.assertEqual(audit["lift_posture_group"], "E")
+        self.assertEqual(audit["grip_weight"], 1.0)
+        np.testing.assert_allclose(audit["rigid_increment"][:6], self.ref[:6] - self.qd[:6])
+        np.testing.assert_array_equal(audit["rigid_increment"][6:], 0)
+        x = lift["initial_variables"]
+        self.assertEqual(lift["objective"](x), descent["objective"](x))
+        np.testing.assert_array_equal(lift["jacobian"](x), descent["jacobian"](x))
+        self.assertEqual(len(lift["constraints"]), len(descent["constraints"]))
+        for a, b in zip(lift["constraints"], descent["constraints"], strict=True):
+            np.testing.assert_array_equal(a["fun"](x), b["fun"](x))
+
     def test_full_gradient_and_only_posture_changes(self) -> None:
         for count in (0, 1, 2):
             old, a = self.problem(None, count=count)
@@ -119,3 +134,41 @@ class NativeLiftPostureTests(unittest.TestCase):
             x = baseline["initial_variables"] + 0.005
             for key in ("objective", "jacobian"):
                 np.testing.assert_array_equal(baseline[key](x), other[key](x))
+
+
+class DescentTests(unittest.TestCase):
+    def test_command_handoff_and_original_endpoint(self) -> None:
+        from ada_grasp_ctrl.pipeline.native_adaptive import descent_from_hold
+        from scipy.spatial.transform import Rotation
+
+        def fk(q, side):
+            pose = np.eye(4)
+            pose[:3, 3] = q[28:31]
+            pose[:3, :3] = Rotation.from_rotvec(q[31:34]).as_matrix()
+            return pose
+
+        def ik(q, side, target):
+            result = q.copy()
+            result[28:31] = target[:3, 3]
+            result[31:34] = Rotation.from_matrix(target[:3, :3]).as_rotvec()
+            return result, {"accepted": True}
+
+        robot = SimpleNamespace(fk=fk, solve_arm_ik=ik)
+        q = np.zeros(56)
+        q[30] = 0.21917
+        q[34:] = 0.2
+        goal = [0.003, 0.006, 0.11982, np.deg2rad(10), 0, 0]
+        original = dict(
+            arms={"right": {"positions_rad": goal + [0] * 22}},
+            segment_durations_s=[0.1] * 55,
+            stage_start_time=12.32,
+            duration_s=5.5,
+        )
+        stage = descent_from_hold(robot, "right", q, original)
+        np.testing.assert_array_equal(stage["arms"]["right"]["start_positions_rad"], q[28:])
+        path = np.array([r["right"] for r in stage["waypoints_rad"]])
+        np.testing.assert_allclose(path[:, 2], np.maximum(0.11982, 0.21917 - 0.002 * np.arange(1, 56)))
+        np.testing.assert_array_equal(path[-1, :6], goal)
+        np.testing.assert_allclose(path[19, 3], goal[3])
+        np.testing.assert_allclose(path[:, 6:], 0.2)
+        self.assertAlmostEqual(stage["duration_s"], 5.5)

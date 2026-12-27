@@ -58,3 +58,33 @@ a checkout. Do not use these templates with tools that directly load a historica
   `0d19cac602f46456b819e4b6a2c09a74982c9a3e` via the recorded dual_sharpa_wave_ros2 revision.
   See the [full license](robot/licenses/000_LICENSE), [Sharpa license](../../../assets/robot/crx5ia_sharpa_wave_left/licenses/sharpa_LICENSE.txt)
   and [notice](../../../assets/robot/crx5ia_sharpa_wave_left/licenses/sharpa_NOTICE.txt).
+
+## Adaptive Placement (simulation only)
+
+The pinned runtime index is now [manifest-main.json](manifest-main.json). The original
+[manifest.json](manifest.json) remains unchanged. The scene builder added optional can
+support geometry. This mug does not set `object.physics.table_support`. The new index
+retains the historical scene-builder hash for the reviewed references and checks the
+merged builder separately. The original four-case command still runs only those four.
+
+```bash
+python script/run_me231a_mug_regression.py --case adaptive_placement
+# Use the fresh run directory printed above, including after a motion timeout.
+run="output/me231a_mug/<run-id>/adaptive_placement"
+python script/analyze_adaptive_placement.py "$run"
+python script/replay_adaptive_placement.py "$run" --port 8091
+```
+
+WR-REF-NATIVE owns Grasp through Hold. Descent reuses the native Lift solve, measured
+Lift-entry posture, load memory, whole-hand soft floor and friction cones. The first
+reference is the applied Hold command. Over the original two-second tilt interval the
+wrist joins the reviewed horizontal position and final orientation. Z descends at
+20 mm/s up to the reviewed endpoint, then stays there for the remainder of the 5.5 s
+clock. The controller subtracts the reference increment before evaluating contact
+stiffness. Confirmed support hands off to the original B1 alignment and 1 s unloading.
+
+`trace.csv` contains per-step force and contact readings and post-step FK. Pose drift
+is relative to the last pre-Lift sample in the palm frame. The signed gap uses mug
+collision mesh vertices projected on the table normal. A missing grip target before
+MPC starts is recorded as NaN. `mpc_episode.json` gives each solve and its decision.
+Inspect `execution_report.json` for the actual outcome and stages reached.

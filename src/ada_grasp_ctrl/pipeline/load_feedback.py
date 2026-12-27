@@ -239,7 +239,7 @@ class Feedback:
         if not np.isfinite(d.qpos).all() or not np.isfinite(d.qvel).all():
             raise RuntimeError("MuJoCo produced nonfinite state")
         self.sample(phase, m.opt.timestep)
-        if self.memory is not None and phase in ("lift", "hold"):
+        if self.memory is not None and phase in ("lift", "hold", "place"):
             self.memory.sample(float(d.time), self.tracks, self.hand_load())
 
     def sample(self, phase: str, dt: float) -> None:
@@ -391,6 +391,9 @@ class Feedback:
         contacts = self.last
         mins = np.zeros(len(contacts))
         native = getattr(episode, "native", None)
+        if phase == "release_1":
+            # The original B1 solver owns alignment and unloading.
+            native = None
         if native and phase == "squeeze":
             path = episode.runner.path_squeeze
             ref = path[min(len(path) - 1, episode.index - len(episode.runner.path_approach))].copy()
@@ -486,6 +489,10 @@ class Feedback:
             from .me231a_v4 import moments
 
             details["audit"]["physical"] = moments(self, True)
+        if executor.mpc_settings.get("adaptive_placement"):
+            details["controller_path"] = "WR-REF-NATIVE" if native else "B1"
+            if phase == "place" and "descent_entry" not in self.meta:
+                self.meta["descent_entry"] = dict(command=now_q.tolist(), nominal=current.tolist(), time_s=now)
         episode.index += 1
         details.update(
             time_s=now,

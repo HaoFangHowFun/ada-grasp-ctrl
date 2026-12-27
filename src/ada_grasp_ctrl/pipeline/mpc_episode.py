@@ -88,12 +88,17 @@ def settings(config: dict, override: dict | None = None, *, plan: dict | None = 
             if "squeeze_reference_ratio" in values:
                 policy["squeeze_reference_ratio"] = float(values["squeeze_reference_ratio"])
         if mode == "load_adaptive":
-            # Only the single-arm vertical grasp workflow ends at Hold. Placement
-            # schedules and explicit historical search experiments stay isolated.
+            placement = bool(
+                values.get("adaptive_placement")
+                and plan
+                and plan.get("workflow") == "grasp_to_place"
+                and plan.get("me231a")
+                and config.get("v4_row") == "B1"
+            )
             eligible = (
                 values.get("enabled")
                 and plan is not None
-                and plan.get("workflow") == "me231a_grasp"
+                and (plan.get("workflow") == "me231a_grasp" or placement)
                 and plan.get("environment") == "simulation"
                 and len(plan.get("active_arms", ())) == 1
             )
@@ -105,6 +110,8 @@ def settings(config: dict, override: dict | None = None, *, plan: dict | None = 
                     raise ValueError(f"Unknown adaptive profile: {profile}")
                 policy["adaptive_profile"] = profile
                 native = profile == "WR-REF-NATIVE"
+                if native and placement:
+                    policy["adaptive_placement"] = True
                 if native:
                     group = values.get("lift_posture_group", DEFAULT_LIFT_POSTURE_GROUP)
                     if group not in ("A", "E"):
@@ -228,7 +235,9 @@ class Episode:
         self.runner = make_runner(robot, adaptor, approach, squeeze, overrides=overrides)
         self.native = None
         if self.info.get("controller") == "load_adaptive":
-            if requested.get("adaptive_profile") == "WR-REF-NATIVE" and plan.get("workflow") == "me231a_grasp":
+            if requested.get("adaptive_profile") == "WR-REF-NATIVE" and (
+                plan.get("workflow") == "me231a_grasp" or requested.get("adaptive_placement")
+            ):
                 from .native_adaptive import NativeAdaptive
 
                 self.native = NativeAdaptive(
