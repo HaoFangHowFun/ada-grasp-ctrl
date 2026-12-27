@@ -1,0 +1,1213 @@
+{
+  "schema_version": 1,
+  "kind": "simulation_placement_endpoint_preview",
+  "preview_only": true,
+  "execution_ready": false,
+  "hardware_ready": false,
+  "label": "Endpoint IK preview — transport path / placement stability not validated",
+  "frame_id": "world",
+  "joint_unit": "rad",
+  "target_revision": 1,
+  "target_sha256": "fc1a3473bdb410761efb5333e1978ef52a51a26554bb633f93e30fa37f47b150",
+  "source_sha256": "5fb78721ad373c3aaac1017fac30690939d4fdbfe1493c33562be48ffa432799",
+  "source_snapshot_sha256": "0e4fbec3ab9d593c5c3cdc0fdc5bd9491203451202c435a5151bbd74934e4a96",
+  "candidate_id": "right:right_full:c0263",
+  "arm": "right",
+  "active_arms": [
+    "right"
+  ],
+  "mode": "right_full",
+  "effort": 25.50803529653959,
+  "counts": {
+    "total": 10,
+    "evaluated": 10,
+    "grasp_feasible": 7,
+    "place_feasible": 7
+  },
+  "full_joint_names": [
+    "left_J1",
+    "left_J2",
+    "left_J3",
+    "left_J4",
+    "left_J5",
+    "left_J6",
+    "left_thumb_CMC_FE",
+    "left_thumb_CMC_AA",
+    "left_thumb_MCP_FE",
+    "left_thumb_MCP_AA",
+    "left_thumb_IP",
+    "left_index_MCP_FE",
+    "left_index_MCP_AA",
+    "left_index_PIP",
+    "left_index_DIP",
+    "left_middle_MCP_FE",
+    "left_middle_MCP_AA",
+    "left_middle_PIP",
+    "left_middle_DIP",
+    "left_ring_MCP_FE",
+    "left_ring_MCP_AA",
+    "left_ring_PIP",
+    "left_ring_DIP",
+    "left_pinky_CMC",
+    "left_pinky_MCP_FE",
+    "left_pinky_MCP_AA",
+    "left_pinky_PIP",
+    "left_pinky_DIP",
+    "right_J1",
+    "right_J2",
+    "right_J3",
+    "right_J4",
+    "right_J5",
+    "right_J6",
+    "right_thumb_CMC_FE",
+    "right_thumb_CMC_AA",
+    "right_thumb_MCP_FE",
+    "right_thumb_MCP_AA",
+    "right_thumb_IP",
+    "right_index_MCP_FE",
+    "right_index_MCP_AA",
+    "right_index_PIP",
+    "right_index_DIP",
+    "right_middle_MCP_FE",
+    "right_middle_MCP_AA",
+    "right_middle_PIP",
+    "right_middle_DIP",
+    "right_ring_MCP_FE",
+    "right_ring_MCP_AA",
+    "right_ring_PIP",
+    "right_ring_DIP",
+    "right_pinky_CMC",
+    "right_pinky_MCP_FE",
+    "right_pinky_MCP_AA",
+    "right_pinky_PIP",
+    "right_pinky_DIP"
+  ],
+  "grasp_q56": [
+    -8.060353670297999e-05,
+    0.5237171063030239,
+    -0.5236769638275546,
+    -2.4315519457980052e-05,
+    1.047181907904681,
+    -3.044587976195237e-07,
+    0.09336160379987622,
+    -0.1208648640591805,
+    -3.0826081570412136e-07,
+    -1.5489184940649955e-07,
+    9.997608945850036e-05,
+    1.2507577762579756e-06,
+    -8.083845839258318e-07,
+    0.0001001973997542592,
+    0.00010002704851839028,
+    1.2543204726933656e-06,
+    -8.117515814771896e-07,
+    0.00010019824037399967,
+    0.00010002722994427821,
+    1.2422099474418485e-06,
+    -8.046518139092098e-07,
+    0.00010019661345762204,
+    0.00010002706290082383,
+    9.992067447254972e-05,
+    1.2301292271022004e-06,
+    -7.974411025209952e-07,
+    0.00010019499837437212,
+    0.00010002689907376058,
+    -0.6748738772955717,
+    -0.447685833136646,
+    3.748708303089897,
+    3.0534562330741815,
+    0.666526309295636,
+    -3.5284299669783192,
+    1.3379703760147095,
+    0.03909444808959961,
+    0.027777347713708878,
+    -0.1695633828639984,
+    0.2529153823852539,
+    0.5418829917907715,
+    -0.08658073842525482,
+    0.3681313693523407,
+    0.2572668790817261,
+    0.48726627230644226,
+    -0.04553160443902016,
+    0.5322794020175934,
+    0.3673892021179199,
+    0.6506311893463135,
+    -0.006506890058517456,
+    0.5056501030921936,
+    0.33747398853302,
+    0.2184280902147293,
+    0.7938586473464966,
+    0.08952955901622772,
+    0.47007590532302856,
+    0.2818351089954376
+  ],
+  "place_q56": [
+    -8.060353670297999e-05,
+    0.5237171063030239,
+    -0.5236769638275546,
+    -2.4315519457980052e-05,
+    1.047181907904681,
+    -3.044587976195237e-07,
+    0.09336160379987622,
+    -0.1208648640591805,
+    -3.0826081570412136e-07,
+    -1.5489184940649955e-07,
+    9.997608945850036e-05,
+    1.2507577762579756e-06,
+    -8.083845839258318e-07,
+    0.0001001973997542592,
+    0.00010002704851839028,
+    1.2543204726933656e-06,
+    -8.117515814771896e-07,
+    0.00010019824037399967,
+    0.00010002722994427821,
+    1.2422099474418485e-06,
+    -8.046518139092098e-07,
+    0.00010019661345762204,
+    0.00010002706290082383,
+    9.992067447254972e-05,
+    1.2301292271022004e-06,
+    -7.974411025209952e-07,
+    0.00010019499837437212,
+    0.00010002689907376058,
+    -0.6850507901058955,
+    -0.5205402694798987,
+    3.7781450338834732,
+    3.1246890792738484,
+    0.9018731151478642,
+    -3.6860082474160727,
+    1.3379703760147095,
+    0.03909444808959961,
+    0.027777347713708878,
+    -0.1695633828639984,
+    0.2529153823852539,
+    0.5418829917907715,
+    -0.08658073842525482,
+    0.3681313693523407,
+    0.2572668790817261,
+    0.48726627230644226,
+    -0.04553160443902016,
+    0.5322794020175934,
+    0.3673892021179199,
+    0.6506311893463135,
+    -0.006506890058517456,
+    0.5056501030921936,
+    0.33747398853302,
+    0.2184280902147293,
+    0.7938586473464966,
+    0.08952955901622772,
+    0.47007590532302856,
+    0.2818351089954376
+  ],
+  "placement": {
+    "accepted": true,
+    "reason": "accepted",
+    "held_reference_stage": "adjusted_squeeze_before_lift",
+    "pose_frame": "right_hand_flange",
+    "T_world_hand_source_held": [
+      [
+        -0.5462184218250232,
+        -0.6028480991517973,
+        0.581566509530979,
+        0.45666112005700243
+      ],
+      [
+        -0.040085162659032045,
+        0.7123061863049981,
+        0.700723252565682,
+        -0.6661864668130223
+      ],
+      [
+        -0.8366831033274067,
+        0.3594357610209292,
+        -0.41324002505290475,
+        0.1298173852264521
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "T_world_hand_place": [
+      [
+        -0.5462184218250226,
+        -0.6028480991517955,
+        0.5815665095309813,
+        0.4566611200570022
+      ],
+      [
+        0.10581231721014722,
+        0.639069289902112,
+        0.761836069132087,
+        -0.6661864668130223
+      ],
+      [
+        -0.8309327224183684,
+        0.4776657953559976,
+        -0.28528266467018504,
+        0.11981738522645213
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "source_held_q56": [
+      -8.060353670297999e-05,
+      0.5237171063030239,
+      -0.5236769638275546,
+      -2.4315519457980052e-05,
+      1.047181907904681,
+      -3.044587976195237e-07,
+      0.09336160379987622,
+      -0.1208648640591805,
+      -3.0826081570412136e-07,
+      -1.5489184940649955e-07,
+      9.997608945850036e-05,
+      1.2507577762579756e-06,
+      -8.083845839258318e-07,
+      0.0001001973997542592,
+      0.00010002704851839028,
+      1.2543204726933656e-06,
+      -8.117515814771896e-07,
+      0.00010019824037399967,
+      0.00010002722994427821,
+      1.2422099474418485e-06,
+      -8.046518139092098e-07,
+      0.00010019661345762204,
+      0.00010002706290082383,
+      9.992067447254972e-05,
+      1.2301292271022004e-06,
+      -7.974411025209952e-07,
+      0.00010019499837437212,
+      0.00010002689907376058,
+      -0.6748738772955717,
+      -0.447685833136646,
+      3.748708303089897,
+      3.0534562330741815,
+      0.666526309295636,
+      -3.5284299669783192,
+      1.3379703760147095,
+      0.03909444808959961,
+      0.027777347713708878,
+      -0.1695633828639984,
+      0.2529153823852539,
+      0.5418829917907715,
+      -0.08658073842525482,
+      0.3681313693523407,
+      0.2572668790817261,
+      0.48726627230644226,
+      -0.04553160443902016,
+      0.5322794020175934,
+      0.3673892021179199,
+      0.6506311893463135,
+      -0.006506890058517456,
+      0.5056501030921936,
+      0.33747398853302,
+      0.2184280902147293,
+      0.7938586473464966,
+      0.08952955901622772,
+      0.47007590532302856,
+      0.2818351089954376
+    ],
+    "attempts": [
+      {
+        "q56": [
+          -8.060353670297999e-05,
+          0.5237171063030239,
+          -0.5236769638275546,
+          -2.4315519457980052e-05,
+          1.047181907904681,
+          -3.044587976195237e-07,
+          0.09336160379987622,
+          -0.1208648640591805,
+          -3.0826081570412136e-07,
+          -1.5489184940649955e-07,
+          9.997608945850036e-05,
+          1.2507577762579756e-06,
+          -8.083845839258318e-07,
+          0.0001001973997542592,
+          0.00010002704851839028,
+          1.2543204726933656e-06,
+          -8.117515814771896e-07,
+          0.00010019824037399967,
+          0.00010002722994427821,
+          1.2422099474418485e-06,
+          -8.046518139092098e-07,
+          0.00010019661345762204,
+          0.00010002706290082383,
+          9.992067447254972e-05,
+          1.2301292271022004e-06,
+          -7.974411025209952e-07,
+          0.00010019499837437212,
+          0.00010002689907376058,
+          -0.6850507901058955,
+          -0.5205402694798987,
+          3.7781450338834732,
+          3.1246890792738484,
+          0.9018731151478642,
+          -3.6860082474160727,
+          1.3379703760147095,
+          0.03909444808959961,
+          0.027777347713708878,
+          -0.1695633828639984,
+          0.2529153823852539,
+          0.5418829917907715,
+          -0.08658073842525482,
+          0.3681313693523407,
+          0.2572668790817261,
+          0.48726627230644226,
+          -0.04553160443902016,
+          0.5322794020175934,
+          0.3673892021179199,
+          0.6506311893463135,
+          -0.006506890058517456,
+          0.5056501030921936,
+          0.33747398853302,
+          0.2184280902147293,
+          0.7938586473464966,
+          0.08952955901622772,
+          0.47007590532302856,
+          0.2818351089954376
+        ],
+        "arm_positions_rad": [
+          -0.6850507901058955,
+          -0.5205402694798987,
+          3.7781450338834732,
+          3.1246890792738484,
+          0.9018731151478642,
+          -3.6860082474160727
+        ],
+        "seed_index": 0,
+        "posture": {
+          "elbow_height_m": 0.37208610053152114,
+          "penalty_m2": 0.0,
+          "weight_rad2_per_m2": 4.0
+        },
+        "ik": {
+          "accepted": true,
+          "position_m": 0.0,
+          "orientation_rad": 0.0,
+          "method": "vertical_support_search",
+          "collision_checked": true
+        },
+        "accepted": true,
+        "reason": "accepted",
+        "contacts": [
+          {
+            "category": "within_robot",
+            "sides": [
+              "left"
+            ],
+            "bodies": [
+              "left_hand_C_MC",
+              "left_thumb_MC"
+            ],
+            "hand_bodies": [
+              "left_hand_C_MC",
+              "left_thumb_MC"
+            ],
+            "geoms": [
+              "left_hand_C_MC_collision_0",
+              "left_thumb_MC_collision_0"
+            ],
+            "distance_m": -0.00022223114702006562,
+            "penetration_m": 0.00022223114702006562,
+            "neighboring_source_links": false,
+            "position_world_m": [
+              0.6269108755944716,
+              -0.16329823743854033,
+              0.1516752018147261
+            ]
+          },
+          {
+            "category": "within_robot",
+            "sides": [
+              "right"
+            ],
+            "bodies": [
+              "right_hand_C_MC",
+              "right_thumb_MC"
+            ],
+            "hand_bodies": [
+              "right_hand_C_MC",
+              "right_thumb_MC"
+            ],
+            "geoms": [
+              "right_hand_C_MC_collision_0",
+              "right_thumb_MC_collision_0"
+            ],
+            "distance_m": -0.0039048589535728615,
+            "penetration_m": 0.0039048589535728615,
+            "neighboring_source_links": false,
+            "position_world_m": [
+              0.4712018107514883,
+              -0.5989547180551933,
+              0.09451265746135798
+            ]
+          }
+        ],
+        "forbidden_contacts": []
+      }
+    ],
+    "collision_checked": true,
+    "collision_policy": "existing squeeze contact policy; static robot/table scene without object solid",
+    "target_revision": 1,
+    "target_sha256": "fc1a3473bdb410761efb5333e1978ef52a51a26554bb633f93e30fa37f47b150",
+    "face_coverage": {
+      "accepted": true,
+      "blocked_geoms": [],
+      "face_band_m": 0.002,
+      "minimum_overlap_area_m2": 5e-05,
+      "minimum_overlap_span_m": 0.01,
+      "method": "projected_low_hand_mesh_convex_overlap"
+    },
+    "feasible_branches": [
+      {
+        "q56": [
+          -8.060353670297999e-05,
+          0.5237171063030239,
+          -0.5236769638275546,
+          -2.4315519457980052e-05,
+          1.047181907904681,
+          -3.044587976195237e-07,
+          0.09336160379987622,
+          -0.1208648640591805,
+          -3.0826081570412136e-07,
+          -1.5489184940649955e-07,
+          9.997608945850036e-05,
+          1.2507577762579756e-06,
+          -8.083845839258318e-07,
+          0.0001001973997542592,
+          0.00010002704851839028,
+          1.2543204726933656e-06,
+          -8.117515814771896e-07,
+          0.00010019824037399967,
+          0.00010002722994427821,
+          1.2422099474418485e-06,
+          -8.046518139092098e-07,
+          0.00010019661345762204,
+          0.00010002706290082383,
+          9.992067447254972e-05,
+          1.2301292271022004e-06,
+          -7.974411025209952e-07,
+          0.00010019499837437212,
+          0.00010002689907376058,
+          -0.6850507901058955,
+          -0.5205402694798987,
+          3.7781450338834732,
+          3.1246890792738484,
+          0.9018731151478642,
+          -3.6860082474160727,
+          1.3379703760147095,
+          0.03909444808959961,
+          0.027777347713708878,
+          -0.1695633828639984,
+          0.2529153823852539,
+          0.5418829917907715,
+          -0.08658073842525482,
+          0.3681313693523407,
+          0.2572668790817261,
+          0.48726627230644226,
+          -0.04553160443902016,
+          0.5322794020175934,
+          0.3673892021179199,
+          0.6506311893463135,
+          -0.006506890058517456,
+          0.5056501030921936,
+          0.33747398853302,
+          0.2184280902147293,
+          0.7938586473464966,
+          0.08952955901622772,
+          0.47007590532302856,
+          0.2818351089954376
+        ],
+        "arm_positions_rad": [
+          -0.6850507901058955,
+          -0.5205402694798987,
+          3.7781450338834732,
+          3.1246890792738484,
+          0.9018731151478642,
+          -3.6860082474160727
+        ],
+        "seed_index": 0,
+        "posture": {
+          "elbow_height_m": 0.37208610053152114,
+          "penalty_m2": 0.0,
+          "weight_rad2_per_m2": 4.0
+        },
+        "ik": {
+          "accepted": true,
+          "position_m": 0.0,
+          "orientation_rad": 0.0,
+          "method": "vertical_support_search",
+          "collision_checked": true
+        }
+      }
+    ],
+    "q56": [
+      -8.060353670297999e-05,
+      0.5237171063030239,
+      -0.5236769638275546,
+      -2.4315519457980052e-05,
+      1.047181907904681,
+      -3.044587976195237e-07,
+      0.09336160379987622,
+      -0.1208648640591805,
+      -3.0826081570412136e-07,
+      -1.5489184940649955e-07,
+      9.997608945850036e-05,
+      1.2507577762579756e-06,
+      -8.083845839258318e-07,
+      0.0001001973997542592,
+      0.00010002704851839028,
+      1.2543204726933656e-06,
+      -8.117515814771896e-07,
+      0.00010019824037399967,
+      0.00010002722994427821,
+      1.2422099474418485e-06,
+      -8.046518139092098e-07,
+      0.00010019661345762204,
+      0.00010002706290082383,
+      9.992067447254972e-05,
+      1.2301292271022004e-06,
+      -7.974411025209952e-07,
+      0.00010019499837437212,
+      0.00010002689907376058,
+      -0.6850507901058955,
+      -0.5205402694798987,
+      3.7781450338834732,
+      3.1246890792738484,
+      0.9018731151478642,
+      -3.6860082474160727,
+      1.3379703760147095,
+      0.03909444808959961,
+      0.027777347713708878,
+      -0.1695633828639984,
+      0.2529153823852539,
+      0.5418829917907715,
+      -0.08658073842525482,
+      0.3681313693523407,
+      0.2572668790817261,
+      0.48726627230644226,
+      -0.04553160443902016,
+      0.5322794020175934,
+      0.3673892021179199,
+      0.6506311893463135,
+      -0.006506890058517456,
+      0.5056501030921936,
+      0.33747398853302,
+      0.2184280902147293,
+      0.7938586473464966,
+      0.08952955901622772,
+      0.47007590532302856,
+      0.2818351089954376
+    ],
+    "arm_positions_rad": [
+      -0.6850507901058955,
+      -0.5205402694798987,
+      3.7781450338834732,
+      3.1246890792738484,
+      0.9018731151478642,
+      -3.6860082474160727
+    ],
+    "ik": {
+      "accepted": true,
+      "position_m": 0.0,
+      "orientation_rad": 0.0,
+      "method": "vertical_support_search",
+      "collision_checked": true
+    },
+    "seed_index": 0,
+    "posture": {
+      "elbow_height_m": 0.37208610053152114,
+      "penalty_m2": 0.0,
+      "weight_rad2_per_m2": 4.0
+    },
+    "endpoint_policy": "vertical_support_search"
+  },
+  "grasp_feasible": true,
+  "target": {
+    "schema_version": 1,
+    "kind": "simulation_placement_target",
+    "preview_only": true,
+    "frame_id": "world",
+    "unit": "m",
+    "rotation_convention": "active column vectors; row clouds multiply R.T",
+    "target_revision": 1,
+    "candidate_id": "P00",
+    "source": "original",
+    "source_snapshot_id": "5fb78721ad373c3aaac1017fac30690939d4fdbfe1493c33562be48ffa432799",
+    "source_sha256": "0e4fbec3ab9d593c5c3cdc0fdc5bd9491203451202c435a5151bbd74934e4a96",
+    "relative_rotation": [
+      [
+        1.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        1.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "original_centroid_world_m": [
+      0.4898859061437011,
+      -0.5429948156165013,
+      -0.04300122264464601
+    ],
+    "requested_xy_m": [
+      0.4898859061437011,
+      -0.5429948156165013
+    ],
+    "realized_xy_m": [
+      0.4898859061437011,
+      -0.5429948156165013
+    ],
+    "target_centroid_world_m": [
+      0.4898859061437011,
+      -0.5429948156165013,
+      -0.04296325488323931
+    ],
+    "marker_world_m": [
+      0.4898859061437011,
+      -0.5429948156165013,
+      -0.11786342363963352
+    ],
+    "Delta_T": [
+      [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        1.0,
+        3.796776140670144e-05
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "table_plane_world": [
+      -0.0036478420138288514,
+      0.01989384597053863,
+      0.9997954431488187,
+      0.13042859548391367
+    ],
+    "table": {
+      "center_xy_m": [
+        0.35,
+        -0.4
+      ],
+      "half_extents_xy_m": [
+        0.6,
+        0.7
+      ],
+      "thickness_m": 0.04,
+      "assumptions": "Explicit 1.2 x 1.4 m laboratory footprint assumption; physical boundaries unmeasured. Top follows current dual pipeline plane, preserving its acceptance status."
+    },
+    "table_sha256": "fadcc0f4f4476994bd1b5d9da7430de3496207d42e5630bc6a37aabee0e94fbb",
+    "clearance_m": 0.0,
+    "clearance_policy": "nominal collision support contact; no destination settling",
+    "support_geometry": {
+      "kind": "compiled_mujoco_collision_mesh_vertices",
+      "collision_sources": [
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_000.obj",
+          "sha256": "dd66ba4a504e187f2b6ecb714b3763879ccab26358d0c51a071c18068cdb2703"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_001.obj",
+          "sha256": "c5c75db6cd69c61774693f1d079b35bf77b6098c4581c864e1500db3c0b18f71"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_002.obj",
+          "sha256": "77574636b1bb1de273ef04685c1b43d797fb6d0a9ddaa9607c1a5cce3028df4a"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_003.obj",
+          "sha256": "cc9fc21f16741137920ccfd82e6ad76703b8ac0f48bc513c1a1848ed6fb073f3"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_004.obj",
+          "sha256": "a357b6211f35e628efce93fdeb6ef84fcfe7f313ee2a3706f263bea4855bd264"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_005.obj",
+          "sha256": "72c743d3b68704123eb881788948f0b52809b3b1306f25c3e877a3e41ab8b49a"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_006.obj",
+          "sha256": "c5dd6c0ae848cdc9626c57e859fabbf1bc2f28d991393472be2bcb50e1681f49"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_007.obj",
+          "sha256": "74e11d2e68e3eb5ad4d8f994974428fffbcca69897be383f6c70bcfe5e0fad3e"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_008.obj",
+          "sha256": "7a809789afbad5c78df67f00b25be6be7a3b508f36c8fcd805cc4228ac857bb3"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_009.obj",
+          "sha256": "50cc676480307e20fa9a2b7420dd0caed3585ec95e24a8162b2473cf1aa798d1"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_010.obj",
+          "sha256": "4ac613992e8b874fedecd6a606136ef2c965f336c2e786e369c2c5942100e34a"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_011.obj",
+          "sha256": "389ea577e21bfff48c1a64c914642259f328740116bd9fbf3049e9726defd959"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_012.obj",
+          "sha256": "c582f92a1749a8071bda6df489681508ce03d3bd5a83ea6e8297ea9a74fc366f"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_013.obj",
+          "sha256": "2aed32cad97aa2ab3f33453339c7b8abe7944ced70dd7f3ca8ec84a546a67e21"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_014.obj",
+          "sha256": "3bf1ed014a2f248006a55f18809acf6c1e2a07b1b9bcf3536f69d0013bea3874"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_015.obj",
+          "sha256": "1d494a1c2c0008085bc6a2445625f36dfd1da349e37597f85eba3418e699aac0"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_016.obj",
+          "sha256": "185651bdd3777cf19fd77ed910dd9b27d81ef67dd1e55da17e93d06a2a53663e"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_017.obj",
+          "sha256": "dd8dd40b7095e1269e88eb11c00baee8017b50e35d776cbdd34ee0b0134f0331"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_018.obj",
+          "sha256": "f8d5e50a3955db8356cb76f603ec42cfddccd22a25c3de6fffcc1472eac319af"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_019.obj",
+          "sha256": "58cc6f9530526eeb2caf45f2e3342ea92ac9ab0c94eb28de9e3956b71c1b1090"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_020.obj",
+          "sha256": "9cd06fa6d0293d7ebd93abda92571c9e6e5719e5032e369fa2b616c3d0e948ab"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_021.obj",
+          "sha256": "d122d51aff18c77a52ca27c3a850bde1d51723017d3a57fccc8ff3853948fcf0"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_022.obj",
+          "sha256": "18162a3940734bf627ba4edffd4245500bc02cde010ea8a63a7571a0484e7877"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_023.obj",
+          "sha256": "713d3b60a79ab51a6a3cc9df2ccbaca11ec4f876bbfa28660f65a196853d84e9"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_024.obj",
+          "sha256": "ff6e7ead81a374b446782cf0c7be3ecbb6c2b63f7a637347f678a86ea30f771e"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_025.obj",
+          "sha256": "3db02dfa20e0ec7b9cde7eaaab2cf2178de2a4134adad92f47cb52b957e8fd3a"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_026.obj",
+          "sha256": "70784e378bcc5ccde7b34d4ead64bea436c4ae853733d36e8c01238688031137"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_027.obj",
+          "sha256": "4fd2d6ca909549fb9b773d177e8a80ad18ee75b480beb0e2f82b6973e7b7a253"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_028.obj",
+          "sha256": "5c9708210599bce3062d4f7d9cc389e4f665d7ee2e538e8e098b42e2b000e841"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_029.obj",
+          "sha256": "a89c326c8ea2e746f66cade94454fd2c44d581c22cfcfcc271d0f379aa237184"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_030.obj",
+          "sha256": "2f8e0364f6d26801e84706698b11e60041f35d35aadb990e461d4f4c6ce37530"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_031.obj",
+          "sha256": "128fd8f5f95ee1cbf441c515c6d7a31dabb14e78d90779b8b2ea895581f60a71"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_032.obj",
+          "sha256": "6c1ee051598ad6a307287df30dcb15eced9de476e0fbb34deaf3618167de6f43"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_033.obj",
+          "sha256": "e240c6e01ed941389586ebd92db31fe207968f91704b527b8a4292f5ea9e22de"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_034.obj",
+          "sha256": "cdd66f39c32e6276902d910d1256228f27496f066e0ad99065efac9eca8ba2a9"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_035.obj",
+          "sha256": "4f6ea137672291896684f51de425fdee49f189cbdf6bca09aeeedee60ffdb55b"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_036.obj",
+          "sha256": "05a654192823e17006f7ab9f2e63cd43dcfa0b92de789247e432fd696a205d7a"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_037.obj",
+          "sha256": "551ed2c54263f2e5e5e4a5e55000c7729dea8e7b236e8be4d6471644869bcba4"
+        },
+        {
+          "path": "@repo/examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_038.obj",
+          "sha256": "6d35b0ed15ccf6d9fa6410c69183738b75d4db2895ffa6afc995b6e2c38254c2"
+        }
+      ],
+      "support_sha256": "267af6174862642dbbaf2b0f1c537be98bbacfa5d58f26ce84a507820b593504",
+      "footprint": "union of collision vertices and full visual vertices"
+    },
+    "contact_patch_world_m": [
+      [
+        0.4536567329603349,
+        -0.5371546036085676,
+        -0.1181118170283887
+      ],
+      [
+        0.4524477718360519,
+        -0.5487635608158794,
+        -0.11788523397189354
+      ],
+      [
+        0.45244954084189587,
+        -0.5491906143243428,
+        -0.11787673004258414
+      ],
+      [
+        0.4537686257681033,
+        -0.5584703275748683,
+        -0.11768727028782294
+      ],
+      [
+        0.45786861832945636,
+        -0.5676356451596929,
+        -0.11748994038121334
+      ],
+      [
+        0.46391366216931806,
+        -0.5756996748201629,
+        -0.11730742711801319
+      ],
+      [
+        0.4695818523554423,
+        -0.5811117672718616,
+        -0.11717905686308233
+      ],
+      [
+        0.478963189634973,
+        -0.5849778923955686,
+        -0.11706790039127644
+      ],
+      [
+        0.4879681979917001,
+        -0.5871423459624595,
+        -0.11699197670687797
+      ],
+      [
+        0.48824403111385656,
+        -0.5871423414395466,
+        -0.11699097039535639
+      ],
+      [
+        0.4895702783457812,
+        -0.5871423118096227,
+        -0.11698613205472046
+      ],
+      [
+        0.49061511271936853,
+        -0.587142262466618,
+        -0.11698232086601237
+      ],
+      [
+        0.4908965203130016,
+        -0.5871422482961786,
+        -0.11698129440750472
+      ],
+      [
+        0.5055822363350577,
+        -0.5837733591873313,
+        -0.11699474614826527
+      ],
+      [
+        0.51616997779653,
+        -0.5771120418761545,
+        -0.11708866217184605
+      ],
+      [
+        0.5175151732195578,
+        -0.5757800166532692,
+        -0.11711025863378233
+      ],
+      [
+        0.5213970875978687,
+        -0.5703968141615425,
+        -0.11720320963838247
+      ],
+      [
+        0.5253708636999691,
+        -0.5624449433405868,
+        -0.11734693662459314
+      ],
+      [
+        0.5266969979385862,
+        -0.5597901482669998,
+        -0.11739492299661997
+      ],
+      [
+        0.5280241030282304,
+        -0.550509138269873,
+        -0.11757475369585266
+      ],
+      [
+        0.5280242698970421,
+        -0.5459105818432544,
+        -0.11766625477755273
+      ],
+      [
+        0.5279878544284388,
+        -0.5425532907687292,
+        -0.11773319073915345
+      ],
+      [
+        0.5240469828930325,
+        -0.5319513673551594,
+        -0.11795852554106996
+      ],
+      [
+        0.5227220954391062,
+        -0.5292999609251743,
+        -0.11801611697303338
+      ],
+      [
+        0.5160961563448793,
+        -0.5223486499874415,
+        -0.11817860889996787
+      ],
+      [
+        0.510688553515237,
+        -0.5174737161703101,
+        -0.11829534004139325
+      ],
+      [
+        0.5015237842041743,
+        -0.511977783279746,
+        -0.11843813612423955
+      ],
+      [
+        0.4936799577719771,
+        -0.5105612600213495,
+        -0.11849494087916612
+      ],
+      [
+        0.4914649138740985,
+        -0.5102581558407617,
+        -0.11850905380413641
+      ],
+      [
+        0.4900996647055409,
+        -0.5102582028166502,
+        -0.1185140341016357
+      ],
+      [
+        0.4794468263461877,
+        -0.5123748491200397,
+        -0.11851078507282464
+      ],
+      [
+        0.471011784117424,
+        -0.5160459769271151,
+        -0.1184685132761374
+      ],
+      [
+        0.4690242052505794,
+        -0.5173529126431448,
+        -0.1184497598358609
+      ],
+      [
+        0.4630516513881889,
+        -0.522671796676594,
+        -0.1183657165174368
+      ],
+      [
+        0.45917183769118225,
+        -0.5280616521699503,
+        -0.11827262546744623
+      ]
+    ],
+    "stability_validated": false,
+    "target_sha256": "fc1a3473bdb410761efb5333e1978ef52a51a26554bb633f93e30fa37f47b150"
+  },
+  "simulation_pose_adjustment": {
+    "squeeze_extrapolate_ratio": 2.0,
+    "formula": "grasp + ratio * (squeeze - grasp)",
+    "fields": [
+      "world_wrist_translation",
+      "finger_joint_positions_rad"
+    ],
+    "wrist_rotation": "preserve_original_squeeze"
+  },
+  "endpoint_resolution": {
+    "method": "forward_cartesian",
+    "original_seed_index": 2,
+    "original_place_seed_index": 0,
+    "original_grasp_q56": [
+      -8.060353670297999e-05,
+      0.5237171063030239,
+      -0.5236769638275546,
+      -2.4315519457980052e-05,
+      1.047181907904681,
+      -3.044587976195237e-07,
+      0.09336160379987622,
+      -0.1208648640591805,
+      -3.0826081570412136e-07,
+      -1.5489184940649955e-07,
+      9.997608945850036e-05,
+      1.2507577762579756e-06,
+      -8.083845839258318e-07,
+      0.0001001973997542592,
+      0.00010002704851839028,
+      1.2543204726933656e-06,
+      -8.117515814771896e-07,
+      0.00010019824037399967,
+      0.00010002722994427821,
+      1.2422099474418485e-06,
+      -8.046518139092098e-07,
+      0.00010019661345762204,
+      0.00010002706290082383,
+      9.992067447254972e-05,
+      1.2301292271022004e-06,
+      -7.974411025209952e-07,
+      0.00010019499837437212,
+      0.00010002689907376058,
+      -0.671295799235632,
+      -0.4863855502624808,
+      3.723359124265834,
+      3.0473858303032575,
+      0.6800212637466738,
+      -3.5248634279484645,
+      1.2625495195388794,
+      -0.1305817812681198,
+      -0.05069103464484215,
+      -0.18382951617240906,
+      0.24791133403778076,
+      0.4161949157714844,
+      -0.14034070074558258,
+      0.297354131937027,
+      0.2250494360923767,
+      0.4036683142185211,
+      0.0001128949224948883,
+      0.4281074106693268,
+      0.30633437633514404,
+      0.5526858568191528,
+      0.0633358359336853,
+      0.42087119817733765,
+      0.2861137390136719,
+      0.15681307017803192,
+      0.7240817546844482,
+      0.1407911628484726,
+      0.418537437915802,
+      0.2542858421802521
+    ],
+    "original_place_q56": [
+      -8.060353670297999e-05,
+      0.5237171063030239,
+      -0.5236769638275546,
+      -2.4315519457980052e-05,
+      1.047181907904681,
+      -3.044587976195237e-07,
+      0.09336160379987622,
+      -0.1208648640591805,
+      -3.0826081570412136e-07,
+      -1.5489184940649955e-07,
+      9.997608945850036e-05,
+      1.2507577762579756e-06,
+      -8.083845839258318e-07,
+      0.0001001973997542592,
+      0.00010002704851839028,
+      1.2543204726933656e-06,
+      -8.117515814771896e-07,
+      0.00010019824037399967,
+      0.00010002722994427821,
+      1.2422099474418485e-06,
+      -8.046518139092098e-07,
+      0.00010019661345762204,
+      0.00010002706290082383,
+      9.992067447254972e-05,
+      1.2301292271022004e-06,
+      -7.974411025209952e-07,
+      0.00010019499837437212,
+      0.00010002689907376058,
+      -0.6748764357848756,
+      -0.44758441028435725,
+      3.748708672369135,
+      3.0534487477181305,
+      0.6664255368651489,
+      -3.5284176125126208,
+      1.3379703760147095,
+      0.03909444808959961,
+      0.027777347713708878,
+      -0.1695633828639984,
+      0.2529153823852539,
+      0.5418829917907715,
+      -0.08658073842525482,
+      0.3681313693523407,
+      0.2572668790817261,
+      0.48726627230644226,
+      -0.04553160443902016,
+      0.5322794020175934,
+      0.3673892021179199,
+      0.6506311893463135,
+      -0.006506890058517456,
+      0.5056501030921936,
+      0.33747398853302,
+      0.2184280902147293,
+      0.7938586473464966,
+      0.08952955901622772,
+      0.47007590532302856,
+      0.2818351089954376
+    ],
+    "original_effort": 25.5080352965396
+  },
+  "references": {
+    "output/me231a_1213/u1/source/candidates.json": "2ce5ddbbc9ffccc27674afbdfa796ee4d0d6a24a5fc344d79ff2c677358a5500",
+    "output/me231a_1213/u1/source/simulation_candidates.json": "c12f4f541667b150aaf007bfd445f79ff18768d184b8c222956b03965500c2a6",
+    "output/me231a_1213/u1/source/robot_state.json": "7dc1af461b909c22001306a85f13e8d553b323ac5da1a81785dde60c2d078c7e",
+    "output/me231a_1213/u1/source/settled_state.npz": "f26ffbfa45397ea910205c66f7e8ae190973969d6eb0c0077d09ff9a42bb77db",
+    "output/me231a_1213/u1/source/placement/target_0001/placement_target.json": "f59dbb1056affa42f55e9b4b8d8d8b043f4313e33a7d29edcc29ceb524901f6c"
+  }
+}

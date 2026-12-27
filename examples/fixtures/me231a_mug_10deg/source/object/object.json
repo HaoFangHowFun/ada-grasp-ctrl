@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "frame_id": "world",
+  "unit": "m",
+  "source_type": "simulation_complete_mesh",
+  "simulation_source": {
+    "scene_sha256": "d07d50d66e3b666d096ecff508337ff1a09e8f41f88a6988ba809fc50afcb172",
+    "model_sha256": "79262406b1e7d6612d31efe117a217a4a72c9766495f7f2df7a975c133282568",
+    "mesh_sha256": "1006a3903219ad0ca22f91f4d33de9fd6367c08afe94614dd8a4a8f206582d8e",
+    "seed": 4
+  },
+  "object_sha256": "5fb78721ad373c3aaac1017fac30690939d4fdbfe1493c33562be48ffa432799",
+  "table_status": "preview_unaccepted",
+  "plane_path": "@repo/src/ada_grasp_ctrl/config/calibration/three_camera_20261129/table/table_plane.json",
+  "plane_sha256": "0744b81258626fc90e23e060e9ddda626e55da5a292394a4ac10d881e37fdd3f"
+}

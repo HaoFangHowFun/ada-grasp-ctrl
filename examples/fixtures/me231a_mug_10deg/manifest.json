@@ -1,0 +1,793 @@
+{
+  "schema_version": 1,
+  "baseline": "363ff999e850bf4e6b9ad9128a865ec3d8bbcc71",
+  "historical_scene_sha256": "d07d50d66e3b666d096ecff508337ff1a09e8f41f88a6988ba809fc50afcb172",
+  "historical_plan_sha256": "47d4647370e00985bc488f59ef0935bac59583490851806e7f18953f480fb425",
+  "files": [
+    {
+      "original": "output/me231a_v6/20261213_160045/plan/simulation_plan.json",
+      "path": "examples/fixtures/me231a_mug_10deg/simulation_plan.json",
+      "sha256": "3828592dd3bdc8230866422b654fe9ccfbcbcfa4ec3aad2e0aba921825174ed8",
+      "runtime": "simulation_plan.json",
+      "original_sha256": "47d4647370e00985bc488f59ef0935bac59583490851806e7f18953f480fb425"
+    },
+    {
+      "original": "output/me231a_1213/u1/source/candidates.json",
+      "path": "examples/fixtures/me231a_mug_10deg/source/candidates.json",
+      "sha256": "2e733094d6013fe39cc5ca67ec0c30338f3a82809193ac0a934d154c5532cf85",
+      "runtime": "source/candidates.json",
+      "original_sha256": "2ce5ddbbc9ffccc27674afbdfa796ee4d0d6a24a5fc344d79ff2c677358a5500"
+    },
+    {
+      "original": "output/me231a_1213/u1/source/simulation_candidates.json",
+      "path": "examples/fixtures/me231a_mug_10deg/source/simulation_candidates.json",
+      "sha256": "cd4a0853b1d9b481d79f76fff640b5f0d18b4d6441c2467495b8f66940e0ac33",
+      "runtime": "source/simulation_candidates.json",
+      "original_sha256": "c12f4f541667b150aaf007bfd445f79ff18768d184b8c222956b03965500c2a6"
+    },
+    {
+      "original": "output/me231a_1213/u1/source/robot_state.json",
+      "path": "examples/fixtures/me231a_mug_10deg/source/robot_state.json",
+      "sha256": "7dc1af461b909c22001306a85f13e8d553b323ac5da1a81785dde60c2d078c7e",
+      "runtime": "source/robot_state.json"
+    },
+    {
+      "original": "output/me231a_1213/u1/source/settled_state.npz",
+      "path": "examples/fixtures/me231a_mug_10deg/source/settled_state.npz",
+      "sha256": "f26ffbfa45397ea910205c66f7e8ae190973969d6eb0c0077d09ff9a42bb77db",
+      "runtime": "source/settled_state.npz"
+    },
+    {
+      "original": "output/me231a_1213/u1/source/placement/target_0001/placement_target.json",
+      "path": "examples/fixtures/me231a_mug_10deg/source/placement/target_0001/placement_target.json",
+      "sha256": "6ca5a574c161dad642753e3cca10e78995c4ccec914675643913006ead88b945",
+      "runtime": "source/placement/target_0001/placement_target.json",
+      "original_sha256": "f59dbb1056affa42f55e9b4b8d8d8b043f4313e33a7d29edcc29ceb524901f6c"
+    },
+    {
+      "original": "output/me231a_v4/20261213_145526/tilt_15deg_151617/deg_10/plan/placement_endpoint_preview.json",
+      "path": "examples/fixtures/me231a_mug_10deg/reviewed/placement_endpoint_preview.json",
+      "sha256": "2d1d194c74e4ef35cde473de8141960667c90635f3dddd1eda2504d0f11a71e0",
+      "runtime": "reviewed/placement_endpoint_preview.json",
+      "original_sha256": "3165a22b7a8ad4c4abfada7bcd2d2d58f44e8d70df170ff4530f8dc623bbde21"
+    },
+    {
+      "original": "output/me231a_v4/20261213_145526/tilt_15deg_151617/deg_10/plan/placement_selection_report.json",
+      "path": "examples/fixtures/me231a_mug_10deg/reviewed/placement_selection_report.json",
+      "sha256": "dd249bc3b60ecdda07457af96605c0b143d64933e5a99d7be462d6a492eda3b1",
+      "runtime": "reviewed/placement_selection_report.json",
+      "original_sha256": "56974956bacab99ea1161eb209ba1064cc004ded76b62ee79f319e07219fc3aa"
+    },
+    {
+      "original": "output/me231a_1213/u1/source/object/object.json",
+      "path": "examples/fixtures/me231a_mug_10deg/source/object/object.json",
+      "sha256": "608287f11006b7d96ee0c70522545d749eb094ac48668455ed2d4e5fc982373a",
+      "runtime": "source/object/object.json",
+      "original_sha256": "752600a18bbe8ab289fa848306115de7c72a2f8f17ee73396d6125eeac36631c"
+    },
+    {
+      "original": "output/me231a_1213/u1/source/scene_config.yaml",
+      "path": "examples/fixtures/me231a_mug_10deg/source/scene_config.yaml",
+      "sha256": "338a33d32d4fc84d8b9ff60f90b1f819158e43ea73ab0960296d3e6e1f5f46fc",
+      "runtime": "source/scene_config.yaml",
+      "original_sha256": "f001a700708caed6c405ea4624b7a519ef1f543a6d590cf229e0244408e5a897"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/model.urdf",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/model.urdf",
+      "sha256": "79262406b1e7d6612d31efe117a217a4a72c9766495f7f2df7a975c133282568",
+      "runtime": "robot/model.urdf"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/manifest.json",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/manifest.json",
+      "sha256": "fa1b4fdd56111d90fd0ccbd120a259458200d7c47b489c1e04ece5221b0e8c5c",
+      "runtime": "robot/manifest.json",
+      "original_sha256": "92cbd86244df9c2c936c705705ea9983e2317f7dc6632213b808d3d2052e3f02"
+    },
+    {
+      "original": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/table/table_plane.json",
+      "path": "src/ada_grasp_ctrl/config/calibration/three_camera_20261129/table/table_plane.json",
+      "sha256": "0744b81258626fc90e23e060e9ddda626e55da5a292394a4ac10d881e37fdd3f"
+    },
+    {
+      "original": "output/me231a_1213/u1/effective_config.yaml",
+      "path": "examples/fixtures/me231a_mug_10deg/effective_config.yaml",
+      "sha256": "2853b65797ce9741afd09aa7fc2e5f91e1559dcd54581b45517b3ab08be75d86",
+      "runtime": "effective_config.yaml",
+      "original_sha256": "8051b8fb4b9d23f71033d473a225e5142df6ca3cf3eef1a8c8cd003362a6f5f0"
+    },
+    {
+      "original": "output/me231a_1213/u1/source/object/object.npz",
+      "path": "examples/fixtures/me231a_mug_10deg/source/object/object.npz",
+      "sha256": "5fb78721ad373c3aaac1017fac30690939d4fdbfe1493c33562be48ffa432799",
+      "runtime": "source/object/object.npz"
+    },
+    {
+      "original": "output/me231a_1213/u1/source/placement/target_0001/placement_endpoint_preview.json",
+      "path": "examples/fixtures/me231a_mug_10deg/source/placement/target_0001/placement_endpoint_preview.json",
+      "sha256": "f01d26e6afcd6d978cd676b6636e9dc3554437220cf743ed2eaa3478c2d561a6",
+      "runtime": "source/placement/target_0001/placement_endpoint_preview.json",
+      "original_sha256": "cd12cbbf89e71f207d1b1ea5c2126442b63202eb0c31760fc798d1ca766dc45a"
+    },
+    {
+      "original": "output/me231a_1213/u1/source/placement/target_0001/placement_selection_report.json",
+      "path": "examples/fixtures/me231a_mug_10deg/source/placement/target_0001/placement_selection_report.json",
+      "sha256": "b3ee9b2ed42abdeaba0a61415511cf0e206ce9fc2583892e6fd5b00645b7e731",
+      "runtime": "source/placement/target_0001/placement_selection_report.json",
+      "original_sha256": "5fcebf0fdcbbc9ed970423ceff368a890d042b87e7db6c478c11d36e109d09a9"
+    },
+    {
+      "original": "output/me231a_slow/20261213_162756/ramp_2.5.yaml",
+      "path": "examples/fixtures/me231a_mug_10deg/ramp_2.5.yaml",
+      "sha256": "64080fba88b29fda766fa018cd18560574e8befe68726f3e1c4c910ce83ffd28",
+      "runtime": "ramp_2.5.yaml",
+      "original_sha256": "526e6974e7eaf3f343233a4c7e18cf4a94e26588fa19e56ecfa98b3ecea6b00b"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m000_base.stl",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/fanuc/crx5ia/visual/base.stl",
+      "sha256": "1fbe6ff97d9b90ee77bb57d76bbd309b14a195a9af80807bdaa98dcff15f6e41",
+      "runtime": "robot/meshes/m000_base.stl"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m001_base.stl",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/fanuc/crx5ia/collision/base.stl",
+      "sha256": "28f866c8953490d7030acf65c564a6b27b7249491b0f496b761b7695bf0f529a",
+      "runtime": "robot/meshes/m001_base.stl"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m002_j1.stl",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/fanuc/crx5ia/visual/j1.stl",
+      "sha256": "3b823a5116f8ba001d47f21bdde84209b385f15218adc7fc4d6b9caa77799840",
+      "runtime": "robot/meshes/m002_j1.stl"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m003_j1.stl",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/fanuc/crx5ia/collision/j1.stl",
+      "sha256": "c92f932c0de2fe0af4fa47c08b03181c2d70050a813577f81b5534929b4e9ff4",
+      "runtime": "robot/meshes/m003_j1.stl"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m004_j2.stl",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/fanuc/crx5ia/visual/j2.stl",
+      "sha256": "8ad33df540680f2ab1fb3d88c10c60cc109d8df28cd1acfdef115c798ea566ae",
+      "runtime": "robot/meshes/m004_j2.stl"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m005_j2.stl",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/fanuc/crx5ia/collision/j2.stl",
+      "sha256": "cfb8c21642fbc8535ab35ec4e29f90784fab198895f8f992275adaa15852b595",
+      "runtime": "robot/meshes/m005_j2.stl"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m006_j3.stl",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/fanuc/crx5ia/visual/j3.stl",
+      "sha256": "67434f25854178b6b04e557a60cd98d00f114448c865a18c966ad93ad0792399",
+      "runtime": "robot/meshes/m006_j3.stl"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m007_j3.stl",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/fanuc/crx5ia/collision/j3.stl",
+      "sha256": "5befe26c622b7e18bfe06c9e2a8f3bb23c05c09992b5b25c234117066af856cc",
+      "runtime": "robot/meshes/m007_j3.stl"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m008_j4.stl",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/fanuc/crx5ia/visual/j4.stl",
+      "sha256": "817372cd3da4c16963b579bc6267e40dcb19a6255e1e04b6b42f3430e7751697",
+      "runtime": "robot/meshes/m008_j4.stl"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m009_j4.stl",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/fanuc/crx5ia/collision/j4.stl",
+      "sha256": "948f18b82c3959135b60f8c3107c0270d3422df79679e63cc5fd6607556ab3a1",
+      "runtime": "robot/meshes/m009_j4.stl"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m010_j5.stl",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/fanuc/crx5ia/visual/j5.stl",
+      "sha256": "d1017be531be8547c3b552d2195e2af8af949908e8a61c33a30d905b0d441e36",
+      "runtime": "robot/meshes/m010_j5.stl"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m011_j5.stl",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/fanuc/crx5ia/collision/j5.stl",
+      "sha256": "8ac2ab2b5eaab0582d206a8c6d18d63424e735a515a9c8c3b7b1d7536dc1ef25",
+      "runtime": "robot/meshes/m011_j5.stl"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m012_j6.stl",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/fanuc/crx5ia/visual/j6.stl",
+      "sha256": "46c7be6aca90b8bdddcf42ec645335a9318f86cc957b41060809d6670eefae68",
+      "runtime": "robot/meshes/m012_j6.stl"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m013_j6.stl",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/fanuc/crx5ia/collision/j6.stl",
+      "sha256": "1cf64807c9018e548cd365d86d63842a3b20335213c8b69a89f9a82924c17ad8",
+      "runtime": "robot/meshes/m013_j6.stl"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m014_flange_B.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/flange_B.STL",
+      "sha256": "c5051bf5e1ee87cdecc061326d4413b9e6232fe07777e5b3437f4a459a9280bc",
+      "runtime": "robot/meshes/m014_flange_B.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m015_wrist_B.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/wrist_B.STL",
+      "sha256": "ce978dda8bbfb8ad59cb2f5decf647882d1be67fd758329d40c7c4cefacbf771",
+      "runtime": "robot/meshes/m015_wrist_B.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m016_wrist_collision.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/wrist_collision.STL",
+      "sha256": "147da80c56a334d83b1ac882f3110b29401d5806c94b993e77e9d763bdca2b54",
+      "runtime": "robot/meshes/m016_wrist_collision.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m017_left_hand_C_MC_visual.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/left_hand_C_MC_visual.STL",
+      "sha256": "41301682f7da6d9b9f16d2c9248169a8d257c3c816d4ae8df0258187d06fa54b",
+      "runtime": "robot/meshes/m017_left_hand_C_MC_visual.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m018_left_hand_C_MC.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/left_hand_C_MC.STL",
+      "sha256": "01e17ed8392d99e76d1c00a849749610c3f7715f18ea12b107ba56eba3541fee",
+      "runtime": "robot/meshes/m018_left_hand_C_MC.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m019_left_thumb_CMC_VL.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/left_thumb_CMC_VL.STL",
+      "sha256": "9c862ce10c4958ef967ed46fed837fafb20dd2c84a23ef9ee4f793576ef1fb93",
+      "runtime": "robot/meshes/m019_left_thumb_CMC_VL.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m020_left_thumb_MC_visual.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/left_thumb_MC_visual.STL",
+      "sha256": "da4fb47f6126ca3b653689aea6d958e08dde7d0c232a3043773e18f447aa121a",
+      "runtime": "robot/meshes/m020_left_thumb_MC_visual.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m021_left_thumb_MC.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/left_thumb_MC.STL",
+      "sha256": "3f15b81f22feec350ae2f60a7c69ca36028bd580d6cf4722d4f759d401ea02f9",
+      "runtime": "robot/meshes/m021_left_thumb_MC.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m022_left_thumb_MCP_VL_visual.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/left_thumb_MCP_VL_visual.STL",
+      "sha256": "47f990c04f09174666773687f9e4e1b4031dd150481c1d26719bbba874ae0709",
+      "runtime": "robot/meshes/m022_left_thumb_MCP_VL_visual.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m023_left_thumb_PP_visual.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/left_thumb_PP_visual.STL",
+      "sha256": "7f4a561b611af82e27bb5c8d6838d574e71e2ede42d25edf1f57c2b54ebde072",
+      "runtime": "robot/meshes/m023_left_thumb_PP_visual.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m024_left_thumb_PP.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/left_thumb_PP.STL",
+      "sha256": "2847673ad531a6d1fe3d12b3433d080358727def9acade9f0319c18579676b13",
+      "runtime": "robot/meshes/m024_left_thumb_PP.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m025_DP_Visual_HB1_TH.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/DP_Visual_HB1_TH.STL",
+      "sha256": "16584576da037618d311cee65a7a459adeae36ae854d0c974c225ceb3c0f145a",
+      "runtime": "robot/meshes/m025_DP_Visual_HB1_TH.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m026_DP_HB1_TH.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/DP_HB1_TH.STL",
+      "sha256": "df2dcfc770ecf81e893a65d28994ff608556156f4e9a0b447086ab6de485cd75",
+      "runtime": "robot/meshes/m026_DP_HB1_TH.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m027_elastomer_HB1_TH.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/elastomer_HB1_TH.STL",
+      "sha256": "437f363ca7a40b6e9b9152ebb81db249c51de71565cdb44b7df6e2cdf0da3312",
+      "runtime": "robot/meshes/m027_elastomer_HB1_TH.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m028_left_MCP_VL_visual.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/left_MCP_VL_visual.STL",
+      "sha256": "0e8b15c4d8426a26cb222b8c1592f5e913c079aebdc0abaecda273b7d8ed0f3a",
+      "runtime": "robot/meshes/m028_left_MCP_VL_visual.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m029_MCP_VL.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/MCP_VL.STL",
+      "sha256": "587e34505de3b4f5b7131e6554e0ab92a18a3c28d250ea46eaf728c4539bf77d",
+      "runtime": "robot/meshes/m029_MCP_VL.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m030_left_PP_visual.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/left_PP_visual.STL",
+      "sha256": "881e6eeeaecbf0a8bd6b11fa7f41a5aa139900635fe82b765586460c9a9c1580",
+      "runtime": "robot/meshes/m030_left_PP_visual.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m031_left_PP.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/left_PP.STL",
+      "sha256": "6e4434712a5c668dbeda169e727629e95d4a9492fca431126543109451e2484f",
+      "runtime": "robot/meshes/m031_left_PP.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m032_left_MP_visual.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/left_MP_visual.STL",
+      "sha256": "0e9ac7a8208ab2478cdff8ae40036b93e040a05f89ae0c43ece83a62fdf15293",
+      "runtime": "robot/meshes/m032_left_MP_visual.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m033_left_MP.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/left_MP.STL",
+      "sha256": "1f0a96877af9ec35f20941ae696e9e22cedc6e341703657b0c6d0ebc982897a9",
+      "runtime": "robot/meshes/m033_left_MP.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m034_DP_visual_HB1_4F.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/DP_visual_HB1_4F.STL",
+      "sha256": "5123fd1776cfc82895f9f0b6ba4098522baaad9ebaaa3110ff1246775cfbd737",
+      "runtime": "robot/meshes/m034_DP_visual_HB1_4F.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m035_DP_HB1_4F.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/DP_HB1_4F.STL",
+      "sha256": "b28a529aadb4a084912f3697b117ba43fd13c6f3136e48166b5dd1616d9f3eef",
+      "runtime": "robot/meshes/m035_DP_HB1_4F.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m036_elastomer_HB1_4F.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/elastomer_HB1_4F.STL",
+      "sha256": "88b214c5c614b4b5f0c7cf195a90825b41e20745b1b65442854b371ff065e858",
+      "runtime": "robot/meshes/m036_elastomer_HB1_4F.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m037_left_pinky_MC_visual.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/left_pinky_MC_visual.STL",
+      "sha256": "d49c63f5adeca6b1f6e329d7e541b09fdc48259d88aec3ff4c5ac371648cb881",
+      "runtime": "robot/meshes/m037_left_pinky_MC_visual.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m038_left_pinky_MC.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/left_pinky_MC.STL",
+      "sha256": "f7a7192ae246a6b88f9096332216013c8f6be507ee0dc9bfd4444518453b0c13",
+      "runtime": "robot/meshes/m038_left_pinky_MC.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m039_flange_B.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/flange_B.STL",
+      "sha256": "c5051bf5e1ee87cdecc061326d4413b9e6232fe07777e5b3437f4a459a9280bc",
+      "runtime": "robot/meshes/m039_flange_B.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m040_wrist_B.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/wrist_B.STL",
+      "sha256": "ce978dda8bbfb8ad59cb2f5decf647882d1be67fd758329d40c7c4cefacbf771",
+      "runtime": "robot/meshes/m040_wrist_B.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m041_wrist_collision.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/wrist_collision.STL",
+      "sha256": "147da80c56a334d83b1ac882f3110b29401d5806c94b993e77e9d763bdca2b54",
+      "runtime": "robot/meshes/m041_wrist_collision.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m042_right_hand_C_MC_visual.STL",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/meshes/m042_right_hand_C_MC_visual.STL",
+      "sha256": "9234e513974246de38de76ce5f2a48078ebb014e890083219e2bd93caef55b60",
+      "runtime": "robot/meshes/m042_right_hand_C_MC_visual.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m043_right_hand_C_MC.STL",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/meshes/m043_right_hand_C_MC.STL",
+      "sha256": "8c52941db271e9331f0b32ec581c078af7f8cb372fb97f021d5b1dec2d2426ae",
+      "runtime": "robot/meshes/m043_right_hand_C_MC.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m044_right_thumb_CMC_VL_visual.STL",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/meshes/m044_right_thumb_CMC_VL_visual.STL",
+      "sha256": "ebaf499965a51e4b539b7ec5481efbddaf2003b69d0e5e72425a430cecd187b0",
+      "runtime": "robot/meshes/m044_right_thumb_CMC_VL_visual.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m045_right_thumb_MC_visual.STL",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/meshes/m045_right_thumb_MC_visual.STL",
+      "sha256": "81f4bf8c39117b7bf7a4f0fdeb577948056139a84927adc55e9b049434a41a3b",
+      "runtime": "robot/meshes/m045_right_thumb_MC_visual.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m046_right_thumb_MC.STL",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/meshes/m046_right_thumb_MC.STL",
+      "sha256": "deb6d97eb2d7223d72c23ebb32f874644dcf78848389f14dcabe3016aae5dd6c",
+      "runtime": "robot/meshes/m046_right_thumb_MC.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m047_right_thumb_MCP_VL_visual.STL",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/meshes/m047_right_thumb_MCP_VL_visual.STL",
+      "sha256": "30d656738130093b7023100c73fac065a173aaba2e4314034c050c984005d634",
+      "runtime": "robot/meshes/m047_right_thumb_MCP_VL_visual.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m048_right_thumb_PP_visual.STL",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/meshes/m048_right_thumb_PP_visual.STL",
+      "sha256": "1024905f9af3ad14160ce55d2e1d98fb7028274f7b267bee8b057754eb165faa",
+      "runtime": "robot/meshes/m048_right_thumb_PP_visual.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m049_right_thumb_PP.STL",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/meshes/m049_right_thumb_PP.STL",
+      "sha256": "795b35f943c4272314d5e72497aaea2ef998458b0259a6609577d3694aeff869",
+      "runtime": "robot/meshes/m049_right_thumb_PP.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m050_DP_Visual_HB1_TH.STL",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/meshes/m050_DP_Visual_HB1_TH.STL",
+      "sha256": "db4e895306f51b7cc369b01b705d276b6d69c773033d7e01c8bafbf2d1ecd7e8",
+      "runtime": "robot/meshes/m050_DP_Visual_HB1_TH.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m051_DP_HB1_TH.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/DP_HB1_TH.STL",
+      "sha256": "df2dcfc770ecf81e893a65d28994ff608556156f4e9a0b447086ab6de485cd75",
+      "runtime": "robot/meshes/m051_DP_HB1_TH.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m052_elastomer_HB1_TH.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/elastomer_HB1_TH.STL",
+      "sha256": "437f363ca7a40b6e9b9152ebb81db249c51de71565cdb44b7df6e2cdf0da3312",
+      "runtime": "robot/meshes/m052_elastomer_HB1_TH.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m053_right_MCP_VL_visual.STL",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/meshes/m053_right_MCP_VL_visual.STL",
+      "sha256": "ec48548aaafa6589112e9b609ed58f1b5e7ec0157ca15e0e4e8c93bff706a9d0",
+      "runtime": "robot/meshes/m053_right_MCP_VL_visual.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m054_MCP_VL.STL",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/meshes/m054_MCP_VL.STL",
+      "sha256": "350f66d656fef760a7f4f0c4a026951e9d831ca65a9c5e4e34825b694ed6b11a",
+      "runtime": "robot/meshes/m054_MCP_VL.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m055_right_PP_visual.STL",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/meshes/m055_right_PP_visual.STL",
+      "sha256": "aa8b0ac6b6a7769033daa149416035712b23b79af0a7ddeb83d62142f8ff8a14",
+      "runtime": "robot/meshes/m055_right_PP_visual.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m056_right_PP.STL",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/meshes/m056_right_PP.STL",
+      "sha256": "ed975b59e2569759ff28a397dab71d84667161d3b90b41d625bc5e1f5ac6536c",
+      "runtime": "robot/meshes/m056_right_PP.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m057_right_MP_visual.STL",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/meshes/m057_right_MP_visual.STL",
+      "sha256": "af867d754ae0f3d5c38610f72cf4699789c82bb0391c2a406e6924f76e850ec6",
+      "runtime": "robot/meshes/m057_right_MP_visual.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m058_right_MP.STL",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/meshes/m058_right_MP.STL",
+      "sha256": "98ad7e6e990f61857d6ad28860bba7e0dcba78761a513d60fdc527e9d56bbe8e",
+      "runtime": "robot/meshes/m058_right_MP.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m059_DP_visual_HB1_4F.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/DP_visual_HB1_4F.STL",
+      "sha256": "5123fd1776cfc82895f9f0b6ba4098522baaad9ebaaa3110ff1246775cfbd737",
+      "runtime": "robot/meshes/m059_DP_visual_HB1_4F.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m060_DP_HB1_4F.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/DP_HB1_4F.STL",
+      "sha256": "b28a529aadb4a084912f3697b117ba43fd13c6f3136e48166b5dd1616d9f3eef",
+      "runtime": "robot/meshes/m060_DP_HB1_4F.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m061_elastomer_HB1_4F.STL",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/meshes/sharpa_left/elastomer_HB1_4F.STL",
+      "sha256": "88b214c5c614b4b5f0c7cf195a90825b41e20745b1b65442854b371ff065e858",
+      "runtime": "robot/meshes/m061_elastomer_HB1_4F.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m062_right_pinky_MC_visual.STL",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/meshes/m062_right_pinky_MC_visual.STL",
+      "sha256": "5ae38bab4f573bd147e5a5e231eb399e2396575884cd36e574235258a048e53b",
+      "runtime": "robot/meshes/m062_right_pinky_MC_visual.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/meshes/m063_right_pinky_MC.STL",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/meshes/m063_right_pinky_MC.STL",
+      "sha256": "1f8207aff0f2f6ca2f1de1a8bbbbcd4183300bc3778d55821c2aae9b490b7dd3",
+      "runtime": "robot/meshes/m063_right_pinky_MC.STL"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/initial_pose.yaml",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/initial_pose.yaml",
+      "sha256": "7f877397480c534f37c06255d2af76caee61b98957ea059b4cd9a05a60911419",
+      "runtime": "robot/initial_pose.yaml",
+      "original_sha256": "dc0feb63b3e0a579d667c63356249c8d73c117e29c418be292ac44fc1061ba4b"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/mesh_conversion.json",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/mesh_conversion.json",
+      "sha256": "b7aaaca62f298df774dc1a65daefe48b26232e2c3aebd0aac6dac3abe949f653",
+      "runtime": "robot/mesh_conversion.json"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/licenses/000_LICENSE",
+      "path": "examples/fixtures/me231a_mug_10deg/robot/licenses/000_LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "runtime": "robot/licenses/000_LICENSE"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/licenses/001_LICENSE.txt",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/licenses/sharpa_LICENSE.txt",
+      "sha256": "f6a348fca3d77ddf60e66a3288b060e09b12afdebeabc6fc490b272ecfa10e43",
+      "runtime": "robot/licenses/001_LICENSE.txt"
+    },
+    {
+      "original": "output/simulation/transition_placement_20261130_right_on_v1/session/robot_snapshot/licenses/002_NOTICE.txt",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/licenses/sharpa_NOTICE.txt",
+      "sha256": "bee17b99ba47b327197e75f2d62e3fadbff246f6e4b84e15550afe12fbd2f3d6",
+      "runtime": "robot/licenses/002_NOTICE.txt"
+    },
+    {
+      "original": "assets/robot/crx5ia_sharpa_wave_left/licenses/fanuc_Apache-2.0.txt",
+      "path": "assets/robot/crx5ia_sharpa_wave_left/licenses/fanuc_Apache-2.0.txt",
+      "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/mesh/simplified.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/mesh/simplified.obj",
+      "sha256": "1006a3903219ad0ca22f91f4d33de9fd6367c08afe94614dd8a4a8f206582d8e"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_000.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_000.obj",
+      "sha256": "dd66ba4a504e187f2b6ecb714b3763879ccab26358d0c51a071c18068cdb2703"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_001.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_001.obj",
+      "sha256": "c5c75db6cd69c61774693f1d079b35bf77b6098c4581c864e1500db3c0b18f71"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_002.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_002.obj",
+      "sha256": "77574636b1bb1de273ef04685c1b43d797fb6d0a9ddaa9607c1a5cce3028df4a"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_003.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_003.obj",
+      "sha256": "cc9fc21f16741137920ccfd82e6ad76703b8ac0f48bc513c1a1848ed6fb073f3"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_004.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_004.obj",
+      "sha256": "a357b6211f35e628efce93fdeb6ef84fcfe7f313ee2a3706f263bea4855bd264"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_005.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_005.obj",
+      "sha256": "72c743d3b68704123eb881788948f0b52809b3b1306f25c3e877a3e41ab8b49a"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_006.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_006.obj",
+      "sha256": "c5dd6c0ae848cdc9626c57e859fabbf1bc2f28d991393472be2bcb50e1681f49"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_007.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_007.obj",
+      "sha256": "74e11d2e68e3eb5ad4d8f994974428fffbcca69897be383f6c70bcfe5e0fad3e"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_008.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_008.obj",
+      "sha256": "7a809789afbad5c78df67f00b25be6be7a3b508f36c8fcd805cc4228ac857bb3"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_009.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_009.obj",
+      "sha256": "50cc676480307e20fa9a2b7420dd0caed3585ec95e24a8162b2473cf1aa798d1"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_010.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_010.obj",
+      "sha256": "4ac613992e8b874fedecd6a606136ef2c965f336c2e786e369c2c5942100e34a"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_011.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_011.obj",
+      "sha256": "389ea577e21bfff48c1a64c914642259f328740116bd9fbf3049e9726defd959"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_012.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_012.obj",
+      "sha256": "c582f92a1749a8071bda6df489681508ce03d3bd5a83ea6e8297ea9a74fc366f"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_013.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_013.obj",
+      "sha256": "2aed32cad97aa2ab3f33453339c7b8abe7944ced70dd7f3ca8ec84a546a67e21"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_014.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_014.obj",
+      "sha256": "3bf1ed014a2f248006a55f18809acf6c1e2a07b1b9bcf3536f69d0013bea3874"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_015.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_015.obj",
+      "sha256": "1d494a1c2c0008085bc6a2445625f36dfd1da349e37597f85eba3418e699aac0"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_016.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_016.obj",
+      "sha256": "185651bdd3777cf19fd77ed910dd9b27d81ef67dd1e55da17e93d06a2a53663e"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_017.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_017.obj",
+      "sha256": "dd8dd40b7095e1269e88eb11c00baee8017b50e35d776cbdd34ee0b0134f0331"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_018.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_018.obj",
+      "sha256": "f8d5e50a3955db8356cb76f603ec42cfddccd22a25c3de6fffcc1472eac319af"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_019.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_019.obj",
+      "sha256": "58cc6f9530526eeb2caf45f2e3342ea92ac9ab0c94eb28de9e3956b71c1b1090"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_020.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_020.obj",
+      "sha256": "9cd06fa6d0293d7ebd93abda92571c9e6e5719e5032e369fa2b616c3d0e948ab"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_021.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_021.obj",
+      "sha256": "d122d51aff18c77a52ca27c3a850bde1d51723017d3a57fccc8ff3853948fcf0"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_022.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_022.obj",
+      "sha256": "18162a3940734bf627ba4edffd4245500bc02cde010ea8a63a7571a0484e7877"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_023.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_023.obj",
+      "sha256": "713d3b60a79ab51a6a3cc9df2ccbaca11ec4f876bbfa28660f65a196853d84e9"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_024.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_024.obj",
+      "sha256": "ff6e7ead81a374b446782cf0c7be3ecbb6c2b63f7a637347f678a86ea30f771e"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_025.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_025.obj",
+      "sha256": "3db02dfa20e0ec7b9cde7eaaab2cf2178de2a4134adad92f47cb52b957e8fd3a"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_026.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_026.obj",
+      "sha256": "70784e378bcc5ccde7b34d4ead64bea436c4ae853733d36e8c01238688031137"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_027.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_027.obj",
+      "sha256": "4fd2d6ca909549fb9b773d177e8a80ad18ee75b480beb0e2f82b6973e7b7a253"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_028.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_028.obj",
+      "sha256": "5c9708210599bce3062d4f7d9cc389e4f665d7ee2e538e8e098b42e2b000e841"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_029.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_029.obj",
+      "sha256": "a89c326c8ea2e746f66cade94454fd2c44d581c22cfcfcc271d0f379aa237184"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_030.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_030.obj",
+      "sha256": "2f8e0364f6d26801e84706698b11e60041f35d35aadb990e461d4f4c6ce37530"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_031.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_031.obj",
+      "sha256": "128fd8f5f95ee1cbf441c515c6d7a31dabb14e78d90779b8b2ea895581f60a71"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_032.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_032.obj",
+      "sha256": "6c1ee051598ad6a307287df30dcb15eced9de476e0fbb34deaf3618167de6f43"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_033.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_033.obj",
+      "sha256": "e240c6e01ed941389586ebd92db31fe207968f91704b527b8a4292f5ea9e22de"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_034.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_034.obj",
+      "sha256": "cdd66f39c32e6276902d910d1256228f27496f066e0ad99065efac9eca8ba2a9"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_035.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_035.obj",
+      "sha256": "4f6ea137672291896684f51de425fdee49f189cbdf6bca09aeeedee60ffdb55b"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_036.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_036.obj",
+      "sha256": "05a654192823e17006f7ab9f2e63cd43dcfa0b92de789247e432fd696a205d7a"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_037.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_037.obj",
+      "sha256": "551ed2c54263f2e5e5e4a5e55000c7729dea8e7b236e8be4d6471644869bcba4"
+    },
+    {
+      "original": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_038.obj",
+      "path": "examples/assets/object/DGN_2k/processed_data/core_mug_a3cd44bbd3ba5b019a4cbf5d3b79df06/urdf/meshes/convex_piece_038.obj",
+      "sha256": "6d35b0ed15ccf6d9fa6410c69183738b75d4db2895ffa6afc995b6e2c38254c2"
+    },
+    {
+      "original": "src/ada_grasp_ctrl/config/calibration/dual_system_calibration.json",
+      "path": "src/ada_grasp_ctrl/config/calibration/dual_system_calibration.json",
+      "sha256": "14d281b8b1393b4b019b2231418be2a9feefd9f85be692d4bef865339b80319a"
+    },
+    {
+      "original": "src/ada_grasp_ctrl/config/experiments/crx_simulation.yaml",
+      "path": "src/ada_grasp_ctrl/config/experiments/crx_simulation.yaml",
+      "sha256": "7ce2bd34fb9db4e3cd7ff90e2a35e872e18fffdfb0d42a494730ab354ff557b7"
+    },
+    {
+      "original": "src/ada_grasp_ctrl/experiments/simulated_object_cloud.py",
+      "path": "src/ada_grasp_ctrl/experiments/simulated_object_cloud.py",
+      "sha256": "b60afc755e3c4574f3765ab7f347ea299d0364a81fe2005f992bc2c0dda67506"
+    },
+    {
+      "original": "src/ada_grasp_ctrl/experiments/sharpa_contact_profile.py",
+      "path": "src/ada_grasp_ctrl/experiments/sharpa_contact_profile.py",
+      "sha256": "f3381de83da1060533e9cb3c2d217fbf442fa646a60f640abccec3a6c98c13d1"
+    },
+    {
+      "original": "src/ada_grasp_ctrl/robot_environment/model.py",
+      "path": "src/ada_grasp_ctrl/robot_environment/model.py",
+      "sha256": "f5420c0f63f8fdb010b6bfd9c90ffbfc96561d9ec7fee624188c2cd9544b706e"
+    },
+    {
+      "original": "src/ada_grasp_ctrl/robot_environment/simulation.py",
+      "path": "src/ada_grasp_ctrl/robot_environment/simulation.py",
+      "sha256": "1ac207f9da777d8fd3ae4c2f0f1c670df56b21c13f2d874d74b185b963a33c8c"
+    },
+    {
+      "original": "src/ada_grasp_ctrl/pipeline/simulation_scene.py",
+      "path": "src/ada_grasp_ctrl/pipeline/simulation_scene.py",
+      "sha256": "4fff3025974f0ff0ec1c12f5648cada81903d8fb5cce28f2b71b390ca3d95d68"
+    },
+    {
+      "original": "pyproject.toml",
+      "path": "pyproject.toml",
+      "sha256": "0a9e5bedd0a6c6c2091b7ed74e8f0d93e41632da317cdeb8d7890522b2d8d3fe"
+    },
+    {
+      "original": "environment.yml",
+      "path": "environment.yml",
+      "sha256": "7f53e3f1eb70d5589d8aaa3bc6fce4fd7c36f5e0d5e540ae04c1e4e8a705cff2"
+    }
+  ]
+}

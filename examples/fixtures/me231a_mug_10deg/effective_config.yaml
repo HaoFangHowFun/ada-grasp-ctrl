@@ -1,0 +1,73 @@
+{
+  "above_object_clearance_m": 0.1,
+  "above_object_hand_factor": 1.5,
+  "above_object_open_hand": true,
+  "complete_cycle": true,
+  "controller": {
+    "hardware_enable": false,
+    "mode": "baseline"
+  },
+  "enabled_arms": [
+    "right"
+  ],
+  "endpoint_inward_offset_m": 0.1,
+  "environment": "simulation",
+  "extrinsics": null,
+  "grasp_mode": "auto",
+  "grasp_model": "native_multimode",
+  "hand_arrival_required": false,
+  "hand_tolerance": 0.06,
+  "hardware_placement": {
+    "clearance_m": 0.1
+  },
+  "hierarchical_selector": {
+    "prior": {
+      "kind": "ranking",
+      "ranking": [
+        "right_full",
+        "left_full"
+      ],
+      "schema_version": 1
+    },
+    "supported_modes": [
+      "right_full",
+      "left_full"
+    ]
+  },
+  "hold_s": 5.0,
+  "lift_height_m": 0.05,
+  "me231a": true,
+  "mirroring": {
+    "plane_normal_world": [
+      0,
+      1,
+      0
+    ],
+    "plane_point": "object_point_cloud_centroid"
+  },
+  "robot_snapshot": "@run/robot",
+  "samples": 8,
+  "schema_version": 1,
+  "seed": 4,
+  "simplified": true,
+  "simulation": {
+    "contact_profile": "dexgraspbench",
+    "gravity_mode": "object_only",
+    "placement": {
+      "preplace_height_m": 0.15,
+      "release_1_s": 0.5,
+      "release_2_s": 1.0,
+      "retreat_distance_m": 0.1,
+      "retreat_lift_height_m": 0.1,
+      "retreat_lift_s": 2.0,
+      "retreat_s": 2.0,
+      "settle_s": 0.5
+    },
+    "placement_lift_height_m": 0.15,
+    "reference_hz": 25,
+    "squeeze_extrapolate_ratio": 2.0,
+    "stage_completion": "timed"
+  },
+  "speed_scale": 1.0,
+  "table_plane": "@repo/src/ada_grasp_ctrl/config/calibration/three_camera_20261129/table/table_plane.json"
+}
