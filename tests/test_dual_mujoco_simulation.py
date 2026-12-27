@@ -225,6 +225,43 @@ class SceneContracts(unittest.TestCase):
                     np.testing.assert_array_equal(geom.solref, source_model.geom(geom_id).solref)
                     np.testing.assert_array_equal(geom.solimp, source_model.geom(geom_id).solimp)
 
+    def test_can_r16_only_changes_the_object_table_pair(self) -> None:
+        request = self.builder.defaults("ddg_gd_can_poisson_016")
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as old:
+            scene, _, _ = self.builder.confirm(request, Path(root))
+            config = deepcopy(scene.config)
+            self.assertEqual(config["object"]["physics"].pop("table_support"), "r16")
+            before = ObjectScene(config, Path(old)).sim.model
+            after = scene.sim.model
+            for field in (
+                "body_mass",
+                "body_inertia",
+                "body_ipos",
+                "body_iquat",
+                "actuator_gainprm",
+                "actuator_biasprm",
+            ):
+                np.testing.assert_allclose(getattr(after, field), getattr(before, field), atol=1e-14, rtol=0)
+            self.assertEqual(after.ngeom, before.ngeom + 18)
+            table = after.geom("simulation_table_surface").id
+            hull = after.geom("object_collision_000").id
+
+            def enabled(model: mujoco.MjModel) -> np.ndarray:
+                matching = model.geom_contype[:, None] & model.geom_conaffinity[None, :]
+                np.fill_diagonal(matching, 0)
+                return (matching | matching.T) != 0
+
+            expected = enabled(before)
+            self.assertTrue(expected[table, hull])
+            expected[table, hull] = expected[hull, table] = False
+            actual = enabled(after)
+            np.testing.assert_array_equal(actual[: before.ngeom, : before.ngeom], expected)
+            for geom in range(before.ngeom, after.ngeom):
+                np.testing.assert_array_equal(np.flatnonzero(actual[geom]), [table])
+            contacts = [c for c in scene.sim.data.contact if table in c.geom]
+            self.assertGreater(len(contacts), 2)
+            self.assertTrue(all(c.dim == 4 and hull not in c.geom for c in contacts))
+
     def test_scale_changes_support_height_and_stays_within_manifest_and_table(self):
         for key, entry in self.builder.entries.items():
             for scale in entry["scale_range"]:

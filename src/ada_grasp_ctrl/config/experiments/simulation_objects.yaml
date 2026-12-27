@@ -244,6 +244,8 @@ objects:
   - 0
   - 0
   physics:
+    # Keep the original hull for inertia and hand contacts. Partition only the table collision.
+    table_support: r16
     mass_kg: 0.1
     friction:
     - 0.8

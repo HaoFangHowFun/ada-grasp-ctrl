@@ -19,6 +19,7 @@ from ada_grasp_ctrl.robot_environment import DualArmModel, DualArmSimulation
 from ada_grasp_ctrl.robot_environment.model import side_slice
 from ada_grasp_ctrl.grasp_selection.adapters.dexlearn import file_hash
 
+from .can_table_support import install_can_support
 from .sharpa_contact_profile import apply_contact_profile
 
 
@@ -210,6 +211,7 @@ class ObjectScene:
             rgba=[0.3, 0.7, 0.3, 1],
         )
         collision_sources = sorted(obj.get("collision_meshes", []))
+        table_support = physics is not None and physics.get("table_support") is not None
         self.collision_hashes = []
         for index, raw in enumerate(collision_sources):
             path = resolve_from_root(raw).resolve(strict=True)
@@ -218,7 +220,7 @@ class ObjectScene:
             mesh.export(converted)
             name = f"object_collision_{index:03d}"
             spec.add_mesh(name=name, file=str(converted))
-            body.add_geom(
+            hull = body.add_geom(
                 name=name,
                 type=mujoco.mjtGeom.mjGEOM_MESH,
                 meshname=name,
@@ -227,6 +229,10 @@ class ObjectScene:
                 friction=friction,
             )
             self.collision_hashes.append(dict(path=str(path), sha256=file_hash(path)))
+            if table_support:
+                # Match the coordinates MuJoCo reads from the collision STL.
+                vertices = np.asarray(mesh.vertices, dtype=np.float32).astype(float)
+                install_can_support(spec, hull, obj, vertices, scale)
         if not collision_sources:
             # Diagnostic collision hull only; this never authorizes dynamic evaluation.
             body.add_geom(
@@ -304,6 +310,8 @@ class ObjectScene:
             compiled_object_mass_kg=float(self.sim.model.body("object").mass[0]),
             compiled_object_inertia_kg_m2=self.sim.model.body("object").inertia.tolist(),
         )
+        if table_support:
+            self.metadata["collision_assumption"] = "Original hull for robot contact and inertia, R16 for table only"
         if table is not None:
             self.metadata["table_footprint"] = table
         if profile is not None:
