@@ -547,6 +547,16 @@ class SimulationExecutor:
 
     def run(self, *, realtime: bool = True, continue_hold: bool = True) -> dict:
         """Execute the reviewed motion; simplified episodes stop after the final two-second observation."""
+        from .load_feedback import scene_friction
+
+        sliding = self.mpc_settings.get("physical_friction")
+        if sliding is not None:
+            self.result["contact_profile"]["friction"] = [sliding, 0.02, 0.0001]
+        with scene_friction(self.sim.model, sliding):
+            return self._execute(realtime=realtime, continue_hold=continue_hold)
+
+    def _execute(self, *, realtime: bool, continue_hold: bool) -> dict:
+        """Execute against the episode's resolved simulation model."""
         verify_plan(self.plan)
         expected = self.plan["selector_initial_q56"] if self.simplified else self.plan["initial_q56"]
         with self.lock:

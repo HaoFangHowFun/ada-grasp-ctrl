@@ -3,6 +3,10 @@
 import unittest
 from types import SimpleNamespace
 
+import mujoco
+import numpy as np
+
+from ada_grasp_ctrl.pipeline.load_feedback import scene_friction
 from ada_grasp_ctrl.pipeline.mpc_episode import settings
 from ada_grasp_ctrl.pipeline.native_adaptive import Memory, State, target
 
@@ -31,6 +35,37 @@ class ProfileTests(unittest.TestCase):
         self.assertNotIn("squeeze_strategy", old)
         self.assertNotIn("lift_posture_group", old)
         self.assertEqual(settings(CONFIG, dict(squeeze_strategy="C"), plan=PLAN)["adaptive_profile"], "legacy")
+
+    def test_separate_physical_and_internal_friction(self) -> None:
+        resolved = settings(CONFIG, plan=PLAN)
+        self.assertEqual(resolved["physical_friction"], 0.6)
+        self.assertIn("task.control.friction_cone_mu=0.6", resolved["overrides"])
+        config = dict(CONFIG, simulation=dict(physical_friction=0.7))
+        explicit = settings(config, dict(overrides=["task.control.friction_cone_mu=0.4"]), plan=PLAN)
+        self.assertEqual(explicit["physical_friction"], 0.7)
+        self.assertEqual([x for x in explicit["overrides"] if "friction" in x], ["task.control.friction_cone_mu=0.4"])
+        self.assertAlmostEqual(Memory(mu=0.4).decision(0, [], -4)["base"], 12)
+        self.assertAlmostEqual(Memory(mu=0.6).decision(0, [], -4)["base"], 8)
+        for bad in (0, -1, np.nan, np.inf):
+            with self.assertRaisesRegex(ValueError, "physical_friction"):
+                settings(dict(CONFIG, simulation=dict(physical_friction=bad)), plan=PLAN)
+        self.assertNotIn("physical_friction", settings(CONFIG, dict(adaptive_profile="legacy"), plan=PLAN))
+
+    def test_mujoco_scene_friction_and_restore(self) -> None:
+        for pair in ("", '<contact><pair geom1="ball" geom2="table"/></contact>'):
+            model = mujoco.MjModel.from_xml_string(f"""<mujoco><worldbody>
+                <geom name="table" type="plane" size="1 1 0.1"/>
+                <body pos="0 0 0.09"><freejoint/><geom name="ball" type="sphere" size="0.1"/></body>
+                </worldbody>{pair}</mujoco>""")
+            data = mujoco.MjData(model)
+            source = model.geom_friction.copy(), model.pair_friction.copy()
+            with self.assertRaises(InterruptedError), scene_friction(model, 0.6):
+                mujoco.mj_step1(model, data)
+                self.assertEqual(data.ncon, 1)
+                np.testing.assert_array_equal(data.contact[0].friction, [0.6, 0.6, 0.02, 0.0001, 0.0001])
+                raise InterruptedError
+            np.testing.assert_array_equal(model.geom_friction, source[0])
+            np.testing.assert_array_equal(model.pair_friction, source[1])
 
     def test_isolation(self) -> None:
         for plan in (

@@ -80,7 +80,7 @@ def settings(config: dict, override: dict | None = None, *, plan: dict | None = 
             raise ValueError(f"Unknown simplified MPC mode: {mode}")
         values.setdefault("target_normal_force", 5.0 if mode == "load_adaptive" else 15.0)
         policy = dict(mode=mode, lock_rp=bool(values.get("lock_rp", False)))
-        overrides.append("task.control.friction_cone_mu=0.5")
+        native = False
         if mode == "load_adaptive" and "squeeze_strategy" in values:
             if values["squeeze_strategy"] not in ("A", "B", "C"):
                 raise ValueError("Unknown squeeze_strategy")
@@ -97,7 +97,6 @@ def settings(config: dict, override: dict | None = None, *, plan: dict | None = 
                 and plan.get("environment") == "simulation"
                 and len(plan.get("active_arms", ())) == 1
             )
-            native = False
             if eligible:
                 default = "legacy" if values.get("squeeze_strategy", "A") != "A" else "WR-REF-NATIVE"
                 profile = values.get("adaptive_profile", default)
@@ -109,7 +108,15 @@ def settings(config: dict, override: dict | None = None, *, plan: dict | None = 
                     group = values.get("lift_posture_group", DEFAULT_LIFT_POSTURE_GROUP)
                     if group not in ("A", "E"):
                         raise ValueError(f"Unknown Lift posture group: {group}")
-                    policy.update(squeeze_strategy="A", squeeze_reference_ratio=2.0, lift_posture_group=group)
+                    physical = config.get("simulation", {}).get("physical_friction", 0.6)
+                    if isinstance(physical, bool) or not math.isfinite(physical) or physical <= 0:
+                        raise ValueError("simulation.physical_friction must be finite and positive")
+                    policy.update(
+                        squeeze_strategy="A",
+                        squeeze_reference_ratio=2.0,
+                        lift_posture_group=group,
+                        physical_friction=float(physical),
+                    )
             overrides.extend(
                 [
                     "task.control.solver_failure_policy=hold_current",
@@ -119,6 +126,12 @@ def settings(config: dict, override: dict | None = None, *, plan: dict | None = 
                     "task.control.jaco_reference_frame=true",
                 ]
             )
+        # Keep legacy contact laws isolated. The native cone override is also
+        # the single source of friction for load estimation during carry.
+        if not native:
+            overrides.append("task.control.friction_cone_mu=0.5")
+        elif not any(item.startswith("task.control.friction_cone_mu=") for item in overrides):
+            overrides.append("task.control.friction_cone_mu=0.6")
     if "target_normal_force" in values:
         overrides.append(f"task.control.final_sum_force={values['target_normal_force']}")
     if policy:
@@ -232,7 +245,9 @@ class Episode:
                 from .native_adaptive import NativeAdaptive
 
                 self.native = NativeAdaptive(
-                    requested["target_normal_force"], requested.get("lift_posture_group", DEFAULT_LIFT_POSTURE_GROUP)
+                    requested["target_normal_force"],
+                    requested.get("lift_posture_group", DEFAULT_LIFT_POSTURE_GROUP),
+                    mu=self.runner.grasp_ctrl.mu,
                 )
             else:
                 self.runner.grasp_ctrl.contact_establishment_only = True

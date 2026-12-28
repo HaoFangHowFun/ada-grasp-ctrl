@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 import json
 import mujoco
@@ -13,6 +15,28 @@ from ada_grasp_ctrl.experiments.simulated_object_cloud import body_pose
 from ada_grasp_ctrl.robot_environment.model import side_slice
 
 CARRY = ("lift", "hold", "reorient", "transport", "place", "settle")
+
+
+@contextmanager
+def scene_friction(model: mujoco.MjModel, sliding: float | None) -> Iterator[None]:
+    """Scope the uniform simulation material to one execution, even on failure.
+
+    MuJoCo combines geom friction before generating contacts. Explicit contact
+    pairs bypass that combination, so both sources must agree before step1.
+    """
+    if sliding is None:
+        yield
+        return
+    collision = (model.geom_contype | model.geom_conaffinity) != 0
+    geoms = model.geom_friction[collision].copy()
+    pairs = model.pair_friction.copy()
+    try:
+        model.geom_friction[collision] = [sliding, 0.02, 0.0001]
+        model.pair_friction[:] = [sliding, sliding, 0.02, 0.0001, 0.0001]
+        yield
+    finally:
+        model.geom_friction[collision] = geoms
+        model.pair_friction[:] = pairs
 
 
 @dataclass
@@ -171,6 +195,7 @@ class Feedback:
             float(executor.config.get("mass_kg", 0.4)) if self.vertical else float(sim.model.body_mass[self.obj])
         )
         self.mu_seen = set()
+        self.scene_mu = executor.mpc_settings.get("physical_friction")
         self.meta = executor.result["experiment"] = dict(
             method=self.method,
             mass_kg=self.mass,
@@ -208,7 +233,9 @@ class Feedback:
         self.stream = (executor.root / "measurements.jsonl").open("w")
 
     def contacts(self) -> None:
-        """Override only generated active hand/object contacts before constraint solving."""
+        """Only historical profiles need a hand/object override after contact generation."""
+        if self.scene_mu is not None:
+            return
         m, d = self.sim.model, self.sim.data
         changed = False
         for c in d.contact:
@@ -273,7 +300,7 @@ class Feedback:
             track.point = pt
             tracks.append(track)
             self.mu_seen.update(map(float, d.contact[c["contact_id"]].friction[:2]))
-            if self.mu_seen != {0.5}:
+            if self.mu_seen != {self.scene_mu if self.scene_mu is not None else 0.5}:
                 raise ValueError("Unexpected hand-object sliding friction")
             p = c["contact_pos"]
             v = material_velocity(m, d, m.body(c["body1_name"]).id, p) - material_velocity(m, d, self.obj, p)

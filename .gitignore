@@ -24,6 +24,7 @@ htmlcov/
 venv/
 env/
 .conda/
+/.conda
 
 # Runtime outputs and externally restored data
 output/
