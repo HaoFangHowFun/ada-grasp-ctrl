@@ -6,6 +6,7 @@ import time
 import numpy as np
 from ada_grasp_ctrl.dual_mpc.native_force import joint_solve
 from ada_grasp_ctrl.tasks.control_eval_func.episode_runner import StepControl
+from .closing import ClosingClock
 from .mpc_episode import DEFAULT_LIFT_POSTURE_GROUP
 from .placement_schedule import planned_stage
 from .simulation_placement import vertical_path, VERTICAL_CLOCK
@@ -20,6 +21,7 @@ class State:
     goal: float = 5.0
     last: int = -1
     info: dict | None = None
+    clock: ClosingClock | None = None
 
     def ramp(
         self,
@@ -43,7 +45,7 @@ class State:
             self.stage = 2
         elif free:
             self.stage = 1
-        inc = self.goal / ns
+        inc = self.clock.increment(index, self.goal) if self.clock else self.goal / ns
         self.desired = max(0.2, obs - inc) if self.stage == 1 else min(self.goal + 0.2, max(obs, prev) + inc)
         self.last = index
         self.info = dict(
@@ -148,10 +150,15 @@ class NativeAdaptive:
     """Share applied increments and force ramp across both grasp samplers."""
 
     def __init__(
-        self, goal: float = 5.0, lift_posture_group: str = DEFAULT_LIFT_POSTURE_GROUP, *, mu: float = 0.5
+        self,
+        goal: float = 5.0,
+        lift_posture_group: str = DEFAULT_LIFT_POSTURE_GROUP,
+        *,
+        mu: float = 0.5,
+        clock: ClosingClock | None = None,
     ) -> None:
         self.lift_posture_group = lift_posture_group
-        self.ramp = State(goal=goal)
+        self.ramp = State(goal=goal, clock=clock)
         self.memory = Memory(goal, mu=mu)
         self.last_qd = None
 

@@ -27,10 +27,11 @@ class Controller:
     owns stage switching, force trajectory, optimization and solver-failure policy.
     """
 
-    def __init__(self, mode: str) -> None:
+    def __init__(self, mode: str, *, wait_steps: int | None = None) -> None:
         if mode not in MODES:
             raise ValueError(f"Unknown controller mode {mode!r}; expected linear or ours")
         self.mode = mode
+        self.wait_steps = wait_steps
         self.policy = _CoordinatedWrenchPolicy(WrenchControlPolicy(True)) if mode == "ours" else None
         self._diagnostics: dict = {}
 
@@ -43,7 +44,9 @@ class Controller:
             self.policy.initialize(runner)
 
     def max_steps(self) -> int:
-        """Retain original MPC timeout; linear ends at the final reference time."""
+        """Use an explicit post-path budget when supplied by the adaptive episode."""
+        if self.policy and self.wait_steps is not None:
+            return len(self.runner.qpos_path) + self.wait_steps
         return self.policy.max_steps(self.runner) if self.policy else len(self.runner.qpos_path)
 
     def should_stop(self, state: EpisodeStep) -> bool:

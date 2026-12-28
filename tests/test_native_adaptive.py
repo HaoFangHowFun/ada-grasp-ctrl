@@ -25,7 +25,8 @@ class ProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Lift posture group"):
             settings(CONFIG, dict(lift_posture_group="F"), plan=PLAN)
         self.assertEqual(default["squeeze_strategy"], "A")
-        self.assertEqual(default["squeeze_reference_ratio"], 2)
+        self.assertEqual(default["squeeze_reference_ratio"], 1)
+        self.assertEqual(default["closing_speed"], 3.0)
         self.assertEqual(default["target_normal_force"], 5)
         self.assertIn("task.control.stage2_Ks_hand_only=true", default["overrides"])
         self.assertIn("task.control.stage2_tan_force_constraint=false", default["overrides"])

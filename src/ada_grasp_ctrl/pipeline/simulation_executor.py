@@ -680,6 +680,9 @@ class SimulationExecutor:
 
                             if not (self.mpc.full_placement and self.mpc.completed and stage["phase"] == "retreat"):
                                 simulation_stage(self, stage)
+                    reviewed_duration = stage["duration_s"]
+                    if self.mpc is not None and self.mpc.closing is not None:
+                        stage = self.mpc.closing.retime(stage)
                     if stage["phase"] == "lift":
                         self.pre_lift_pose = body_pose(self.sim)
                     began = float(self.sim.data.time)
@@ -694,7 +697,8 @@ class SimulationExecutor:
                     event = dict(
                         phase=stage["phase"],
                         start_s=began,
-                        reviewed_duration_s=stage["duration_s"],
+                        reviewed_duration_s=reviewed_duration,
+                        nominal_duration_s=stage["duration_s"],
                         scheduled_total_s=timed_duration,
                         completion_policy=completion,
                     )

@@ -5,8 +5,12 @@ import math
 
 import numpy as np
 
+from ada_grasp_ctrl.dual_mpc.controller import CONTROL_DT
 from ada_grasp_ctrl.experiments.right_ros_contract import side_names
 from ada_grasp_ctrl.ros_execution.shared_packet import stage_reference
+
+from .closing import ClosingClock, DEFAULT_SPEED, WAIT_SECONDS, ticks
+from .shared_timing import _number
 
 DEFAULT_LIFT_POSTURE_GROUP = "E"
 
@@ -109,13 +113,15 @@ def settings(config: dict, override: dict | None = None, *, plan: dict | None = 
                     if group not in ("A", "E"):
                         raise ValueError(f"Unknown Lift posture group: {group}")
                     physical = config.get("simulation", {}).get("physical_friction", 0.6)
-                    if isinstance(physical, bool) or not math.isfinite(physical) or physical <= 0:
-                        raise ValueError("simulation.physical_friction must be finite and positive")
+                    speed = values.get("closing_speed", DEFAULT_SPEED)
+                    adjustment = plan.get("pose_adjustment") or {}
+                    ratio = adjustment.get("squeeze_extrapolate_ratio", values.get("squeeze_reference_ratio", 1.0))
                     policy.update(
                         squeeze_strategy="A",
-                        squeeze_reference_ratio=2.0,
+                        squeeze_reference_ratio=_number(ratio, "mpc.squeeze_reference_ratio", positive=True),
+                        closing_speed=_number(speed, "mpc.closing_speed", positive=True),
                         lift_posture_group=group,
-                        physical_friction=float(physical),
+                        physical_friction=_number(physical, "simulation.physical_friction", positive=True),
                     )
             overrides.extend(
                 [
@@ -199,18 +205,25 @@ def validate_execution(plan: dict, requested: dict) -> dict:
     return info
 
 
-def episode_references(plan: dict, side: str, start_stage: str) -> tuple[np.ndarray, np.ndarray]:
+def episode_references(
+    plan: dict, side: str, start_stage: str, *, clock: ClosingClock | None = None
+) -> tuple[np.ndarray, np.ndarray]:
     """Sample selected nominal geometry at 10 Hz, retaining the Squeeze ramp length."""
     stages = plan["schedule"]["stages"]
     begin = next(i for i, s in enumerate(stages) if s["phase"] == start_stage)
     end = next(i for i, s in enumerate(stages) if s["phase"] == "squeeze")
     approach, squeeze = [], []
     for stage in stages[begin : end + 1]:
+        if clock is not None:
+            stage = clock.retime(stage)
         target = squeeze if stage["phase"] == "squeeze" else approach
         duration = stage["duration_s"]
-        for index in range(max(1, math.ceil(duration / 0.1))):
+        count = ticks(duration) if clock else max(1, math.ceil(duration / CONTROL_DT))
+        for index in range(count):
             target.append(
-                stage_reference(stage, side, stage["arms"][side]["start_positions_rad"], (index + 1) * 0.1, duration)
+                stage_reference(
+                    stage, side, stage["arms"][side]["start_positions_rad"], (index + 1) * CONTROL_DT, duration
+                )
             )
     return np.asarray(approach), np.asarray(squeeze)
 
@@ -233,7 +246,16 @@ class Episode:
         robot = ActiveRobot(scene, self.side)
         model = ActiveKinematics(scene.robot, self.side, q56)
         adaptor = RobotAdaptor(model, robot.dof_names, robot.doa_names, robot.doa2dof_matrix)
-        approach, squeeze = episode_references(plan, self.side, self.info["start_stage"])
+        self.closing = None
+        if (
+            self.info.get("controller") == "load_adaptive"
+            and requested.get("adaptive_profile") == "WR-REF-NATIVE"
+            and plan.get("workflow") == "me231a_grasp"
+        ):
+            self.closing = ClosingClock.from_stages(
+                plan["schedule"]["stages"], requested.get("closing_speed", DEFAULT_SPEED)
+            )
+        approach, squeeze = episode_references(plan, self.side, self.info["start_stage"], clock=self.closing)
         overrides = [
             *requested.get("overrides", ()),
             f"task.control.final_sum_force={requested['target_normal_force']}",
@@ -241,17 +263,18 @@ class Episode:
         self.runner = make_runner(robot, adaptor, approach, squeeze, overrides=overrides)
         self.native = None
         if self.info.get("controller") == "load_adaptive":
-            if requested.get("adaptive_profile") == "WR-REF-NATIVE" and plan.get("workflow") == "me231a_grasp":
+            if self.closing is not None:
                 from .native_adaptive import NativeAdaptive
 
                 self.native = NativeAdaptive(
                     requested["target_normal_force"],
                     requested.get("lift_posture_group", DEFAULT_LIFT_POSTURE_GROUP),
                     mu=self.runner.grasp_ctrl.mu,
+                    clock=self.closing,
                 )
             else:
                 self.runner.grasp_ctrl.contact_establishment_only = True
-        self.controller = Controller("ours")
+        self.controller = Controller("ours", wait_steps=ticks(WAIT_SECONDS) if self.closing else None)
         self.controller.reset(self.runner)
         self.search = None
         self.index = 0

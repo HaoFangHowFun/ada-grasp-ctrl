@@ -124,8 +124,10 @@ class Recording:
 
             add_fk(t, frames)
         if e.plan.get("workflow") == "me231a_grasp":
-            limits = np.array([g["force_nm"] for g in t.meta["gains"]])
-            joints = np.array([g["joint_force_nm"] for g in t.meta["gains"]])
+            # Use the actual actuator mapping, independent of optional gain diagnostics.
+            actuators = s.actuators[t.block][6:]
+            limits = s.model.actuator_forcerange[actuators]
+            joints = s.model.jnt_actfrcrange[s.model.actuator_trnid[actuators, 0]]
             cap = np.minimum(
                 np.where(limits[:, 1] > 0, limits[:, 1], np.inf), np.where(joints[:, 1] > 0, joints[:, 1], np.inf)
             )
@@ -139,7 +141,7 @@ class Recording:
             outcome = "grasp_lost"
         version = "v4 " + t.meta["v4"] if "v4" in t.meta else "v3" if e.config.get("me231a_v3") else "Original"
         if e.plan.get("workflow") == "me231a_grasp":
-            version = "v5 " + e.plan["fixture"]
+            version = "v5 " + e.plan["fixture"] if "fixture" in e.plan else "Grasp through Hold"
         if "v6" in t.meta:
             version = "v6 " + t.meta["v6"]
         if "tilt_deg" in e.plan:
