@@ -201,6 +201,12 @@ class SimulationExecutor:
                 self.scene.apply_forces()
                 if self.trial:
                     self.trial.step(phase)
+                    slow = self.trial.slow if phase == "place" else None
+                    sample_elapsed = elapsed + (index + 1) * self.dt
+                    if slow:
+                        slow.sample(
+                            sample_elapsed, self.trial.table > self.trial.options["support_n"], self.trial.support
+                        )
                     if phase == "place" and self.trial.support and "v6" in self.trial.options:
                         from .me231a_v6 import latch
 
@@ -210,13 +216,15 @@ class SimulationExecutor:
                             "post_release_observation" if observation_steps is not None else phase,
                             q
                             if observation_steps is not None
-                            else reference(self.plan, stage, elapsed + (index + 1) * self.dt),
+                            else slow.reference()
+                            if slow and sample_elapsed >= slow.start - 1e-9
+                            else reference(self.plan, stage, sample_elapsed),
                         )
                 else:
                     self.sim.step()
                 if np.any(self.sim.data.warning.number != self.warning_start):
                     raise FloatingPointError("MuJoCo numerical warning")
-                if self.trial and phase == "place" and self.trial.support:
+                if self.trial and phase == "place" and (self.trial.support or (slow and slow.failure)):
                     break
             if self.trial:
                 self.trial.forward()
@@ -355,6 +363,8 @@ class SimulationExecutor:
             if self.trial:
                 if observation_steps is None:
                     nominal_q = reference(self.plan, stage, elapsed + (index + 1) * self.dt)
+                    if phase == "place" and self.trial.slow and sample_elapsed >= self.trial.slow.start - 1e-9:
+                        nominal_q = self.trial.slow.reference()
                     if phase == "release_1" and self.mpc_running:
                         nominal_q[self.trial.block] = self.mpc_records[-1]["diagnostics"]["nominal_reference"]
                 self.trial.record(self, nominal_q, wrists[self.trial.side])
@@ -380,6 +390,19 @@ class SimulationExecutor:
             command = (
                 self.mpc_anchor + fraction * (self.mpc_target - self.mpc_anchor) if fraction < 1 else self.mpc_target
             )
+            slow = getattr(self.trial, "slow", None)
+            if (
+                slow
+                and self.mpc_stage["phase"] == "place"
+                and self.mpc_started - self.mpc_stage_began >= slow.start - 1e-9
+            ):
+                if steps == 0:
+                    slow.arm_steps = 0
+                if not slow.paused:
+                    slow.arm_steps += 1
+                arm_fraction = min(1.0, slow.arm_steps * self.dt / 0.1)
+                command = command.copy()
+                command[:6] = self.mpc_anchor[:6] + arm_fraction * (self.mpc_target[:6] - self.mpc_anchor[:6])
             self.sim.set_target(command, side=self.mpc.side)
             return
         group_steps = round(0.02 / self.dt)
@@ -616,6 +639,13 @@ class SimulationExecutor:
                             from .native_adaptive import descent_from_hold
 
                             stage = descent_from_hold(self.sim.robot, side, self.sim.targets, stage)
+                            if self.config.get("slow_descent"):
+                                from .slow_descent import SlowDescent
+
+                                self.trial.slow = SlowDescent.from_stage(
+                                    self.sim.robot, stage, side, self.sim.targets, self.dt
+                                )
+                                self.trial.meta["slow_start_elapsed_s"] = self.trial.slow.start
                             self.trial.meta["descent_reference"] = stage
                             self.mpc_next = float(self.sim.data.time)
                         if stage["phase"] == "release_1" and self.mpc_running and "v6" not in self.trial.options:
@@ -712,8 +742,15 @@ class SimulationExecutor:
                                     self.trial.meta["forward_grip_n"] = self.trial.grip
                                 else:
                                     self.trial.meta["support_s"] = float(self.sim.data.time)
-                                    self.trial.frozen = reference(self.plan, stage, elapsed)[self.trial.block]
+                                    self.trial.frozen = (
+                                        self.sim.targets if self.trial.slow else reference(self.plan, stage, elapsed)
+                                    )[self.trial.block].copy()
                                 break
+                            if self.trial.slow:
+                                if self.trial.slow.failure:
+                                    raise TimeoutError(self.trial.slow.failure)
+                                pace()
+                                continue
                             if elapsed >= timed_duration - 1e-9:
                                 raise TimeoutError("table_support_timeout")
                         if self.trial and self.mpc_running:

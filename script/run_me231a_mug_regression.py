@@ -92,7 +92,9 @@ def prepare(destination: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prepare-only", action="store_true", help="Verify and materialize inputs without simulation")
-    parser.add_argument("--case", choices=[*CASES, "adaptive_placement"], help="Run just one case (default: all four)")
+    parser.add_argument(
+        "--case", choices=[*CASES, "adaptive_placement", "slow_descent"], help="Run just one case (default: all four)"
+    )
     args = parser.parse_args()
     output = ROOT / "output/me231a_mug"
     output.mkdir(parents=True, exist_ok=True)
@@ -123,6 +125,8 @@ def main() -> int:
     ]
     results = {}
     cases = {"adaptive_placement": B1 + ["--adaptive-placement"]} if args.case == "adaptive_placement" else CASES
+    if args.case == "slow_descent":
+        cases = {"slow_descent": B1 + ["--adaptive-placement", "--slow-descent"]}
     for name, options in cases.items():
         if args.case and name != args.case:
             continue

@@ -20,6 +20,14 @@ class PlacementReplay(Replay):
         self.forces = [s["fingers"] for s in samples]
         with np.load(folder / "replay.npz") as frames:
             self.extra = {key: frames[key] for key in ("solver_status", "slip_n", "table_contacts")}
+            if "control_phase" in frames:
+                for key in ("control_phase", "extra_mm", "support_ms", "wrist_rad", "support"):
+                    self.extra[key] = frames[key]
+        if not hasattr(self, "axes"):
+            self.axes = {
+                name: self.server.scene.add_frame("/placement/" + name, axes_length=0.065, axes_radius=0.0025)
+                for name in ("right_hand_flange", "object")
+            }
         super().load(label)
         self.preopen_time = self.preopen_time or self.times[-1]
         self.preopen.disabled = False
@@ -31,7 +39,30 @@ class PlacementReplay(Replay):
         j = np.searchsorted(self.timestamps, self.times[i] + 1e-9, side="right") - 1
         goal = f["grip_target"][i]
         target = f"{goal:.2f} N" if np.isfinite(goal) else "—"
-        phase = str(f["phase"][i])
+        for name, axis in self.axes.items():
+            body = self.data.body(name)
+            axis.position = body.xpos.copy()
+            axis.wxyz = body.xquat.copy()
+        phase = str(self.extra.get("control_phase", f["phase"])[i])
+        phase = {
+            "slow_descent": "Slow Descent",
+            "release_2": "Release",
+            "post_release_observation": "Observation",
+            "alignment": "Alignment",
+            "unloading": "Unloading",
+        }.get(phase, phase)
+        more = ""
+        if "extra_mm" in self.extra:
+            roll, pitch = np.rad2deg(self.extra["wrist_rad"][i, :2])
+            support = (
+                "Confirmed" if self.extra["support"][i] else "Confirming" if self.extra["support_ms"][i] > 0 else "No"
+            )
+            more = (
+                f"Hand Fz           {f['hand_fz'][i]:.2f} N\n"
+                f"Wrist ΔR / ΔP     {roll:+.2f}° / {pitch:+.2f}°\n"
+                f"Extra descent     {self.extra['extra_mm'][i]:.2f} mm\n"
+                f"Table support     {support}\n"
+            )
         if phase == "place":
             phase = "Descent"
         status = self.extra["solver_status"][i]
@@ -41,7 +72,7 @@ class PlacementReplay(Replay):
             f"Target grip       {target}\nMeasured grip     {f['grip'][i]:.2f} N\n"
             f"Slip compensation +{self.extra['slip_n'][i]:.2f} N\n"
             f"Object tilt       {f['tilt_deg'][i]:.2f}°\n"
-            f"Table Fz          {f['table_fz'][i]:.2f} N\nSolver            {status}\n"
+            f"Table Fz          {f['table_fz'][i]:.2f} N\n{more}Solver            {status}\n"
             f"\nNormal forces · N (50 Hz)\n"
         )
         if j >= 0:

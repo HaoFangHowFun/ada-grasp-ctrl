@@ -70,6 +70,7 @@ def main() -> None:
 
     parser.add_argument("--v6-row", choices=ROWS, help="Matched alignment before unloading")
     parser.add_argument("--adaptive-placement", action="store_true", help="Native carry through descent, B1 release")
+    parser.add_argument("--slow-descent", action="store_true", help="Extend Adaptive Placement at 5 mm/s")
     add_options(parser)
     args = parser.parse_args()
     if args.v6_row and not (
@@ -121,6 +122,10 @@ def main() -> None:
         config = configuration(args.config)
         effective = Path(args.config).resolve()
     configure(config, args, "simulation")
+    if args.slow_descent:
+        if not args.adaptive_placement:
+            parser.error("--slow-descent requires --adaptive-placement")
+        config["slow_descent"] = True
     if args.adaptive_placement:
         if not (args.me231a and args.simplified and args.v4_row == "B1"):
             parser.error("Adaptive placement requires the simplified ME231A B1 simulation")

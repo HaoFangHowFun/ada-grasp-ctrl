@@ -88,3 +88,29 @@ is relative to the last pre-Lift sample in the palm frame. The signed gap uses m
 collision mesh vertices projected on the table normal. A missing grip target before
 MPC starts is recorded as NaN. `mpc_episode.json` gives each solve and its decision.
 Inspect `execution_report.json` for the actual outcome and stages reached.
+
+## Round 2: Slow Descent
+
+```bash
+python script/run_me231a_mug_regression.py --case slow_descent
+run="output/me231a_mug/<run-id>/slow_descent"
+python script/analyze_slow_descent.py "$run"
+python script/replay_adaptive_placement.py "$run" --port 8091
+```
+
+This opt-in case uses Round 1 until the first endpoint sample, replacing its
+remaining dwell with up to 15 mm at 5 mm/s in world −Z. The separate 4 s clock
+allows 3 s of travel plus 1 s for interruptions and confirmation. At 250 Hz
+a sample above 0.2 N freezes advancement of the extension and arm interpolation.
+Eight consecutive loaded steps confirm support. A zero-time observation cannot
+reset this counter. The existing 10 Hz solve continues with the same state.
+Alignment freezes the applied wrist command, and the original B1 1 s unloading
+ramp is followed by the existing gate before opening.
+
+The new trace and milestones CSVs include world-frame forces (N), torques about
+object COM (N m), table contact positions (m), and wrist rotation-vector X/Y
+components relative to the frozen command (degrees). Forces describe the last
+integration interval; positions and angles are sampled at its end. Ramp end and
+the last sample before opening can differ. The two-second tilt observation
+begins after opening completes. The runner retains the Round 1 entry
+`--case adaptive_placement` and the original four-case default.

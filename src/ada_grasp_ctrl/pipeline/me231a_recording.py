@@ -121,6 +121,26 @@ class Recording:
                 hand_contacts=len(trial.last),
                 object_force_n=d.xfrc_applied[trial.obj, :3].copy(),
             )
+        if e.config.get("slow_descent"):
+            slow = trial.slow
+            label = phase
+            if phase == "place" and slow and d.time - e.mpc_stage_began > slow.start + 1e-9:
+                label = "slow_descent"
+            if phase == "release_1":
+                label = "alignment" if d.time - e.mpc_stage_began <= trial.options["align_s"] + 1e-9 else "unloading"
+            points = [
+                c.pos.tolist()
+                for c in d.contact
+                if {s.body_labels[int(i)] for i in s.model.geom_bodyid[c.geom]} == {"object", "table"}
+            ]
+            self.rows[-1].update(
+                control_phase=label,
+                extra_mm=5 * slow.travel if slow else 0.0,
+                interrupted=slow.interruptions if slow else 0,
+                support_ms=1000 * trial.support_time,
+                table_points=json.dumps(points),
+                paused=bool(slow and slow.paused and phase == "place"),
+            )
         self.phase = phase
 
     def finish(self, root: Path) -> None:
@@ -150,6 +170,8 @@ class Recording:
         version = "v4 " + t.meta["v4"] if "v4" in t.meta else "v3" if e.config.get("me231a_v3") else "Original"
         if e.mpc_settings.get("adaptive_placement"):
             version = "Adaptive Placement · Round 1"
+        if e.config.get("slow_descent"):
+            version = "Adaptive Placement · Round 2 · Slow Descent"
         if e.plan.get("workflow") == "me231a_grasp":
             version = "v5 " + e.plan["fixture"]
         if "v6" in t.meta:

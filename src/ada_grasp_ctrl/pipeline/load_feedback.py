@@ -152,6 +152,7 @@ class Feedback:
         self.base = body_pose(sim)[:3, :3].T @ self.normal
         if executor.plan.get("me231a") and "core_mug_a3cd44" in executor.scene.config["object"]["name"]:
             self.base = np.array([0.0, 1.0, 0.0])
+        self.slow = None
         self.memory = None
         self.tracks = []
         self.events = []
@@ -247,12 +248,18 @@ class Feedback:
         m, d = sim.model, sim.data
         now = float(d.time)
         self.table = table_force(sim)
-        self.support_time = self.support_time + dt if self.table > self.options["support_n"] else 0.0
+        if not (self.slow and phase == "place" and not dt):
+            self.support_time = self.support_time + dt if self.table > self.options["support_n"] else 0.0
         self.support = self.support_time >= self.options["support_s"] - 1e-10
         if phase == "place" and "v6" in self.options and "first_contact_s" not in self.meta:
             if any({sim.body_labels[int(i)] for i in m.geom_bodyid[c.geom]} == {"object", "table"} for c in d.contact):
                 self.meta["first_contact_s"] = now
-        if phase == "place" and self.table > self.options["support_n"] and self.first_support is None:
+        if (
+            phase == "place"
+            and (not self.slow or dt)
+            and self.table > self.options["support_n"]
+            and self.first_support is None
+        ):
             self.first_support = dict(time_s=now, angle_deg=self.angle())
             self.meta["first_support"] = self.first_support
         contacts = [c for c in self.adapter.observe().contacts if c["normal_force"] > 1e-6]
@@ -386,6 +393,9 @@ class Feedback:
         stage = executor.mpc_stage
         current = reference(executor.plan, stage, elapsed)[self.block]
         ref = reference(executor.plan, stage, elapsed + 0.1)[self.block]
+        if phase == "place" and self.slow and elapsed >= self.slow.start - 1e-9:
+            current = self.slow.reference()[self.block]
+            ref = self.slow.reference(0.1)[self.block]
         floor = executor.mpc_settings["target_normal_force"]
         options = self.options
         contacts = self.last
