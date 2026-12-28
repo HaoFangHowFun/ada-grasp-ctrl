@@ -151,6 +151,11 @@ def resolve(runtime: dict, exp: dict, g: int) -> tuple:
     settings["overrides"] = [cone + str(exp["mpc_mu"]) if s.startswith(cone) else s for s in settings["overrides"]]
     control = OmegaConf.to_container(load_config(settings["overrides"]).task.control, resolve=True)
     assert control["friction_cone_mu"] == exp["mpc_mu"]
+    if "torsion" in exp:
+        cfg["uniform_scene_mu"] = exp["physical_mu"]
+        settings["squeeze_reference_ratio"] = exp["ratio"]
+    if exp.get("unified_mu"):
+        settings["unified_mu"] = True
     if method == "load_adaptive":
         assert settings["lift_posture_group"] == "E"
     return cfg, settings, control
@@ -162,6 +167,11 @@ def executor(scene: object, plan: dict, job: dict, out: Path) -> object:
 
     exp = job["exp"]
     environment(scene, exp["physical_mu"])
+    if "torsion" in exp:
+        m = scene.sim.model
+        collision = (m.geom_contype | m.geom_conaffinity) != 0
+        m.geom_friction[collision, 1] = exp["torsion"]
+        assert (m.geom_friction[collision, 2] == 0.0001).all()
     e = v.SimulationExecutor(scene, deepcopy(plan), deepcopy(job["config"]), out)
     e.trial.hand_sliding_mu = exp["physical_mu"]
     assert e.dt == 0.004 and e.substeps == 5 and e.trial.method == exp["controller"]

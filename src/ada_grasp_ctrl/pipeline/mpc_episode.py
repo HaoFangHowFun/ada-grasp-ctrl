@@ -232,7 +232,9 @@ class Episode:
                 from .native_adaptive import NativeAdaptive
 
                 self.native = NativeAdaptive(
-                    requested["target_normal_force"], requested.get("lift_posture_group", DEFAULT_LIFT_POSTURE_GROUP)
+                    requested["target_normal_force"],
+                    requested.get("lift_posture_group", DEFAULT_LIFT_POSTURE_GROUP),
+                    mu=self.runner.grasp_ctrl.parameters.friction_cone_mu if requested.get("unified_mu") else 0.5,
                 )
             else:
                 self.runner.grasp_ctrl.contact_establishment_only = True

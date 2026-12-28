@@ -62,15 +62,18 @@ class State:
         return self.info
 
 
-def target(load: float, memory: float | None, slip: float, goal: float = 5.0) -> float:
+def target(load: float, memory: float | None, slip: float, goal: float = 5.0, *, mu: float = 0.5) -> float:
     """Return whole-hand demand in N using only estimated load and slip."""
-    return max(goal, 1.2 * max(abs(load), memory or 0.0) / 0.5) + slip
+    return max(goal, 1.2 * max(abs(load), memory or 0.0) / mu) + slip
 
 
 class Memory:
     """Latch pre-slip load and consume events once per control boundary."""
 
-    def __init__(self, goal: float = 5.0) -> None:
+    def __init__(self, goal: float = 5.0, *, mu: float = 0.5) -> None:
+        if not np.isfinite(mu) or mu <= 0:
+            raise ValueError("Expected positive internal friction")
+        self.mu = mu
         self.goal = goal
         self.history = deque(maxlen=100)
         self.snapshot = None
@@ -131,7 +134,7 @@ class Memory:
             memory=self.snapshot,
             memory_active=self.active,
             load_ref=max(abs(fz), self.snapshot or 0.0),
-            base=target(fz, self.snapshot, 0.0, self.goal),
+            base=target(fz, self.snapshot, 0.0, self.goal, mu=self.mu),
             slip_n=self.slip,
             raised=raised,
             last_raise=self.last_raise,
@@ -146,10 +149,12 @@ class Memory:
 class NativeAdaptive:
     """Share applied increments and force ramp across both grasp samplers."""
 
-    def __init__(self, goal: float = 5.0, lift_posture_group: str = DEFAULT_LIFT_POSTURE_GROUP) -> None:
+    def __init__(
+        self, goal: float = 5.0, lift_posture_group: str = DEFAULT_LIFT_POSTURE_GROUP, *, mu: float = 0.5
+    ) -> None:
         self.lift_posture_group = lift_posture_group
         self.ramp = State(goal=goal)
-        self.memory = Memory(goal)
+        self.memory = Memory(goal, mu=mu)
         self.last_qd = None
 
     def reanchor(self, executor: object) -> None:

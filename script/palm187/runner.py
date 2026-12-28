@@ -37,17 +37,21 @@ def validate(cfg: dict) -> None:
         raise ValueError("Expected schema_version 1 and experiments")
     if set(cfg) - set(
         "schema_version baseline preflight sources output workers masses experiments "
-        "comparisons objects grasps controllers".split()
+        "comparisons objects grasps controllers reuse".split()
     ):
         raise ValueError("Unknown manifest field")
     for label, e in cfg["experiments"].items():
         m = e["controller"]
         if not re.fullmatch("[A-Za-z][A-Za-z0-9_-]*", label) or label.startswith("old_") or m not in METHODS:
             raise ValueError(label)
-        if set(e) - {"controller", "ratio", "physical_mu", "mpc_mu", "overrides"}:
+        if set(e) - {"controller", "ratio", "physical_mu", "mpc_mu", "overrides", "unified_mu", "torsion"}:
             raise ValueError(e)
         if m == "position" and ("mpc_mu" in e or e.get("overrides")):
             raise ValueError("Position cannot request MPC")
+        if "unified_mu" in e and (m != "load_adaptive" or type(e["unified_mu"]) is not bool):
+            raise ValueError(e)
+        if "torsion" in e and (m == "position" or not math.isfinite(e["torsion"]) or e["torsion"] <= 0):
+            raise ValueError(e)
         allowed = {"target_normal_force", "lock_rp"}
         if m == "load_adaptive":
             allowed.add("lift_posture_group")
@@ -134,6 +138,8 @@ def build(cfg: dict, a: argparse.Namespace, b: Path, d: Path, workers: int) -> l
         *(HERE / f for f in ["physics.py", "trials.py", "evaluation.py", "provenance.py", "runner.py"]),
         ROOT / "script/palm187.sh",
     ]
+    if "reuse" in cfg:
+        code.append(HERE / "matched.py")
     source = {str(f.relative_to(ROOT)): sha(f) for f in code}
     common = dict(
         source=digest(source),
@@ -257,6 +263,10 @@ def main() -> int:
     validate(cfg)
     b = resolve_external_root("data", cfg["baseline"])
     d = resolve_external_root("output", cfg["output"])
+    if "reuse" in cfg:
+        archive = resolve_external_root("data", cfg["reuse"]["root"])
+        if d == archive or archive in d.parents or d in archive.parents:
+            raise ValueError("Output overlaps archived trials")
     if d == b or b in d.parents or d in b.parents:
         raise ValueError("Output overlaps baseline")
     for folder in ("cases", "pending", "logs"):
@@ -285,6 +295,10 @@ def main() -> int:
     write(d / "audit.json", audit(b))
     if a.action == "audit":
         return 0
+    if "reuse" in cfg:
+        from matched import benchmark
+
+        return benchmark(cfg, a, b, d, workers)
     jobs = build(cfg, a, b, d, workers)
     if a.action == "preflight":
         return 0

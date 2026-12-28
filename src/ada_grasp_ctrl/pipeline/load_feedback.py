@@ -171,6 +171,9 @@ class Feedback:
             float(executor.config.get("mass_kg", 0.4)) if self.vertical else float(sim.model.body_mass[self.obj])
         )
         self.mu_seen = set()
+        self.scene_mu = executor.config.get("uniform_scene_mu")
+        if self.scene_mu is not None:
+            self.hand_sliding_mu = self.scene_mu
         self.meta = executor.result["experiment"] = dict(
             method=self.method,
             mass_kg=self.mass,
@@ -210,6 +213,10 @@ class Feedback:
     def contacts(self) -> None:
         """Override only generated active hand/object contacts before constraint solving."""
         m, d = self.sim.model, self.sim.data
+        if getattr(self, "scene_mu", None) is not None:
+            if not (d.contact.friction[:, :2] == self.scene_mu).all():
+                raise ValueError("Unexpected uniform scene friction before solve")
+            return
         changed = False
         for c in d.contact:
             a, b = m.geom_bodyid[c.geom]

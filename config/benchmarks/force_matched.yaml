@@ -1,0 +1,19 @@
+schema_version: 1
+baseline: output/benchmark600_187/validated
+preflight: ../preflight_635096c/output/generalization
+sources: ../ada-grasp-ctrl/output
+output: output/palm187_matched
+workers: 10
+masses: [100, 400, 600, 800]
+reuse:
+  root: output/palm187_friction
+  matrix_sha256: 4bf45c53ccd35b844c3bc684b8b15ca42e05c88f61ae6771556eece9692b1d52
+  results: results/1798440435457781872
+  groups: {P100: B, P200: C}
+experiments:
+  P100: {controller: position, ratio: 1.0, physical_mu: 0.6}
+  P200: {controller: position, ratio: 2.0, physical_mu: 0.6}
+  CG19: {controller: coorgrasp, ratio: 1.0, physical_mu: 0.6, mpc_mu: 0.3, torsion: 0.02, overrides: {target_normal_force: 19.0}}
+  LA03: {controller: load_adaptive, ratio: 1.0, physical_mu: 0.6, mpc_mu: 0.3, torsion: 0.02, unified_mu: true, overrides: {lift_posture_group: E}}
+  LA06: {controller: load_adaptive, ratio: 1.0, physical_mu: 0.6, mpc_mu: 0.6, torsion: 0.02, unified_mu: true, overrides: {lift_posture_group: E}}
+comparisons: [[P100, CG19], [P100, LA03], [P100, LA06], [P200, LA03], [P200, LA06], [CG19, LA03], [LA03, LA06]]

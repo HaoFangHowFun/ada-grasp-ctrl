@@ -24,6 +24,9 @@ class Capture(Observe):
         d = self.e.sim.data
         if d.ncon and not (d.contact.friction[:, :2] == self.e.trial.hand_sliding_mu).all():
             raise ValueError("Unexpected effective friction")
+        if getattr(self.e.trial, "scene_mu", None) is not None:
+            mu = self.e.trial.scene_mu
+            assert (d.contact.friction == [mu, mu, self.torsion, 0.0001, 0.0001]).all()
         super().frame(phase, nominal)
 
     def begin_mpc(self) -> None:
@@ -34,6 +37,10 @@ class Capture(Observe):
         assert ctrl.final_sum_force == self.e.mpc_settings["target_normal_force"]
         if self.e.trial.method == "load_adaptive":
             assert self.e.mpc.native.lift_posture_group == "E"
+            expected = self.runtime_mu if self.e.mpc_settings.get("unified_mu") else 0.5
+            assert self.e.mpc.native.memory.mu == expected
+        else:
+            assert self.e.mpc.native is None
 
 
 def run_case(scene: object, j: dict, dest: Path) -> None:
@@ -57,6 +64,7 @@ def run_case(scene: object, j: dict, dest: Path) -> None:
     assert sim.model.body("object").mass[0] == g / 1000
     dump(out / "case.json", dict(j, started=start))
     with Capture(e, expected, Path(os.environ["B"]) / "models" / (j["key"] + ".mjb")) as obs:
+        obs.torsion = j["exp"].get("torsion")
         obs.expected_mu = j["exp"].get("mpc_mu")
         ex = e.run(realtime=False, continue_hold=False)
     assert e.recording.rows and len(obs.offsets) == len(e.recording.rows) + 1
