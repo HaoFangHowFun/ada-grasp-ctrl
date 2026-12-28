@@ -177,8 +177,14 @@ def legacy(b: Path, selected: set) -> list:
 def report(cfg: dict, b: Path, d: Path, jobs: list, errors: list) -> int:
     """Publish only this matrix and its matched historical rows, with explicit missing IDs."""
     selected = {(j["candidate"], j["mass_g"]) for j in jobs}
-    old = legacy(b, selected)
-    assert len(old) == 3 * len(selected)
+    if "reuse" in cfg:
+        from recorded import reused
+
+        old = reused(d)
+        assert len(old) == 2 * len(selected)
+    else:
+        old = legacy(b, selected)
+        assert len(old) == 3 * len(selected)
     new = []
     missing = []
     for j in jobs:

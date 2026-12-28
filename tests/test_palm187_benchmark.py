@@ -38,6 +38,38 @@ class Palm187(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate(bad)
 
+    def test_unified_mu_and_legacy(self) -> None:
+        from ada_grasp_ctrl.pipeline.native_adaptive import Memory, target
+
+        cfg = yaml.safe_load((project_root() / "config/benchmarks/force_matched.yaml").read_text())
+        validate(cfg)
+        groups = cfg["experiments"]
+        self.assertEqual(cfg["reuse"]["groups"], {"P100": "B", "P200": "C"})
+        self.assertEqual(groups["CG19"]["overrides"]["target_normal_force"], 19)
+        self.assertEqual(target(-8, 10, 2), 26)
+        for name, mu in (("LA03", 0.3), ("LA06", 0.6)):
+            self.assertTrue(groups[name]["unified_mu"])
+            self.assertEqual(groups[name]["mpc_mu"], mu)
+            memory = Memory(mu=mu)
+            memory.snapshot = 10
+            memory.slip = 2
+            a = memory.decision(0, [], -8)
+            self.assertAlmostEqual(a["base"] + a["slip_n"], 12 / mu + 2)
+            self.assertEqual(target(0, None, 0, mu=mu), 5)
+        for mu in (0, -1, np.nan):
+            with self.assertRaises(ValueError):
+                Memory(mu=mu)
+
+    def test_scene_mu_checks_without_overwrite(self) -> None:
+        contact = SimpleNamespace(friction=np.array([[0.5, 0.5, 0.02, 0.0001, 0.0001]]))
+        sim = SimpleNamespace(model=None, data=SimpleNamespace(contact=contact))
+        trial = SimpleNamespace(scene_mu=0.6, sim=sim)
+        with self.assertRaises(ValueError):
+            Feedback.contacts(trial)
+        self.assertEqual(contact.friction[0, 0], 0.5)
+        contact.friction[:, :2] = 0.6
+        Feedback.contacts(trial)
+
     def test_fingerprints(self) -> None:
         j = dict(
             id="trial",

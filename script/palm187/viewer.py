@@ -15,18 +15,28 @@ from ada_grasp_ctrl.paths import resolve_external_root
 from ada_grasp_ctrl.pipeline.simulation_visuals import SimulationArmVisuals
 from provenance import read, check, inputs
 from runner import case
+from recorded import reused, targets
 
 
 def index(b: Path, d: Path) -> dict:
     items = {}
-    with (b / "summary_600.csv").open() as f:
-        for r in csv.DictReader(f):
-            cone = "—" if r["method"] == "position" else "0.5"
-            display = f"舊 {r['method']} · 2× · 0.8 (手 0.5) / {cone}"
-            items[r["candidate"], int(r["mass_g"]), display] = dict(r, display=display, path=b / "cases" / r["id"])
+    if (d / "reuse.json").exists():
+        for r in reused(d):
+            display = f"{r['group']} position · {r['ratio']:g}× · {r['physical_mu']} / —"
+            items[r["candidate"], r["mass_g"], display] = dict(r, display=display, path=Path(r["path"]))
+    else:
+        with (b / "summary_600.csv").open() as f:
+            for r in csv.DictReader(f):
+                cone = "—" if r["method"] == "position" else "0.5"
+                display = f"舊 {r['method']} · 2× · 0.8 (手 0.5) / {cone}"
+                items[r["candidate"], int(r["mass_g"]), display] = dict(r, display=display, path=b / "cases" / r["id"])
     for j in read(d / "matrix.json"):
         e = j["exp"]
         display = f"{j['group']} {j['method']} · {e['ratio']:g}× · {e['physical_mu']} / {e.get('mpc_mu', '—')}"
+        if j["group"] == "CG19":
+            display += " · 19 N"
+        elif e.get("unified_mu"):
+            display += " · Adaptive E"
         items[j["candidate"], j["mass_g"], display] = dict(j, display=display, path=case(d, j))
     return items
 
@@ -47,7 +57,7 @@ def serve(cfg: dict, b: Path, d: Path, port: int) -> None:
 class Player:
     def __init__(self, port: int, records: dict) -> None:
         self.records = records
-        self.server = s = viser.ViserServer(host="127.0.0.1", port=port, label="Palm 187 · Friction")
+        self.server = s = viser.ViserServer(host="127.0.0.1", port=port, label="Palm187 · Grip force")
         assert s.get_port() == port
         self.lock = threading.RLock()
         self.key = None
@@ -60,7 +70,8 @@ class Player:
         s.initial_camera.up = (0, 0, 1)
         g = s.gui
         g.configure_theme(control_layout="floating", control_width="medium", show_logo=False, show_share_button=False)
-        g.add_markdown("### 右掌 187 · 摩擦與擠壓實驗")
+        g.add_markdown("### 右掌 187 · 握力比較")
+        g.add_markdown("擠壓比 · 物理 μ / MPC μ")
         self.head = g.add_markdown("")
         self.obj = g.add_dropdown("物件", options=list(dict.fromkeys(r["key"] for r in self.records.values())))
         self.choice = g.add_dropdown("抓取", options=self.options())
@@ -147,6 +158,8 @@ class Player:
             rec = self.records.get(self.label)
             path = rec["path"] if rec else None
             self.pending = not path or not (path / "done.json").exists()
+            self.target = np.full(1, np.nan)
+            self.cg = bool(rec and rec.get("group") == "CG19")
             if self.pending:
                 a = np.load(R / "plans" / name / f"pre_{g}.npz")
                 restore(self.sim, a["integration"])
@@ -162,6 +175,14 @@ class Player:
                 with np.load(path / "replay.npz") as z:
                     self.data = {i: z[i] for i in ["qpos", "phase", "grip", "slips", "table_contacts"]}
                     self.t = z["time_s"] - z["time_s"][0]
+                    if "decisions.csv" in done["sha256"]:
+                        check(path / "decisions.csv", done["sha256"]["decisions.csv"])
+                    self.target = targets(path, z["time_s"], z["phase"])
+                    if rec.get("group") in ("P100", "P200", "CG19", "LA03", "LA06"):
+                        from measure import forces, masks
+
+                        check(path / "contacts.npz", done["sha256"]["contacts.npz"])
+                        self.data["grip"], _, _ = forces(path, masks(k), len(self.t))
             self.timeline.max = max(0.004, float(self.t[-1]))
             self.seek(0.0)
             if self.key != k:
@@ -181,7 +202,12 @@ class Player:
                 self.view.update_from_mjdata(d)
                 self.arms.update(d)
                 self.timeline.value = float(self.t[i])
+                goal = f"{self.target[i]:.2f} N" if np.isfinite(self.target[i]) else "—"
+                if self.cg and self.data["phase"][i] in ("lift", "hold"):
+                    goal = "19 N 設定 · 保持指令"
                 self.info.content = (
+                    f"**{self.method.value}**  \n"
+                    f"MPC 需求 {goal}  \n"
                     f"**{self.data['phase'][i]}** · {self.t[i]:.3f} / {self.t[-1]:.3f} s · 右手  \n"
                     f"握力 {self.data['grip'][i]:.2f} N · 滑移事件 {self.data['slips'][i]} "
                     f"· 桌面接觸 {self.data['table_contacts'][i]}  \n"

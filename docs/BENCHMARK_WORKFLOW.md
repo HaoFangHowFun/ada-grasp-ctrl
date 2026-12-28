@@ -107,3 +107,68 @@ The A to historical Position contrast changes squeeze and hand friction simultan
 Strict success uses the published `v5_clean` rules, including continuous 500-frame airborne Hold, 30 mm height above pre-lift, positive grip, no table contact, the native sampled gates, no carry grip loss, completed pipeline and no solver degradation. All attempts count for the main strict rate. The valid-only denominator is reported separately. Stable-window metrics additionally require the 1,250-frame lift, continuous grip and no loss of the airborne condition after first crossing. Motion is relative to the last pre-lift palm-object transform. Hand tracking RMS is measured against commands across the 22 finger joints. Slip recovery requires five consecutive retained 50 Hz observations of the same track at or below 5 mm/s within 0.5 s.
 
 Read the `output` field of `run_report.json` to locate the current timestamped result directory. Open its standalone `dashboard.html` for interactive object and mass filters. The folder also contains the trial table, overall, mass, object and object-by-mass summaries, matched transitions, comparisons, failure records and ranked episode peak forces. `won` is failure to success from the first group to the second. Continuous paired differences use common stable windows. Force outliers exceed the within-group third quartile plus 1.5 interquartile ranges. They remain in the analysis. Joint diagnostics distinguish any measured exceedance, the recorder's 5-degree threshold and command excess. Solver means are weighted by call counts. Missing targets or calls remain empty. Per-case raw replay, contacts, events, diagnostics and controller inputs remain local at full resolution.
+
+## Force-matched study
+
+The opt-in [force-matched manifest](../config/benchmarks/force_matched.yaml) uses the historical B and C
+case identities as P100 and P200. The permanent source of those cases is the original friction archive.
+Use commit `29f50d4` and its original working paths to reproduce earlier fingerprints. Keep the original
+archive read-only. Never run the default friction manifest into that archive from this branch.
+
+Run the following commands from this checkout, using a free tmux session name for a new session.
+If the session already exists, use a new window in that session. Check status before resuming.
+The immutable matrix contains the 600 new cases. The verified alias table `reuse.json` supplies 400 more.
+Worker count can change without changing fingerprints. Full-matrix runs preserve all six smoke cases.
+
+```bash
+m=config/benchmarks/force_matched.yaml
+bash script/palm187.sh status --manifest "$m"
+tmux new-session -d -s palm187-matched "bash script/palm187.sh resume --manifest $m"
+tmux new-window -d -t palm187-matched -n replay "bash script/palm187.sh replay --manifest $m --port 8089"
+```
+
+The original shell launcher fixes the simulation environment. The benchmark can also use
+`preflight`, `smoke` and `report` with the same manifest. Run one writer only. A report with solver
+degradation exits 1 even when every case is present. Inspect `run_report.json` before interpreting it.
+The benchmark checks against the approved D, E and F settings and the B plan, including exact gains,
+control dictionaries, native settings, reset and initial-state hashes. The matched manifest is specific
+to this experiment. For a different friction study use a separate manifest and output directory,
+without `reuse`, and configure `physical_mu`, `torsion`, `mpc_mu` and `unified_mu` as applicable.
+The approved uniform setting keeps the archived 0.02 torsion and 0.0001 rolling coefficients.
+The opt-in feedback hook checks both sliding channels before each solve and bypasses the historical write.
+The recorder checks every contact's five components. Position records keep their original IDs and settings.
+
+The live adaptive pipeline runs through `mpc_episode.Episode`, `NativeAdaptive.memory` and
+`dual_mpc.native_force.joint_solve`. A shared resolved controller parameter supplies both the load
+denominator and the cone. Historical execution keeps 0.5 for the load denominator. The separate
+per-contact legacy fallback in `load_feedback.py` is inactive on this native path. CoorGrasp retains
+its own policy. Its configured final force is 19 N and the existing ramp can reach 19.2 N. Carry
+holds the final finger command. The 1× reference retains the planner's wrist rotation, scaling translation
+and joint displacement from Grasp. Neither optimizer clips finger motion to the nominal squeeze pose.
+Existing joint, command velocity, wrist and contact constraints remain active.
+
+### Offline analysis
+
+Run after the complete report. No simulation, raw writes or hardware are involved.
+The streaming extractor can also start while cases are being atomically published.
+If a previous run was interrupted, resume the runner first and restart extraction after completion.
+
+```bash
+export PYTHONPATH=src:script:script/palm187 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg
+.conda/bin/python -B script/palm187/measure.py history
+.conda/bin/python -B script/palm187/measure.py extract
+.conda/bin/python -B script/palm187/comparison.py
+```
+
+Open `output/palm187_matched/analysis/report.html`. The 4 ms reduction uses positive normal
+forces from the right-hand and object geom subtrees in either order. Targets are held from the
+decision until the next decision or phase boundary. The initial recorded sample has no duration.
+The last 25 Squeeze samples require a transition to Lift. The raw last Squeeze value is also
+available on aborted attempts. Time-series sample counts change with actual exposure.
+Matched rows in distributions require all five strict successes. Paired distributions use each pair's
+own common successes with differences second minus first. Historical equivalents use all nine
+groups and all 36 pairings. Each movement and force column carries its own denominator.
+See the [paper](https://arxiv.org/pdf/2607.03557), [official scoring](https://github.com/ada-grasp-ctrl/ada-grasp-ctrl/blob/main/src/ada_grasp_ctrl/tasks/control_stat.py)
+and [terminal sampling](https://github.com/ada-grasp-ctrl/ada-grasp-ctrl/blob/main/src/ada_grasp_ctrl/tasks/control_eval_func/base.py).
+The official simulation lifts 200 mm over 2 s. Palm187 lifts 100 mm over 5 s and holds another 2 s.
+Its strict filter differs from the official absolute vertical error below half the lift height.
