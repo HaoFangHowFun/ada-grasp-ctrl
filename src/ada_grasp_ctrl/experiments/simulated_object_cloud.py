@@ -21,6 +21,7 @@ from ada_grasp_ctrl.grasp_selection.adapters.dexlearn import file_hash
 
 from .can_table_support import install_can_support
 from .sharpa_contact_profile import apply_contact_profile
+from .sharpa_palm import install_right_palm
 
 
 def vector(value: object, size: int, label: str) -> np.ndarray:
@@ -270,6 +271,10 @@ class ObjectScene:
                 name=self.camera_name, pos=eye, quat=Rotation.from_matrix(rotation).as_quat()[[3, 0, 1, 2]], fovy=fovy
             )
         profile = apply_contact_profile(spec, config["scene"].get("contact_profile", "source"), friction)
+        palm = None
+        if "right_palm_hulls" in config["scene"]:
+            archive = resolve_from_root(config["scene"]["right_palm_hulls"], "output")
+            palm = install_right_palm(spec, self.robot.directory, archive)
         self.sim = DualArmSimulation(
             self.robot,
             scene_spec=spec,
@@ -314,6 +319,8 @@ class ObjectScene:
             self.metadata["collision_assumption"] = "Original hull for robot contact and inertia, R16 for table only"
         if table is not None:
             self.metadata["table_footprint"] = table
+        if palm is not None:
+            self.metadata["right_palm_hulls"] = palm
         if profile is not None:
             self.metadata["contact_profile"] = profile
 

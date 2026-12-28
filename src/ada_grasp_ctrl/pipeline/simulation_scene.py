@@ -237,6 +237,9 @@ class SceneBuilder:
                 arm_bias_compensation=self.config.get("simulation", {}).get("gravity_mode", "object_only") == "world"
             ),
         )
+        palm = self.config.get("simulation", {}).get("right_palm_hulls")
+        if palm is not None:
+            config["scene"]["right_palm_hulls"] = str(resolve_from_root(palm, "output"))
         write_json(root / "requested_scene.json", requested)
         (root / "scene_config.yaml").write_text(yaml.safe_dump(config))
         scene = ObjectScene(config, root)
