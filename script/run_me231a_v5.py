@@ -2,6 +2,7 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Iterator
 import hashlib
 import json
 from pathlib import Path
@@ -254,7 +255,7 @@ SOURCES = {
 }
 
 
-def candidates(source):
+def candidates(source: Path, *, ratio: float = 2.0) -> Iterator[tuple[str, dict, float]]:
     """Decode all 100 cached right_full samples, checking against the exported top ten."""
     from scipy.spatial.transform import Rotation
     from ada_grasp_ctrl.grasp_selection.multi_arm import hand_names, STAGES
@@ -292,6 +293,8 @@ def candidates(source):
                     list(t[phase]["joint_positions_rad"].values()),
                     atol=1e-7,
                 )
+        if ratio != 2.0:
+            t = adjust_squeeze_candidates([row], ratio)[0]["targets"]["right"]
         yield cid, t, float(data["log_probabilities"][i])
 
 

@@ -1,0 +1,23 @@
+schema_version: 1
+baseline: output/benchmark600_187/validated
+preflight: ../preflight_635096c/output/generalization
+sources: ../ada-grasp-ctrl/output
+output: output/palm187_friction
+workers: 8
+masses: [100, 400, 600, 800]
+experiments:
+  A: {controller: position, ratio: 1.0, physical_mu: 0.8}
+  B: {controller: position, ratio: 1.0, physical_mu: 0.6}
+  C: {controller: position, ratio: 2.0, physical_mu: 0.6}
+  D: {controller: coorgrasp, ratio: 2.0, physical_mu: 0.6, mpc_mu: 0.3, overrides: {target_normal_force: 15.0}}
+  E: {controller: load_adaptive, ratio: 2.0, physical_mu: 0.6, mpc_mu: 0.3, overrides: {lift_posture_group: E}}
+  F: {controller: load_adaptive, ratio: 2.0, physical_mu: 0.6, mpc_mu: 0.6, overrides: {lift_posture_group: E}}
+comparisons:
+  - [A, old_position]
+  - [B, C]
+  - [A, B]
+  - [old_position, C]
+  - [C, D]
+  - [C, E]
+  - [D, E]
+  - [E, F]

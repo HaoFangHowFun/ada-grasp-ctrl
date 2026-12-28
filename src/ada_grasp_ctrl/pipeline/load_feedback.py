@@ -214,7 +214,7 @@ class Feedback:
         for c in d.contact:
             a, b = m.geom_bodyid[c.geom]
             if (a == self.obj and b in self.adapter.hand_ids) or (b == self.obj and a in self.adapter.hand_ids):
-                c.friction[:2] = 0.5
+                c.friction[:2] = getattr(self, "hand_sliding_mu", 0.5)
                 changed = True
         if changed:
             mujoco.mj_makeConstraint(m, d)
@@ -273,7 +273,7 @@ class Feedback:
             track.point = pt
             tracks.append(track)
             self.mu_seen.update(map(float, d.contact[c["contact_id"]].friction[:2]))
-            if self.mu_seen != {0.5}:
+            if self.mu_seen != {getattr(self, "hand_sliding_mu", 0.5)}:
                 raise ValueError("Unexpected hand-object sliding friction")
             p = c["contact_pos"]
             v = material_velocity(m, d, m.body(c["body1_name"]).id, p) - material_velocity(m, d, self.obj, p)

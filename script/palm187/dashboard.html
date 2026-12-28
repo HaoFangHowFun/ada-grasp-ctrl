@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Palm187 · 抓取比較</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f7f9f8;color:#172c34;font:14px/1.5 system-ui,sans-serif;margin:0;padding:18px;font-variant-numeric:tabular-nums}
+main{margin:auto;max-width:940px}
+h1{font-size:21px;margin:0 0 12px}h2{font-size:16px;margin:22px 0 10px}
+p{color:#4e666b;font-size:12px;margin:8px 0}label{display:inline-flex;gap:6px;align-items:center}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+select{background:white;color:#172c34;border:1px solid #cad6d6;padding:6px;border-radius:5px;font:inherit}
+section{padding:10px 14px;border:1px solid #dee7e5;border-radius:10px;background:white}
+.row{display:grid;grid-template-columns:122px 1fr 108px;align-items:center;gap:9px;min-height:32px}
+.track{background:#e8efed;border-radius:3px;height:12px;position:relative;display:flex}
+i{display:block;background:#087d71;border-radius:3px;height:100%}.old{background:#758897}
+.num{text-align:right}.loss{background:#c5643a;margin-left:auto}.win{margin-right:auto}
+.side{width:50%;display:flex}.side:first-child{border-right:1px solid #fff}
+@media(max-width:490px){.row{grid-template-columns:95px 1fr 87px;font-size:12px;gap:5px}body{padding:10px}section{padding:8px}}
+</style>
+<main>
+<h1>Palm187　抓取表現</h1>
+<header>
+<label>物件<select id="obj"><option value="">全部</option></select></label>
+<label>質量<select id="mass"><option value="">全部</option></select></label>
+<select aria-label="指標" id="metric"><option value="3">嚴格成功率</option><option value="5">峰值握力中位數 (N)</option>
+<option value="6">穩定窗 Hold 平均握力 (N)</option><option value="8">穩定窗最大相對轉角均值 (°)</option>
+<option value="9">穩定窗最大相對位移均值 (mm)</option></select>
+</header>
+<p>灰色為舊基線，手物摩擦 0.5，其他接觸 0.8。綠色為新實驗。各列右側列出實際樣本數。</p>
+<section id="bars"></section>
+<h2>全部配對的嚴格成敗轉換</h2>
+<p>以同一抓取與質量配對。左側橘色為成功轉失敗，右側綠色為失敗轉成功。每側全長代表配對總數。</p>
+<section id="pairs"></section>
+<p>A 與舊 Position 同時改變手物摩擦與擠壓，舊 Position 與 C 的手物及其他接觸摩擦變動方向相反。</p>
+</main>
+<script>
+const data=__DATA__;
+const labels={old_position:"舊 Position",old_coorgrasp:"舊 CoorGrasp",old_load_adaptive:"舊 Adaptive"};
+const byId=id=>document.getElementById(id);
+const label=id=>labels[id]||id;
+for(const [id,ix,suffix] of [["obj",2,""],["mass",1," g"]]){
+ const vals=new Set(data.by_object_mass.map(r=>r[ix]));
+ for(const value of [...vals].sort()) byId(id).add(new Option(value+suffix,value));
+}
+function row(parent,name,number){
+ const el=document.createElement("div");el.className="row";
+ const track=document.createElement("div");track.className="track";
+ const num=document.createElement("span");num.textContent=number;num.className="num";
+ el.append(document.createTextNode(name),track,num);byId(parent).append(el);return track;
+}
+function bar(el,pct,style){
+ const fill=document.createElement("i");fill.className=style;fill.style.width=pct+"%";el.append(fill);
+}
+function plot(){
+ const o=byId("obj").value,m=byId("mass").value,k=Number(byId("metric").value);
+ const group=o?(m?"by_object_mass":"by_object"):(m?"by_mass":"overall");
+ const rows=data[group].filter(r=>(!o||o===r[2])&&(!m||Number(m)===r[1]));
+ const max=k===3?100:Math.max(0.001,...rows.map(r=>r[k]||0));
+ byId("bars").replaceChildren();
+ for(const r of rows){
+  const n=k===3||k===5?r[4]:r[7];
+  const value=k===3?100*r[3]/n:r[k];
+  const text=value==null?"—":k===3?value.toFixed(1)+"% · "+r[3]+"/"+n:value.toFixed(2)+" · "+n;
+  bar(row("bars",label(r[0]),text),100*(value||0)/max,r[0].startsWith("old_")?"old":"");
+ }
+}
+for(const id of ["obj","mass","metric"])byId(id).onchange=plot;
+plot();
+for(const [a,b,w,l,n] of data.pairs){
+ const track=row("pairs",label(a)+" → "+label(b),"−"+l+" / +"+w);
+ for(const [v,cls] of [[l,"loss"],[w,"win"]]){
+  const side=document.createElement("div");side.className="side";track.append(side);bar(side,100*v/n,cls);
+ }
+}
+</script>
+</html>
