@@ -129,8 +129,8 @@ def contrasts(rows: list, pairs: list) -> tuple[list, list]:
             delta = [j["v5_clean"] - i["v5_clean"] for i, j in gs]
             diff = [
                 k
-                for k in ("method", "ratio", "physical_mu", "hand_mu", "mpc_mu", "overrides")
-                if gs[0][0][k] != gs[0][1][k]
+                for k in ("method", "ratio", "physical_mu", "hand_mu", "mpc_mu", "overrides", "closing_speed")
+                if gs[0][0].get(k) != gs[0][1].get(k)
             ]
             row = dict(
                 first=a,
@@ -181,7 +181,8 @@ def report(cfg: dict, b: Path, d: Path, jobs: list, errors: list) -> int:
         from recorded import reused
 
         old = reused(d)
-        assert len(old) == (1 if "closing_v1" in cfg["reuse"] else 2) * len(selected)
+        count = 5 if "position_speed_v1" in cfg["reuse"] else (1 if "closing_v1" in cfg["reuse"] else 2)
+        assert len(old) == count * len(selected)
     else:
         old = legacy(b, selected)
         assert len(old) == 3 * len(selected)
@@ -207,6 +208,9 @@ def report(cfg: dict, b: Path, d: Path, jobs: list, errors: list) -> int:
             overrides=e.get("overrides", {}),
         )
         new.append(r)
+    if "position_speed_v1" in cfg.get("reuse", {}):
+        for row in old + new:
+            row["closing_speed"] = int(row["group"][-1])
     print("verified new", len(new), "historical", len(old), "missing", len(missing), flush=True)
     with ThreadPoolExecutor(4) as pool:
         rows = list(pool.map(details, old + new))

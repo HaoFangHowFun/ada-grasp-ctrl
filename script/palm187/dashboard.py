@@ -44,6 +44,15 @@ def render(folder: Path) -> None:
                 "A 與舊 Position 同時改變手物摩擦與擠壓，舊 Position 與 C 的手物及其他接觸摩擦變動方向相反。",
                 "僅改變 Grasp 與 Squeeze 的參考及握力斜坡，速度上限不變。",
             )
+    if {r[0] for r in data["overall"]} == {f"{c}x{s}" for c in ("P100", "P200", "LA06") for s in (1, 2, 3)}:
+        page = page.replace(
+            "灰色為舊基線，手物摩擦 0.5，其他接觸 0.8。綠色為新實驗。",
+            "P100、P200 為位置控制，LA06 為負載自適應。x 後為閉合倍率。",
+        )
+        page = page.replace(
+            "A 與舊 Position 同時改變手物摩擦與擠壓，舊 Position 與 C 的手物及其他接觸摩擦變動方向相反。",
+            "九組均使用相同物理摩擦。",
+        )
     (folder / "dashboard.html").write_text(
         page.replace("__DATA__", json.dumps(data, ensure_ascii=False, separators=(",", ":")))
     )

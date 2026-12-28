@@ -1,0 +1,28 @@
+schema_version: 1
+baseline: output/benchmark600_187/validated
+preflight: ../preflight_635096c/output/generalization
+sources: ../ada-grasp-ctrl/output
+output: output/palm187_position_speed
+workers: 9
+masses: [100, 400, 600, 800]
+reuse:
+  position_speed_v1: true
+  friction:
+    root: output/palm187_friction
+    matrix: 4bf45c53ccd35b844c3bc684b8b15ca42e05c88f61ae6771556eece9692b1d52
+    source: 186e86f23e0ca1652ff307257cd852bd54c13d63d596157e6939d0b10093ad68
+  matched:
+    root: output/palm187_matched
+    matrix: 70a4e18c2af738e095f13472efef3882b0dab30997952daaf0284a021ae76d3c
+    source: 5f6a98d195eece3d594e093659cdf1bbc90bc6d72621cb6bc32783d6bf94bed2
+    index: 2cd08f7f748825f0365d2a3fc70e6b8d70cd66eda1182d0f9f35b3156854254f
+  closing:
+    root: output/palm187_closing_speed
+    matrix: 81a0ea804a62bb938a619687f0692eef3d75be94fabfd32fe76b1c57e48c4615
+    source: 51b40cff23b57ea959c503b1f88c9cb326167faec2f22d6c4c90fe8ecdbc4ce6
+    index: 8257b0758d922b0b63cf1df086f29565d04adb297306108a21eecdc71c647b2b
+experiments:
+  P100x2: {controller: position, physical_mu: 0.6, ratio: 1.0}
+  P100x3: {controller: position, physical_mu: 0.6, ratio: 1.0}
+  P200x2: {controller: position, physical_mu: 0.6, ratio: 2.0}
+  P200x3: {controller: position, physical_mu: 0.6, ratio: 2.0}

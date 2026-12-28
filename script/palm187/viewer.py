@@ -30,6 +30,14 @@ def stage_trace(path: Path, t: np.ndarray, phase: np.ndarray) -> np.ndarray:
 
 def index(b: Path, d: Path) -> dict:
     items = {}
+    if (d / "reuse.json").exists() and "position_speed_v1" in read(d / "run_manifest.yaml")["config"]["reuse"]:
+        for row in reused(d) + read(d / "matrix.json"):
+            label = row["group"]
+            path = Path(row["path"]) if "path" in row else case(d, row)
+            items[row["candidate"], row["mass_g"], label] = dict(
+                row, display=label, path=path, speed=int(label[-1]), family=label[:4]
+            )
+        return items
     if (d / "reuse.json").exists() and "closing_v1" in read(d / "run_manifest.yaml")["config"]["reuse"]:
         for row in reused(d) + read(d / "matrix.json"):
             speed = {"A": 1, "B": 2, "C": 3}[row["group"]]
@@ -89,14 +97,23 @@ class Player:
         g.configure_theme(control_layout="floating", control_width="medium", show_logo=False, show_share_button=False)
         g.add_markdown("### 右掌 187 · 握力比較")
         closing = "speed" in next(iter(records.values()))
-        g.add_markdown("LA06 · Grasp / Squeeze · μ 0.6" if closing else "擠壓比 · 物理 μ / MPC μ")
+        self.nine = "family" in next(iter(records.values()))
+        if self.nine:
+            g.add_markdown("Grasp / Squeeze · μ 0.6 · 3× 最短執行為 2.75×")
+        else:
+            g.add_markdown("LA06 · Grasp / Squeeze · μ 0.6" if closing else "擠壓比 · 物理 μ / MPC μ")
         self.head = g.add_markdown("")
         self.obj = g.add_dropdown("物件", options=list(dict.fromkeys(r["key"] for r in self.records.values())))
         self.choice = g.add_dropdown("抓取", options=self.options())
         self.mass = g.add_dropdown("質量 (g)", options=["100", "400", "600", "800"])
-        self.method = g.add_dropdown(
-            "閉合倍率" if closing else "控制器", options=list(dict.fromkeys(r["display"] for r in records.values()))
-        )
+        if self.nine:
+            self.method = g.add_dropdown("控制器", options=["Position", "LA06"])
+            self.ratio = g.add_dropdown("擠壓比", options=["1.0", "2.0"])
+            self.multiplier = g.add_dropdown("閉合倍率", options=["1×", "2×", "3×"])
+        else:
+            self.method = g.add_dropdown(
+                "閉合倍率" if closing else "控制器", options=list(dict.fromkeys(r["display"] for r in records.values()))
+            )
         self.timeline = g.add_slider("時間 (s)", min=0.0, max=20.0, step=0.004, initial_value=0.0)
         self.speed = g.add_dropdown("播放速度", options=["0.1", "0.25", "0.5", "1", "2"], initial_value="1")
         btn = g.add_button_group("播放", options=["播放 / 暫停", "起點", "Lift", "Hold"])
@@ -106,7 +123,10 @@ class Player:
         self.refresh()
         self.load()
         self.timeline.on_update(lambda e: self.seek(self.timeline.value) if e.client_id is not None else None)
-        for h in [self.obj, self.choice, self.mass, self.method]:
+        selectors = [self.obj, self.choice, self.mass, self.method]
+        if self.nine:
+            selectors.extend([self.ratio, self.multiplier])
+        for h in selectors:
             h.on_update(lambda e: self.load() if e.client_id is not None else None)
         btn.on_click(lambda e: self.action(e.target.value))
         self.center.on_click(lambda _: self.focus())
@@ -131,7 +151,14 @@ class Player:
             self.choice.options = self.options()
             self.choice.value = row["candidate"]
             self.mass.value = str(row["mass_g"])
-            self.method.value = row["display"]
+            if self.nine:
+                self.method.value = "LA06" if row["family"] == "LA06" else "Position"
+                if self.method.value == "Position":
+                    self.ratio.options = ("1.0", "2.0")
+                self.ratio.value = "2.0" if row["family"] == "P200" else "1.0"
+                self.multiplier.value = f"{row['speed']}×"
+            else:
+                self.method.value = row["display"]
             self.load()
 
     def action(self, what: str) -> None:
@@ -174,7 +201,16 @@ class Player:
                 self.view.geom_groups_visible[3] = False
                 self.view._sync_visibilities()
             name = self.choice.value
-            self.label = (name, int(g), self.method.value)
+            label = self.method.value
+            self.title = label
+            if self.nine:
+                adaptive = label == "LA06"
+                self.ratio.options = ("1.0",) if adaptive else ("1.0", "2.0")
+                self.ratio.disabled = adaptive
+                family = "LA06" if adaptive else ("P100" if self.ratio.value == "1.0" else "P200")
+                label = family + "x" + self.multiplier.value[0]
+                self.title = f"{family} · {self.multiplier.value} · 擠壓比 {self.ratio.value}"
+            self.label = (name, int(g), label)
             rec = self.records.get(self.label)
             path = rec["path"] if rec else None
             self.pending = not path or not (path / "done.json").exists()
@@ -199,7 +235,7 @@ class Player:
                     if "decisions.csv" in done["sha256"]:
                         check(path / "decisions.csv", done["sha256"]["decisions.csv"])
                     self.target = targets(path, z["time_s"], z["phase"])
-                    if "speed" in rec:
+                    if "speed" in rec and rec["method"] == "load_adaptive":
                         check(path / "mpc_episode.json", done["sha256"]["mpc_episode.json"])
                         self.stages = stage_trace(path, z["time_s"], z["phase"])
                     if "speed" in rec or rec.get("group") in ("P100", "P200", "CG19", "LA03", "LA06"):
@@ -230,13 +266,17 @@ class Player:
                 if self.cg and self.data["phase"][i] in ("lift", "hold"):
                     goal = "19 N 設定 · 保持指令"
                 timing = ""
-                if self.stages is not None:
+                if self.stages is not None or self.nine:
                     first = np.flatnonzero(self.data["phase"] == self.data["phase"][i])[0]
                     elapsed = self.t[i] - self.t[max(0, first - 1)]
-                    timing = f"相位 {elapsed:.3f} s · MPC Stage {self.stages[i] or '—'}  \n"
+                    timing = f"相位 {elapsed:.3f} s"
+                    if self.stages is not None:
+                        timing += f" · MPC Stage {self.stages[i] or '—'}"
+                    timing += "  \n"
+                demand = "" if self.nine and self.method.value == "Position" else f"MPC 需求 {goal}  \n"
                 self.info.content = (
-                    f"**{self.method.value}**  \n"
-                    f"{timing}MPC 需求 {goal}  \n"
+                    f"**{self.title}**  \n"
+                    f"{timing}{demand}"
                     f"**{self.data['phase'][i]}** · {self.t[i]:.3f} / {self.t[-1]:.3f} s · 右手  \n"
                     f"握力 {self.data['grip'][i]:.2f} N · 滑移事件 {self.data['slips'][i]} "
                     f"· 桌面接觸 {self.data['table_contacts'][i]}  \n"
