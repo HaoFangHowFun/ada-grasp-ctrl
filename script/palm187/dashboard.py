@@ -31,6 +31,19 @@ def render(folder: Path) -> None:
         if i["split"] == "all"
     ]
     page = Path(__file__).with_name("dashboard.html").read_text()
+    if {r[0] for r in data["overall"]} == {"A", "B", "C"} and (folder.parents[1] / "run_manifest.yaml").exists():
+        import yaml
+
+        manifest = yaml.safe_load((folder.parents[1] / "run_manifest.yaml").read_text())
+        if "closing_v1" in manifest["config"].get("reuse", {}):
+            page = page.replace(
+                "灰色為舊基線，手物摩擦 0.5，其他接觸 0.8。綠色為新實驗。",
+                "LA06 · A 1×、B 2×、C 3×（最短執行 2.75×）。",
+            )
+            page = page.replace(
+                "A 與舊 Position 同時改變手物摩擦與擠壓，舊 Position 與 C 的手物及其他接觸摩擦變動方向相反。",
+                "僅改變 Grasp 與 Squeeze 的參考及握力斜坡，速度上限不變。",
+            )
     (folder / "dashboard.html").write_text(
         page.replace("__DATA__", json.dumps(data, ensure_ascii=False, separators=(",", ":")))
     )
