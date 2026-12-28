@@ -132,7 +132,7 @@ def demand_audit(root: Path, j: dict) -> int:
     return count
 
 
-def measure(item: tuple) -> dict:
+def measure(item: tuple, out: Path = OUT) -> dict:
     path, label, mask = item
     j = read(path / "case.json")
     done = read(path / "done.json")
@@ -186,8 +186,8 @@ def measure(item: tuple) -> dict:
     r["integral_Ns"] = r.pop("episode_Ns")
     lift = np.flatnonzero(phase == "lift")
     zero = int(lift[0]) - 1 if lift.size else -1
-    np.savez(OUT / "traces" / (j["id"] + ".npz"), grip=grip, target=demand, zero=zero)
-    save(OUT / "cases" / (j["id"] + ".json"), r)
+    np.savez(out / "traces" / (j["id"] + ".npz"), grip=grip, target=demand, zero=zero)
+    save(out / "cases" / (j["id"] + ".json"), r)
     return r
 
 

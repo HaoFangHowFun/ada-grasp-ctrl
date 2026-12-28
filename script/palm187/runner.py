@@ -292,6 +292,10 @@ def main() -> int:
     if (d / "PAUSE").exists():
         raise ValueError("PAUSE present")
     print("checking archive", b, flush=True)
+    if "closing_v1" in cfg.get("reuse", {}):
+        from closing import benchmark
+
+        return benchmark(cfg, a, b, d, workers)
     write(d / "audit.json", audit(b))
     if a.action == "audit":
         return 0

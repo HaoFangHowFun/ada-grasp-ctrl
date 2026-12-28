@@ -18,8 +18,25 @@ from runner import case
 from recorded import reused, targets
 
 
+def stage_trace(path: Path, t: np.ndarray, phase: np.ndarray) -> np.ndarray:
+    """Align solver stages to post-step samples; exclude terminal checks."""
+    trace = np.zeros(len(t), dtype=int)
+    for step in read(path / "mpc_episode.json")["steps"]:
+        a = step["diagnostics"]
+        if "stage" in a and step.get("command") is not None:
+            trace[(t > a["time_s"] + 1e-9) & (phase == a["phase"])] = a["stage"]
+    return trace
+
+
 def index(b: Path, d: Path) -> dict:
     items = {}
+    if (d / "reuse.json").exists() and "closing_v1" in read(d / "run_manifest.yaml")["config"]["reuse"]:
+        for row in reused(d) + read(d / "matrix.json"):
+            speed = {"A": 1, "B": 2, "C": 3}[row["group"]]
+            display = f"{row['group']} · {speed}×" + (" (2.75× 執行)" if speed == 3 else "")
+            path = Path(row["path"]) if "path" in row else case(d, row)
+            items[row["candidate"], row["mass_g"], display] = dict(row, display=display, path=path, speed=speed)
+        return items
     if (d / "reuse.json").exists():
         for r in reused(d):
             display = f"{r['group']} position · {r['ratio']:g}× · {r['physical_mu']} / —"
@@ -71,14 +88,17 @@ class Player:
         g = s.gui
         g.configure_theme(control_layout="floating", control_width="medium", show_logo=False, show_share_button=False)
         g.add_markdown("### 右掌 187 · 握力比較")
-        g.add_markdown("擠壓比 · 物理 μ / MPC μ")
+        closing = "speed" in next(iter(records.values()))
+        g.add_markdown("LA06 · Grasp / Squeeze · μ 0.6" if closing else "擠壓比 · 物理 μ / MPC μ")
         self.head = g.add_markdown("")
         self.obj = g.add_dropdown("物件", options=list(dict.fromkeys(r["key"] for r in self.records.values())))
         self.choice = g.add_dropdown("抓取", options=self.options())
         self.mass = g.add_dropdown("質量 (g)", options=["100", "400", "600", "800"])
-        self.method = g.add_dropdown("控制器", options=list(dict.fromkeys(r["display"] for r in records.values())))
+        self.method = g.add_dropdown(
+            "閉合倍率" if closing else "控制器", options=list(dict.fromkeys(r["display"] for r in records.values()))
+        )
         self.timeline = g.add_slider("時間 (s)", min=0.0, max=20.0, step=0.004, initial_value=0.0)
-        self.speed = g.add_dropdown("速度", options=["0.1", "0.25", "0.5", "1", "2"], initial_value="1")
+        self.speed = g.add_dropdown("播放速度", options=["0.1", "0.25", "0.5", "1", "2"], initial_value="1")
         btn = g.add_button_group("播放", options=["播放 / 暫停", "起點", "Lift", "Hold"])
         self.center = g.add_button("對準物件")
         self.latest = g.add_button("最新完成")
@@ -159,6 +179,7 @@ class Player:
             path = rec["path"] if rec else None
             self.pending = not path or not (path / "done.json").exists()
             self.target = np.full(1, np.nan)
+            self.stages = None
             self.cg = bool(rec and rec.get("group") == "CG19")
             if self.pending:
                 a = np.load(R / "plans" / name / f"pre_{g}.npz")
@@ -178,7 +199,10 @@ class Player:
                     if "decisions.csv" in done["sha256"]:
                         check(path / "decisions.csv", done["sha256"]["decisions.csv"])
                     self.target = targets(path, z["time_s"], z["phase"])
-                    if rec.get("group") in ("P100", "P200", "CG19", "LA03", "LA06"):
+                    if "speed" in rec:
+                        check(path / "mpc_episode.json", done["sha256"]["mpc_episode.json"])
+                        self.stages = stage_trace(path, z["time_s"], z["phase"])
+                    if "speed" in rec or rec.get("group") in ("P100", "P200", "CG19", "LA03", "LA06"):
                         from measure import forces, masks
 
                         check(path / "contacts.npz", done["sha256"]["contacts.npz"])
@@ -205,9 +229,14 @@ class Player:
                 goal = f"{self.target[i]:.2f} N" if np.isfinite(self.target[i]) else "—"
                 if self.cg and self.data["phase"][i] in ("lift", "hold"):
                     goal = "19 N 設定 · 保持指令"
+                timing = ""
+                if self.stages is not None:
+                    first = np.flatnonzero(self.data["phase"] == self.data["phase"][i])[0]
+                    elapsed = self.t[i] - self.t[max(0, first - 1)]
+                    timing = f"相位 {elapsed:.3f} s · MPC Stage {self.stages[i] or '—'}  \n"
                 self.info.content = (
                     f"**{self.method.value}**  \n"
-                    f"MPC 需求 {goal}  \n"
+                    f"{timing}MPC 需求 {goal}  \n"
                     f"**{self.data['phase'][i]}** · {self.t[i]:.3f} / {self.t[-1]:.3f} s · 右手  \n"
                     f"握力 {self.data['grip'][i]:.2f} N · 滑移事件 {self.data['slips'][i]} "
                     f"· 桌面接觸 {self.data['table_contacts'][i]}  \n"

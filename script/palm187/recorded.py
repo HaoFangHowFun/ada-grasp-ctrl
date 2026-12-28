@@ -28,8 +28,8 @@ def reused(d: Path) -> list[dict]:
             ratio=e["ratio"],
             physical_mu=e["physical_mu"],
             hand_mu=e["physical_mu"],
-            mpc_mu=None,
-            overrides={},
+            mpc_mu=e.get("mpc_mu"),
+            overrides=e.get("overrides", {}),
             done_sha256=ref["done_sha256"],
         )
         rows.append(r)

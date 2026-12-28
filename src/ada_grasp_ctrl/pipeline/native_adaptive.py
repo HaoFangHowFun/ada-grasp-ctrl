@@ -20,6 +20,7 @@ class State:
     goal: float = 5.0
     last: int = -1
     info: dict | None = None
+    closing_increments: tuple[float, ...] = ()
 
     def ramp(
         self,
@@ -43,7 +44,7 @@ class State:
             self.stage = 2
         elif free:
             self.stage = 1
-        inc = self.goal / ns
+        inc = self.closing_increments[index] if self.closing_increments else self.goal / ns
         self.desired = max(0.2, obs - inc) if self.stage == 1 else min(self.goal + 0.2, max(obs, prev) + inc)
         self.last = index
         self.info = dict(

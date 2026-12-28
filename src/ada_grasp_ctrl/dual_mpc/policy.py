@@ -61,7 +61,7 @@ class _CoordinatedWrenchPolicy:
         self.desired_sum_force = runner.grasp_ctrl.stage1_force_thres
 
     def max_steps(self, runner: DummyArmEpisodeRunner) -> int:
-        """Allow at most twice the interpolated path length.
+        """Use twice the path length unless the closing benchmark supplies a fixed wait.
 
         Args:
             runner: Prepared common episode runner.
@@ -69,6 +69,8 @@ class _CoordinatedWrenchPolicy:
         Returns:
             Maximum number of control actions.
         """
+        if hasattr(runner, "closing_wait_steps"):
+            return len(runner.qpos_path) + runner.closing_wait_steps
         return len(runner.qpos_path) * 2
 
     def should_stop(self, runner: DummyArmEpisodeRunner, step: EpisodeStep) -> bool:

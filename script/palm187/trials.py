@@ -31,6 +31,13 @@ class Capture(Observe):
 
     def begin_mpc(self) -> None:
         super().begin_mpc()
+        if self.closing:
+            ep = self.e.mpc
+            n = self.closing["updates"]
+            assert len(ep.runner.path_approach) == len(ep.runner.path_squeeze) == n
+            ep.runner.closing_wait_steps = self.closing["wait"]
+            ep.native.ramp.closing_increments = tuple(self.closing["increments"])
+            assert ep.controller.max_steps() == len(ep.native.ramp.closing_increments)
         ctrl = self.e.mpc.runner.grasp_ctrl
         self.runtime_mu = ctrl.mu
         assert ctrl.parameters.friction_cone_mu == self.runtime_mu == self.expected_mu
@@ -55,6 +62,10 @@ def run_case(scene: object, j: dict, dest: Path) -> None:
     restore(sim, np.load(R / j["reset_path"])["integration"])
     check(Path(j["plan_path"]), j["plan"])
     plan = read(Path(j["plan_path"]))
+    if "closing" in j:
+        from closing import scale_plan
+
+        scale_plan(plan, j["closing"])
     pre = R / plan["reset_by_mass"][str(g)]["pregrasp"]
     check(pre, j["pre"])
     expected = np.load(pre)["integration"]
@@ -64,6 +75,7 @@ def run_case(scene: object, j: dict, dest: Path) -> None:
     assert sim.model.body("object").mass[0] == g / 1000
     dump(out / "case.json", dict(j, started=start))
     with Capture(e, expected, Path(os.environ["B"]) / "models" / (j["key"] + ".mjb")) as obs:
+        obs.closing = j.get("closing")
         obs.torsion = j["exp"].get("torsion")
         obs.expected_mu = j["exp"].get("mpc_mu")
         ex = e.run(realtime=False, continue_hold=False)
@@ -74,7 +86,10 @@ def run_case(scene: object, j: dict, dest: Path) -> None:
         assert e.mpc is None and not obs.decisions and not obs.solves
     elif e.mpc is not None:
         np.testing.assert_array_equal(e.mpc.runner.grasp_ctrl.Kp.diagonal(), j["kp"])
-        assert e.mpc.controller.max_steps() == 88 and obs.runtime_mu == obs.expected_mu
+        assert (
+            e.mpc.controller.max_steps() == j.get("closing", {}).get("max_steps", 88)
+            and obs.runtime_mu == obs.expected_mu
+        )
     done = dict(
         id=label,
         key=j["key"],

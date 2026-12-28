@@ -181,7 +181,7 @@ def report(cfg: dict, b: Path, d: Path, jobs: list, errors: list) -> int:
         from recorded import reused
 
         old = reused(d)
-        assert len(old) == 2 * len(selected)
+        assert len(old) == (1 if "closing_v1" in cfg["reuse"] else 2) * len(selected)
     else:
         old = legacy(b, selected)
         assert len(old) == 3 * len(selected)

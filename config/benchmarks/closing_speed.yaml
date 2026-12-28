@@ -1,0 +1,18 @@
+schema_version: 1
+baseline: output/benchmark600_187/validated
+preflight: ../preflight_635096c/output/generalization
+sources: ../ada-grasp-ctrl/output
+output: output/palm187_closing_speed
+workers: 10
+masses: [100, 400, 600, 800]
+reuse:
+  root: output/palm187_matched
+  matrix_sha256: 70a4e18c2af738e095f13472efef3882b0dab30997952daaf0284a021ae76d3c
+  source_sha256: 5f6a98d195eece3d594e093659cdf1bbc90bc6d72621cb6bc32783d6bf94bed2
+  index_sha256: 2cd08f7f748825f0365d2a3fc70e6b8d70cd66eda1182d0f9f35b3156854254f
+  closing_v1: {A: 1, B: 2, C: 3}
+experiments:
+  A: &la06 {controller: load_adaptive, ratio: 1.0, physical_mu: 0.6, mpc_mu: 0.6, torsion: 0.02, unified_mu: true, overrides: {lift_posture_group: E}}
+  B: *la06
+  C: *la06
+comparisons: [[A, B], [A, C], [B, C]]
