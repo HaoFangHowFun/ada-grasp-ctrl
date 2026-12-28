@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Palm187 | Closing speed across controllers</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1160px;padding:2.5%;font:15px/1.55 system-ui,sans-serif;color:#163340;background:white;font-variant-numeric:tabular-nums}
+h1,h2,h3{line-height:1.16;letter-spacing:-.025em}h1{font-size:clamp(29px,4vw,46px);max-width:910px;margin:14px 0 18px}h2{margin:40px 0 10px;font-size:26px}
+h3{margin:24px 0 6px;font-size:18px}p,li{max-width:96ch}small,figcaption,.note{color:#46616c;font-size:14px}strong,a{color:#075e57}
+header{border-top:5px solid #116c66;padding-top:18px}header small{letter-spacing:.1em;font-size:12px;font-weight:700}#lead{padding:1px 16px;border-left:4px solid #116c66;background:#eff7f6}
+nav{position:sticky;top:0;background:white;border-top:1px solid #cfdddf;border-bottom:1px solid #cfdddf;padding:10px 0;z-index:3;display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+label{display:inline-flex;align-items:center;gap:8px}select{font:inherit;padding:6px 8px;background:#f2f6f7;color:inherit;border:1px solid #c1d1d5;border-radius:5px;max-width:100%}
+figure{margin:20px 0 12px}img{width:100%;height:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:14px}
+td,th{padding:7px 10px;border-bottom:1px solid #deeaec;text-align:right}td:first-child,th:first-child{text-align:left}th{background:#edf4f5;font-weight:600}
+tr:hover{background:#f2f7f8}.scroll{overflow:auto;margin:10px 0 14px;max-height:610px}th{position:sticky;top:0}summary{cursor:pointer;font-weight:600}details{margin:16px 0}div[id],h2,h3{scroll-margin-top:80px}
+.g0{color:#116c66}.g1{color:#385aa7}.g2{color:#bd5026}td:first-child{font-weight:600}.warn{color:#943e23;font-weight:600}
+@media(max-width:680px){nav{position:static}body{padding:14px}label{flex-wrap:wrap}select{max-width:92vw}td,th{font-size:13px;padding:6px}}
+</style>
+<header><small>PALM187　/　SIMULATION　/　28 DEC 2026</small>
+<h1>How does faster closing affect Position and Load Adaptive control?</h1>
+<p>1,800 trials across 200 matched conditions. P100 and P200 use Position with squeeze ratios 1.0 and 2.0. LA06 uses Load Adaptive E with ratio 1.0. The multiplier after each label controls closing speed.</p>
+<div id="lead"></div>
+<p><strong>Both Position settings closed 2.8 s faster at 3×.</strong> The largest change in strict success was in LA06, where five gains and nine losses left four fewer successes. At 800 g, LA06 fell from 76% to 70%, P100 remained at 38% and P200 rose from 88% to 90%.</p>
+<p class="warn">P200’s extra successes at 2× and 3× both exceeded 10 mm penetration. They count under strict scoring, but the simulation does not establish a physical improvement.</p>
+</header>
+<h2>Strict success and closing time</h2>
+<p>Each condition uses the same object, approved grasp, mass, reset, pregrasp and initial state across all nine settings. Strict rates count every attempted trial, including failed and degraded episodes.</p>
+<nav>
+<label>Population <select id="population"><option value="complete">Complete · 200 per group</option><option value="sensitivity">Exclude Jar c0212 / 600 g · 199 per group</option></select></label>
+<label>Continuous metrics <select id="cohort"><option value="attempted">All attempts</option><option value="strict">Each group’s strict successes</option><option value="common9">Common successes · all nine</option><option value="common3">Common successes · within each controller</option></select></label>
+</nav>
+<div id="rates"></div>
+<div id="mass"></div>
+<h3>Success by object and mass</h3><div id="objects"></div>
+<h3>Failure categories</h3><div id="failures"></div>
+<h2>Within-condition changes</h2>
+<p>Positive values mean an increase at the second setting. Gains and losses refer to all attempts. Change in success is reported in percentage points. Common-success comparisons use only conditions that succeeded under both settings. Equal percentages do not establish equivalence.</p>
+<label>Pair filter <select id="filter"><option value="speed">Within each controller</option><option value="controller">Within each speed</option><option value="all">All 36 pairings</option></select></label>
+<div id="transitions"></div>
+<p>P100 gained Book c0255 at 600 g at both speeds, with less than 0.7 mm penetration. P200 gained Box c0277 at 600 g at 2× (11.64 mm) and the same grasp at 800 g at 3× (16.93 mm). That switch explains how 2× and 3× can have identical success rates and different outcomes.</p>
+<h3>Pairwise common successes</h3><div id="paired"></div>
+<h3>Does Position respond differently to speed?</h3>
+<p>For each row, compare the change from 1× for Position with the change from 1× for LA06. The difference is Position change minus Adaptive change. Movement uses conditions observed at all four relevant settings. These descriptive differences do not separate individual controller mechanisms.</p>
+<div id="effects"></div>
+<h2 id="continuous">Recorded time and movement</h2><p id="sample"></p><div id="timing"></div>
+<h3>Before Lift</h3>
+<p>Across observed attempts, both Position settings had their lowest mean displacement at 2×. At 3× they returned close to 1×. LA06 displacement and rotation rose with speed, while remaining lower than either Position setting. Among the 136 common successes, LA06 mean displacement increased from 0.321 to 0.451 mm and rotation from 0.224° to 0.331°.</p><div id="pre"></div>
+<h3>Final and in-hand error</h3><div id="motion"></div>
+<h2>Grip force</h2>
+<p>From 1× to 3×, mean force over the full episode went up for all three controllers while the integral fell. Closing takes less time at relatively low force. The decrease in total impulse therefore does not imply a gentler grasp. Position mean Lift + Hold forces stayed near 14 N for P100 and 32 N for P200.</p><div id="forces"></div>
+<p>Per-episode means integrate all post-step readings, including Pregrasp, and divide by observed duration. The pooled mean sums impulse and duration before dividing. P95 is the mean of the trials’ individual 95th percentiles. Mean endpoints require entry into Lift.</p>
+<div id="paths"></div>
+<h2>Physical validity</h2>
+<p>Depth above 10 mm is a simulation warning even when strict scoring passes. New flags identify conditions that did not exceed 10 mm at 1× under the same controller. High peaks use separate upper fences of Q3 + 1.5 × IQR for total grip and single-contact normal force, fixed per group from all 200 attempts. These flags never change the outcome.</p>
+<p>P100 had no severe penetration. At every speed, the same five P200 conditions exceeded 10 mm. They were Box c0277 at 600 and 800 g and Container c0212 at 400, 600 and 800 g. P200’s largest total force peak occurred during Lift at 2× on Jar c0212 at <strong>800 g</strong> (324.35 N, 8.44 mm). This condition stays in the sensitivity set.</p>
+<div id="safety"></div>
+<details open><summary>Severe penetration, including strict successes</summary><div id="severe"></div></details>
+<details><summary>Abnormal grip or contact peaks</summary><div id="abnormal"></div></details>
+<h2>Single-condition sensitivity</h2>
+<p>The sensitivity set excludes only Jar c0212 at 600 g across every controller and speed. All other severe events and force extremes remain.</p>
+<div id="comparison"></div>
+<h2>Protocol and source data</h2>
+<p>Ten objects × five fixed grasps × four masses. The simulation uses 250 Hz physics, 50 Hz references, fixed PD gains and sliding, torsional and rolling friction of 0.6, 0.02 and 0.0001. Pregrasp lasts 0.4 s. Each closing phase samples its own original joint path at min(speed × time, 2.2 s). Requested durations are 2.2, 1.1 and 0.733333 s. The 3× endpoint dwell extends each phase to 0.8 s, equivalent to 2.75× minimum execution speed.</p>
+<p>Position follows the original interpolation without MPC or force-dependent waiting. LA06 uses its archived 10 Hz controller and may wait up to 4.4 additional seconds. Lift covers 100 mm at 20 mm/s, followed by a 2 s Hold when reached. Early termination shortens recorded duration. A dash indicates an unavailable estimate.</p>
+<p>Grip is the sum of positive hand–object contact normal forces, considering both geometry orders. Translation and rotation compare the last pre-Lift pose to the initial object pose, and completed Hold to that pose translated 100 mm upward. In-hand motion measures maximum palm-relative deviation from Lift entry, including drops on the attempted view.</p>
+<p>All 1,000 archived trials retain their original fingerprints. The 800 new trials use separately fingerprinted, retimed Position plans. Source IDs may repeat across archives. Use fingerprints or group plus ID.</p>
+<div id="files"></div>
+<script>
+const data=__DATA__;
+const by=id=>document.getElementById(id)
+const pop=()=>by('population').value,cohort=()=>by('cohort').value
+const fam=['P100','P200','LA06'], groups=fam.flatMap(f=>[1,2,3].map(s=>f+'x'+s))
+const label=k=>k.slice(0,4)+' · '+k.slice(-1)+'×'
+const fmt=v=>v==null?'—':typeof v==='number'?Number.isInteger(v)?String(v):v.toFixed(3):String(v)
+const esc=v=>fmt(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+function table(headers,rows){
+ return '<div class="scroll"><table><thead><tr>'+headers.map(v=>'<th>'+esc(v)+'</th>').join('')+'</tr></thead><tbody>'+
+ rows.map(r=>'<tr>'+r.map((v,i)=>'<td class="'+(i===0?'g'+fam.indexOf(String(v).slice(0,4)):'')+'">'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
+}
+function chart(key,c=cohort()){
+ const path=key==='sensitivity'?'':pop()+'_'+c+'/'
+ return '<figure><img src="'+path+key+'.svg" alt="'+esc(data.captions[key])+'"><figcaption>'+esc(data.captions[key])+'</figcaption></figure>'
+}
+function grid(rows,headers,keys){
+ return table(['Group',...headers],rows.map(r=>[label(r.group),...keys.split(' ').map(k=>r[k])]))
+}
+function pairs(){
+ const f=by('filter').value
+ const rows=data.pairs.filter(r=>r.analysis===pop()&&(f==='all'||(f==='speed'?r.first.slice(0,4)===r.second.slice(0,4):r.first.slice(-1)===r.second.slice(-1))))
+ const title=r=>label(r.first)+' → '+label(r.second)
+ by('transitions').innerHTML=table(['Pair','N','Both pass','Both fail','Gained','Lost','Δ pp','Δ pre mm','Δ pre °','Observed n'],
+ rows.filter(r=>r.cohort==='attempted').map(r=>[title(r),r.n,r.both,r.neither,r.gained,r.lost,r.delta_pp,r.pre_mm_delta,r.pre_deg_delta,r.pre_mm_n]))
+ by('paired').innerHTML=table(['Pair','Common n','Δ closing s','Δ pre mm','Δ pre °','Δ final mm','Δ final °','Δ in-hand mm','Δ in-hand °','Δ grip N','Δ N·s'],
+ rows.filter(r=>r.cohort==='pair_success').map(r=>[title(r),r.n,r.closing_s_delta,r.pre_mm_delta,r.pre_deg_delta,r.final_mm_delta,r.final_deg_delta,r.inhand_mm_delta,r.inhand_deg_delta,r.episode_N_delta,r.integral_Ns_delta]))
+}
+function draw(){
+ const selected=data.summary.filter(r=>r.analysis===pop())
+ const overall=selected.filter(r=>r.split==='overall')
+ const all=overall.filter(r=>r.cohort==='attempted'), sub=overall.filter(r=>r.cohort===cohort())
+ const common=overall.find(r=>r.cohort==='common9').n
+ const end=f=>all.find(r=>r.group===f+'x3'), base=f=>all.find(r=>r.group===f+'x1')
+ const delta=f=>end(f).success-base(f).success
+ by('lead').innerHTML='<p><strong>'+by('population').selectedOptions[0].textContent+'</strong> · '+common+' conditions succeeded across all nine groups.</p><p>Strict success counts from 1× to 3× changed by '+fam.map(f=>f+' '+(delta(f)>0?'+':'')+delta(f)).join(', ')+'. The paired tables show where gains and losses offset each other.</p>'
+ by('rates').innerHTML=chart('success','attempted')+grid(all,['N','Strict','Success %','Grasp s','Squeeze s','Closing s','Episode s','Severe','Severe & strict'],'n success success_pct grasp_seconds_mean squeeze_seconds_mean closing_s_mean episode_seconds_mean severe severe_clean')
+ by('mass').innerHTML=chart('mass','attempted')
+ by('objects').innerHTML=['mass_g','object'].map(split=>{
+  const vals=[...new Set(selected.filter(r=>r.split===split).map(r=>r.value))]
+  return table([split==='mass_g'?'Mass (g)':'Object',...groups.map(label)],vals.map(v=>[v,...groups.map(g=>{
+   const r=selected.find(r=>r.split===split&&r.value===v&&r.group===g&&r.cohort==='attempted')
+   return r.success+'/'+r.n+' · '+r.success_pct.toFixed(1)+'%'
+  })]))
+ }).join('')
+ const reasons=[...new Set(all.flatMap(r=>Object.keys(r.failures)))]
+ by('failures').innerHTML=table(['Group',...reasons,'Degradation flag'],all.map(r=>[label(r.group),...reasons.map(k=>r.failures[k]||0),r.solver_degraded]))
+ pairs()
+ by('effects').innerHTML=table(['Change','Δ Position pp','Δ LA06 pp','Difference pp','Observed n','Δ Position mm','Δ LA06 mm','Diff mm','Diff °'],
+ data.effects.filter(r=>r.analysis===pop()&&r.cohort==='attempted').map(r=>[r.family+' 1× → '+r.speed+'×',r.v5_clean_position,r.v5_clean_adaptive,r.v5_clean_difference,r.pre_mm_n,r.pre_mm_position,r.pre_mm_adaptive,r.pre_mm_difference,r.pre_deg_difference]))
+ by('sample').textContent=by('cohort').selectedOptions[0].textContent+'. The cohort selector applies to time, motion, force and physical validity below. Success tables always include all attempts.'
+ by('timing').innerHTML=chart('time')+grid(sub,['N','Grasp s','Squeeze s','Closing s','Episode s'],'n grasp_seconds_mean squeeze_seconds_mean closing_s_mean episode_seconds_mean')
+ by('pre').innerHTML=chart('pre')+grid(sub,['Observed n','Mean mm','Median mm','P95 mm','Mean °','Median °','P95 °'],'pre_mm_n pre_mm_mean pre_mm_median pre_mm_p95 pre_deg_mean pre_deg_median pre_deg_p95')
+ by('motion').innerHTML=chart('final')+chart('inhand')+grid(sub,['Final n','Final mm','Final °','In-hand mm','In-hand °'],'final_mm_n final_mm_mean final_deg_mean inhand_mm_mean inhand_deg_mean')
+ by('forces').innerHTML=chart('phase')+chart('grip')+grid(sub,['Grasp N','Squeeze N','End N','Lift N','Hold N','Both N','Episode N','Pooled N','P95 N','N·s'],'grasp_N_mean squeeze_N_mean end_N_mean lift_N_mean hold_N_mean carry_N_mean episode_N_mean pooled_N p95_N_mean integral_Ns_mean')
+ by('paths').innerHTML=chart('trace')+chart('lift_trace')
+ by('safety').innerHTML=chart('peaks')+grid(sub,['Mean peak N','Max N','Single max N','High grip','High contact','Depth mm','>10 mm','New','Strict >10','Limit °','Joint failures','Collisions'],'peak_N_mean peak_N_max peak_contact_N_max high_peak high_contact penetration_mm_max severe new_severe severe_clean limit_max_deg_max joint_failure collision')
+ const flags=data.flags.filter(r=>(pop()==='complete'||r.sensitivity)&&(cohort()==='attempted'||r[cohort()==='strict'?'v5_clean':cohort()]))
+ function events(rows){return table(['Group','Grasp','g','Outcome','Depth mm','New severe','Phase','Peak N','Single N'],rows.map(r=>[label(r.group),r.candidate,r.mass_g,r.reason,r.penetration_mm,r.new_severe,r.depth_phase,r.peak_N,r.peak_contact_N_max??r.peak_contact_N]))}
+ by('severe').innerHTML=events(flags.filter(r=>r.severe).sort((x,y)=>y.penetration_mm-x.penetration_mm))
+ by('abnormal').innerHTML=events(flags.filter(r=>r.high_peak||r.high_contact).sort((x,y)=>y.peak_N-x.peak_N))
+ by('comparison').innerHTML=chart('sensitivity')+table(['All attempts','N','Strict','Success %','Pre mm','Pre °','Peak N','Severe','Severe & strict'],data.summary.filter(r=>r.split==='overall'&&r.cohort==='attempted').map(r=>[label(r.group)+' · '+r.analysis,r.n,r.success,r.success_pct,r.pre_mm_mean,r.pre_deg_mean,r.peak_N_mean,r.severe,r.severe_clean]))
+}
+by('files').innerHTML=['summary.csv','trials.csv','paired.csv','paired_trials.csv','speed_effect.csv','severe.csv','new_severe.csv','abnormal_force.csv','raw_index.csv','verification.json','curves/'].map(f=>'<a href="'+f+'">'+f+'</a>').join(' · ')
+by('population').onchange=by('cohort').onchange=draw
+by('filter').onchange=pairs
+draw()
+</script>
+</html>

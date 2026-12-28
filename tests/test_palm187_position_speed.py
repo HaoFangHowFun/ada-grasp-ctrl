@@ -65,3 +65,62 @@ class PositionSpeed(unittest.TestCase):
                         np.testing.assert_array_equal(reference(result, s, t)[28:], np.full(28, 1 + ratio))
             with self.assertRaises(ValueError):
                 scaled(plan, 4)
+
+
+class PositionComparison(unittest.TestCase):
+    def test_pairing_and_missing_endpoints(self) -> None:
+        with patch.object(sys, "path", [str(project_root() / "script/palm187"), *sys.path]):
+            from position_compare import contrast, transitions, effect
+
+        pairs = [
+            (dict(v5_clean=a, pre_mm=x), dict(v5_clean=b, pre_mm=y))
+            for a, b, x, y in [(1, 1, 1, 5), (1, 0, 2, 1), (0, 0, None, 4), (0, 1, 3, None)]
+        ]
+        change = contrast(pairs, ["pre_mm"])
+        self.assertEqual(change["pre_mm_n"], 2)
+        self.assertEqual(change["pre_mm_delta"], 1.5)
+        self.assertEqual(change["pre_mm_increased"], 1)
+        self.assertEqual(transitions(pairs), dict(neither=1, both=1, lost=1, gained=1, delta_pp=0))
+        block = {
+            g: dict(v5_clean=ok, closing_s=1, pre_mm=mm, pre_deg=2, episode_N=5, integral_Ns=7, penetration_mm=1)
+            for g, ok, mm in [("P100x1", 0, 1), ("P100x3", 1, 3), ("LA06x1", 1, 3), ("LA06x3", 1, 4)]
+        }
+        diff = effect([(None, block)], "P100", 3)
+        self.assertEqual(diff["v5_clean_difference"], 100)
+        self.assertEqual(diff["pre_mm_difference"], 1)
+
+    def test_all_nine_and_one_key_exclusion(self) -> None:
+        with patch.object(sys, "path", [str(project_root() / "script/palm187"), *sys.path]):
+            from position_compare import classify, GROUPS, include
+
+        rows = [
+            dict(
+                group=g,
+                family=g[:-2],
+                key="jar",
+                candidate=f"jar_c{n:04d}",
+                mass_g=m,
+                original="p",
+                initial_sha256="t",
+                pre="b",
+                reset="r",
+                reused=1,
+                severe=int(g == "P200x3"),
+                peak_N=1,
+                peak_contact_N=1,
+                ratio=2 if g.startswith("P200") else 1,
+                v5_clean=int(not (n == 213 and g == "P100x2")),
+            )
+            for n in range(212, 262)
+            for m in (100, 400, 600, 800)
+            for g in GROUPS
+        ]
+        matrix = classify(rows)
+        self.assertEqual(len(matrix), 200)
+        self.assertEqual(sum(include(r, "complete", "common9") for r in rows), 196 * 9)
+        self.assertEqual(sum(include(r, "sensitivity", "common9") for r in rows), 195 * 9)
+        self.assertEqual(sum(include(r, "sensitivity", "attempted") for r in rows), 199 * 9)
+        self.assertEqual(sum(r["new_severe"] for r in rows), 200)
+        rows[-1]["reset"] = "other"
+        with self.assertRaises(AssertionError):
+            classify(rows)
