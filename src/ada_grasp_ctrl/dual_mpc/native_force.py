@@ -69,6 +69,9 @@ def joint_solve(
     jn = model.contact_jacobian[::3, 6:].copy()
     e = qd - ref
     wf = float(carry)
+    wplus = wf * options.get("palm187_excess_ratio", 0.0) if carry else 0.0
+    if not np.isfinite(wplus) or wplus < 0:
+        raise ValueError("Expected a nonnegative excess-force weight")
     mu = ctrl.mu
     cs = []
     if k:
@@ -140,6 +143,9 @@ def joint_solve(
             # shift later contact transitions in closed-loop simulation.
             cost -= command_weights @ (a[6:] ** 2)
             cost += weights @ (error * error)
+        if wplus:
+            excess = max(0.0, h[::3].sum() - floor)
+            cost += wplus * excess * excess
         return float(cost)
 
     def jac(x: np.ndarray) -> np.ndarray:
@@ -152,6 +158,8 @@ def joint_solve(
             gu[6:] -= 2 * command_weights * (e[6:] + u[6:])
             gu[6:] += gradient
             gh -= compliance.T @ gradient
+        if wplus:
+            gh[::3] += 2 * wplus * max(0.0, h[::3].sum() - floor)
         return np.concatenate([gu, gh])
 
     result = ctrl._solve_control_problem(
@@ -179,6 +187,7 @@ def joint_solve(
         velocity_weights=np.diag(R),
         position_weights=np.r_[np.diag(Q)[:6], weights],
         grip_weight=wf,
+        excess_weight=wplus,
     )
     if phase == "lift":
         audit.update(

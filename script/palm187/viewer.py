@@ -36,7 +36,9 @@ def decay_trace(path: Path, times: np.ndarray, phases: np.ndarray) -> list:
         if "load_ref" not in a:
             continue
         state = a.get("decay_mode", "disabled")
-        line = f"S {a['slip_n']:.1f} N · decay **{state}**  \n"
+        forces = a.get("predicted")
+        pred = f"{np.sum(np.ravel(forces)[::3]):.2f} N" if forces is not None else "— (rejected)"
+        line = f"Predicted {pred} · S {a['slip_n']:.1f} N · decay **{state}**  \n"
         idx = np.flatnonzero((phases == a["phase"]) & (times > a["time_s"] + 1e-9))
         for i in idx[:25]:
             result[i] = line
@@ -47,7 +49,11 @@ def index(b: Path, d: Path) -> dict:
     items = {}
     if (d / "run_manifest.yaml").exists() and "design" in read(d / "run_manifest.yaml"):
         for row in reused(d) + read(d / "matrix.json"):
-            display = "A · 3× baseline" if row["group"] == "A" else "B · 3× decay"
+            display = (
+                "A · baseline · λ=0"
+                if row["group"] == "A"
+                else (f"{row['group']} · decay · λ={row.get('excess_ratio', 0):g}")
+            )
             path = Path(row["path"]) if "path" in row else case(d, row)
             items[row["candidate"], row["mass_g"], display] = dict(row, display=display, path=path, speed=3)
         return items
@@ -95,7 +101,7 @@ def serve(cfg: dict, b: Path, d: Path, port: int) -> None:
 class Player:
     def __init__(self, port: int, records: dict) -> None:
         self.records = records
-        host = "127.0.0.2" if "baseline" in next(iter(records))[2] else "127.0.0.1"
+        host = "127.0.0.3" if "baseline" in next(iter(records))[2] else "127.0.0.1"
         self.server = s = viser.ViserServer(host=host, port=port, label="Palm187 · Grip force")
         assert s.get_port() == port
         self.lock = threading.RLock()

@@ -58,6 +58,8 @@ def terms(s: dict) -> dict:
             tangential=0.1 * (residual @ residual),
             grip=w["wf"] * max(0, z["floor"] - sum(h[::3])) ** 2,
         )
+        predicted = float(h[::3].sum())
+        t.update(excess=w.get("wplus", 0.0) * max(0, predicted - z["floor"]) ** 2)
         if w["actual"]:
             y = s["predict"]
             prediction = y["q"][6:] + u[6:] - y["compliance"] @ (h - y["f"])
@@ -85,6 +87,18 @@ def terms(s: dict) -> dict:
         if w["stage"] == 1 and w["use_arm_motion"]:
             t["base_pose_by_subtraction"] = value - sum(t.values())
     t["reconstruction_error"] = value - sum(q for q in t.values() if not isinstance(q, str))
+    if s["solver"] == "load_adaptive":
+        t.update(
+            w_minus=w["wf"],
+            w_plus=w.get("wplus", 0.0),
+            predicted_N=predicted,
+            deficit_raw=max(0, z["floor"] - predicted) ** 2,
+            excess_raw=max(0, predicted - z["floor"]) ** 2,
+            increment_raw=float(u @ u),
+            smooth_raw=float((u - w["previous"]) @ (u - w["previous"])),
+            tangential_raw=float(residual @ residual),
+            posture_raw=t.get("posture_actual", 0.0) / 100,
+        )
     return t
 
 

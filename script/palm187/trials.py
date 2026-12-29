@@ -79,6 +79,9 @@ def run_case(scene: object, j: dict, dest: Path) -> None:
     np.random.seed(4)
     e = executor(scene, plan, j, out)
     assert sim.model.body("object").mass[0] == g / 1000
+    if "excess_ratio" in j:
+        assert j["decay"] and j["config"]["environment"] == "simulation"
+        e.trial.options["palm187_excess_ratio"] = j["excess_ratio"]
     dump(out / "case.json", dict(j, started=start))
     with Capture(e, expected, Path(os.environ["B"]) / "models" / (j["key"] + ".mjb")) as obs:
         obs.decay = j.get("decay")
