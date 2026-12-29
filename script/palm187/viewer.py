@@ -28,8 +28,29 @@ def stage_trace(path: Path, t: np.ndarray, phase: np.ndarray) -> np.ndarray:
     return trace
 
 
+def decay_trace(path: Path, times: np.ndarray, phases: np.ndarray) -> list:
+    """Align current S and action with the exact subsequent physics intervals."""
+    result = ["S — · decay —  \n"] * len(times)
+    for step in read(path / "mpc_episode.json")["steps"]:
+        a = step["diagnostics"]
+        if "load_ref" not in a:
+            continue
+        state = a.get("decay_mode", "disabled")
+        line = f"S {a['slip_n']:.1f} N · decay **{state}**  \n"
+        idx = np.flatnonzero((phases == a["phase"]) & (times > a["time_s"] + 1e-9))
+        for i in idx[:25]:
+            result[i] = line
+    return result
+
+
 def index(b: Path, d: Path) -> dict:
     items = {}
+    if (d / "run_manifest.yaml").exists() and "design" in read(d / "run_manifest.yaml"):
+        for row in reused(d) + read(d / "matrix.json"):
+            display = "A · 3× baseline" if row["group"] == "A" else "B · 3× decay"
+            path = Path(row["path"]) if "path" in row else case(d, row)
+            items[row["candidate"], row["mass_g"], display] = dict(row, display=display, path=path, speed=3)
+        return items
     if (d / "reuse.json").exists() and "closing_v1" in read(d / "run_manifest.yaml")["config"]["reuse"]:
         for row in reused(d) + read(d / "matrix.json"):
             speed = {"A": 1, "B": 2, "C": 3}[row["group"]]
@@ -74,7 +95,8 @@ def serve(cfg: dict, b: Path, d: Path, port: int) -> None:
 class Player:
     def __init__(self, port: int, records: dict) -> None:
         self.records = records
-        self.server = s = viser.ViserServer(host="127.0.0.1", port=port, label="Palm187 · Grip force")
+        host = "127.0.0.2" if "baseline" in next(iter(records))[2] else "127.0.0.1"
+        self.server = s = viser.ViserServer(host=host, port=port, label="Palm187 · Grip force")
         assert s.get_port() == port
         self.lock = threading.RLock()
         self.key = None
@@ -95,7 +117,8 @@ class Player:
         self.choice = g.add_dropdown("抓取", options=self.options())
         self.mass = g.add_dropdown("質量 (g)", options=["100", "400", "600", "800"])
         self.method = g.add_dropdown(
-            "閉合倍率" if closing else "控制器", options=list(dict.fromkeys(r["display"] for r in records.values()))
+            "控制器" if "baseline" in next(iter(records))[2] or not closing else "閉合倍率",
+            options=list(dict.fromkeys(r["display"] for r in records.values())),
         )
         self.timeline = g.add_slider("時間 (s)", min=0.0, max=20.0, step=0.004, initial_value=0.0)
         self.speed = g.add_dropdown("播放速度", options=["0.1", "0.25", "0.5", "1", "2"], initial_value="1")
@@ -178,6 +201,7 @@ class Player:
             rec = self.records.get(self.label)
             path = rec["path"] if rec else None
             self.pending = not path or not (path / "done.json").exists()
+            self.extra = None
             self.target = np.full(1, np.nan)
             self.stages = None
             self.cg = bool(rec and rec.get("group") == "CG19")
@@ -202,6 +226,8 @@ class Player:
                     if "speed" in rec:
                         check(path / "mpc_episode.json", done["sha256"]["mpc_episode.json"])
                         self.stages = stage_trace(path, z["time_s"], z["phase"])
+                    if "baseline" in self.method.value or "decay" in self.method.value:
+                        self.extra = decay_trace(path, z["time_s"], z["phase"])
                     if "speed" in rec or rec.get("group") in ("P100", "P200", "CG19", "LA03", "LA06"):
                         from measure import forces, masks
 
@@ -234,6 +260,8 @@ class Player:
                     first = np.flatnonzero(self.data["phase"] == self.data["phase"][i])[0]
                     elapsed = self.t[i] - self.t[max(0, first - 1)]
                     timing = f"相位 {elapsed:.3f} s · MPC Stage {self.stages[i] or '—'}  \n"
+                if self.extra is not None:
+                    timing += self.extra[i]
                 self.info.content = (
                     f"**{self.method.value}**  \n"
                     f"{timing}MPC 需求 {goal}  \n"

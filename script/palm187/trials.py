@@ -31,6 +31,12 @@ class Capture(Observe):
 
     def begin_mpc(self) -> None:
         super().begin_mpc()
+        if self.decay:
+            from decay import DESIGN, DecayMemory
+
+            assert self.decay == DESIGN and self.e.trial.side == "right"
+            native = self.e.mpc.native
+            native.memory = DecayMemory(self.e.trial, native.memory.goal, native.memory.mu)
         if self.closing:
             ep = self.e.mpc
             n = self.closing["updates"]
@@ -75,6 +81,7 @@ def run_case(scene: object, j: dict, dest: Path) -> None:
     assert sim.model.body("object").mass[0] == g / 1000
     dump(out / "case.json", dict(j, started=start))
     with Capture(e, expected, Path(os.environ["B"]) / "models" / (j["key"] + ".mjb")) as obs:
+        obs.decay = j.get("decay")
         obs.closing = j.get("closing")
         obs.torsion = j["exp"].get("torsion")
         obs.expected_mu = j["exp"].get("mpc_mu")
@@ -126,7 +133,15 @@ def group(args: tuple) -> list:
     errors = []
     with tempfile.TemporaryDirectory(dir=dest / "pending") as tmp:
         scene = scene_for(j["key"], j["mass_g"], Path(tmp))
-        check_scene(scene, read(R / j["asset_file"]))
+        asset = read(R / j["asset_file"])
+        if j.get("decay"):
+            # Rebase only the checkout prefix in the in-memory reference. Still check every mesh digest.
+            from runner import ROOT
+
+            for entry in asset["metadata"]["collision_sources"]:
+                suffix = Path(entry["path"]).relative_to(ROOT.parent / "preflight_635096c")
+                entry["path"] = str(ROOT / suffix)
+        check_scene(scene, asset)
         metrics = read(R / "states" / f"{j['key']}_{j['mass_g']}" / "metrics.json")
         np.testing.assert_array_equal(scene.sim.model.body("object").inertia, metrics["principal_inertia_kg_m2"])
         for j in jobs:
