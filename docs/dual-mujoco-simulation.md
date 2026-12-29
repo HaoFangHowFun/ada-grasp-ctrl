@@ -47,6 +47,51 @@ they automatically exit after exporting. Simulation rejects `--ros-domain-id`,
 `--roi`, `--cluster`, and captured `--object-root`. UOP path options require
 `--placement-only` or `--placement-aware`.
 
+## Adaptive simulation through Hold
+
+Use `--environment simulation --grasp-only` to plan a right-hand vertical grasp
+with Load Adaptive enabled. This mode uses the existing right-full model, starts
+at the selected Pregrasp and finishes after Hold. The ordinary grasp, placement,
+mock and hardware entry points keep their existing defaults.
+
+Build the local right palm partition once from the matching robot snapshot.
+The offline builder uses manifold3d 3.5.4, checks the source and all 187 hulls,
+and requires a fresh output path. To use an existing verified file, set
+`simulation.right_palm_hulls` relative to the output root or to its absolute path.
+Keep the generated archive outside version control.
+
+```bash
+PYTHONPATH=src .conda/bin/python script/build_sharpa_palm.py \
+  "$PWD/output/dual_arm/phase1_20261111/commit_snapshot/meshes/m043_right_hand_C_MC.STL" \
+  output/simulation/right_palm.npz
+
+python3 script/run_dual_grasp_pipeline.py --environment simulation --grasp-only \
+  --output-root "output/simulation/vertical_$(date +%Y%m%d_%H%M%S)"
+```
+
+The following settings apply to native single-arm adaptive grasp-through-Hold
+simulation. Use the dual pipeline configuration's top-level `mpc` and `simulation`
+sections. Existing reviewed joint endpoints are preserved.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `mpc.closing_speed` or `--closing-speed` | 3.0 | Positive multiplier applied independently to Grasp and Squeeze. Use 1.0 for original timing. |
+| `mpc.squeeze_reference_ratio` | 1.0 | Wrist translation and finger displacement before IK for a new grasp-only plan. |
+| `simulation.physical_friction` | 0.6 | Scene sliding friction. Torsional and rolling coefficients are 0.02 and 0.0001. |
+| `mpc.overrides` friction entry | `task.control.friction_cone_mu=0.6` | Shared by the optimizer and the load-to-grip calculation. |
+| `mpc.lift_posture_group` | E | Use the measured Lift-entry hand posture. |
+| `mpc.target_normal_force` | 5 N | Lift requires the full path, the thumb and two other digits, and at least 4.75 N at this target. |
+
+The preview shows the reviewed spatial path. During execution, each phase ends
+on a complete 10 Hz control interval. For a 2.2 s reference, 3× gives a nominal
+0.733333 s and a minimum 0.8 s with endpoint dwell (effective 2.75×). The final
+force increment uses only the remaining reference progress. Force state carries
+over to Squeeze, which may wait another 4.4 s at the full ramp rate. See
+`execution_report.json` for measured durations and `mpc_episode.json` for decisions.
+Pregrasp takes 0.4 s. Lift travels 100 mm over 5 s and Hold lasts 2 s. Existing
+joint limits, wrist authority, load estimation and slip handling remain in effect.
+Inspect penetration and peak forces separately when interpreting simulated success.
+
 ## Interaction
 
 ### Live fingertip forces

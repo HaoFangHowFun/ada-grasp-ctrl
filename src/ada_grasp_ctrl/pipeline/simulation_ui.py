@@ -126,7 +126,9 @@ class SimulationApp:
         from .mpc_ui import MPCControls
 
         self.mpc_controls = MPCControls(server, builder.config)
-        if builder.config.get("simplified", False):
+        if builder.config.get("grasp_only"):
+            server.gui.add_markdown("**Vertical grasp through Hold**")
+        elif builder.config.get("simplified", False):
             server.gui.add_markdown("**Simplified — Pregrasp to Release**")
         self.summary = server.gui.add_markdown("")
         self.force_overlay = None
@@ -335,6 +337,8 @@ class SimulationApp:
                         )
                     else:
                         self.progress.value = 0
+                        self.phase.options = tuple(plan["execution_phases"])
+                        self.phase.value = self.phase.options[0]
                         self.summary.content = (
                             f"Source: **{plan['source_mode']}** · execution: **{plan['execution_mode']}**\n\n"
                             f"Candidate: {plan['candidate_id']} · effort: {plan['effort']:.6f} rad²\n\n"
@@ -544,6 +548,8 @@ class SimulationApp:
                             "COMPLETED",
                             "Opening and retreat completed after grasp loss; placement incomplete."
                             if self.executor.result.get("cleanup_completed")
+                            else "Vertical grasp completed through Hold."
+                            if self.executor.grasp_only
                             else "Simplified motion completed; final scene paused after 2 s observation."
                             if self.plan.get("pipeline_mode") == "simplified"
                             else "Schedule completed; physics continues until Reset. Hold not evaluated.",

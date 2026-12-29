@@ -31,6 +31,16 @@ def add_options(parser: argparse.ArgumentParser) -> None:
 
 def configure(config: dict, args: argparse.Namespace, environment: str) -> None:
     """Keep simulation policy settings out of hardware packets."""
+    if getattr(args, "grasp_only", False):
+        if environment != "simulation" or args.arms not in ("auto", "right") or args.grasp_model != "right_full":
+            raise ValueError("--grasp-only requires simulation with the right_full model and right arm")
+        if args.placement_aware:
+            raise ValueError("--grasp-only ends at Hold and cannot be combined with --placement-aware")
+        args.arms = "right"
+        args.simplified = args.me231a = args.mpc = True
+        config["grasp_only"] = True
+    elif getattr(args, "closing_speed", None) is not None:
+        raise ValueError("--closing-speed requires --grasp-only")
     strategy = getattr(args, "squeeze_strategy", None)
     if strategy is not None:
         if not (
@@ -91,3 +101,21 @@ def configure(config: dict, args: argparse.Namespace, environment: str) -> None:
             config["tilt"] = True
     elif args.mass_kg is not None or args.tilt:
         raise ValueError("--mass-kg and --tilt require --me231a")
+    if getattr(args, "grasp_only", False):
+        from .mpc_episode import settings
+
+        if args.closing_speed is not None:
+            mpc["closing_speed"] = args.closing_speed
+        plan = dict(workflow="me231a_grasp", environment=environment, active_arms=["right"])
+        resolved = settings(config, plan=plan)
+        if "closing_speed" not in resolved:
+            raise ValueError("--grasp-only uses the native load-adaptive controller")
+        simulation = config.setdefault("simulation", {})
+        simulation.setdefault("right_palm_hulls", "simulation/right_palm.npz")
+        simulation.update(
+            reference_hz=50,
+            stage_completion="timed",
+            squeeze_extrapolate_ratio=resolved["squeeze_reference_ratio"],
+            physical_friction=resolved["physical_friction"],
+        )
+        mpc.update(closing_speed=resolved["closing_speed"], lift_posture_group=resolved["lift_posture_group"])

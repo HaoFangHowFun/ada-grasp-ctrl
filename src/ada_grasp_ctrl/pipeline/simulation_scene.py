@@ -237,6 +237,10 @@ class SceneBuilder:
                 arm_bias_compensation=self.config.get("simulation", {}).get("gravity_mode", "object_only") == "world"
             ),
         )
+        if self.config.get("grasp_only"):
+            sliding = self.config["simulation"]["physical_friction"]
+            physics["friction"][0] = sliding
+            config["scene"]["physical_friction"] = sliding
         palm = self.config.get("simulation", {}).get("right_palm_hulls")
         if palm is not None:
             config["scene"]["right_palm_hulls"] = str(resolve_from_root(palm, "output"))

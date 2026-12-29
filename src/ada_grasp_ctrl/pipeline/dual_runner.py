@@ -340,6 +340,10 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--preview-only", action="store_true")
     mode.add_argument("--placement-only", action="store_true", help="Select placement in 8089; no grasp or execution")
     parser.add_argument("--placement-aware", action="store_true", help="Plan grasp-to-place with a confirmed target")
+    mode.add_argument(
+        "--grasp-only", action="store_true", help="Simulate a right-hand grasp through vertical Lift and Hold"
+    )
+    parser.add_argument("--closing-speed", type=float, help="Adaptive grasp-only reference multiplier (default 3)")
     parser.add_argument("--simplified", action="store_true", help="Simulation from Pregrasp to Release")
     from .simplified_options import add_options, configure
 

@@ -110,11 +110,40 @@ def prepare_plan(config: dict, selector: str, root: Path, processes: object, sta
     return build_plan(robot, static, selection, root, config)
 
 
+def grasp_schedule(robot: object, chosen: dict) -> dict:
+    """Build a timed vertical grasp from the selected IK branch, preserving its exact closing endpoints."""
+    from .placement_schedule import planned_stage
+    from .simulation_placement import vertical_path, VERTICAL_CLOCK
+
+    side = chosen["selected_side"]
+    pre, grasp, squeeze = (np.asarray(chosen["stages"][name]["q56"]) for name in ("pregrasp", "grasp", "squeeze"))
+    stages = [planned_stage(side, "pregrasp", [pre, pre], 0.0, fixed_duration=0.4)]
+    for phase, path in (("grasp", [pre, grasp]), ("squeeze", [grasp, squeeze])):
+        stages.append(planned_stage(side, phase, path, stages[-1]["settled_time"]))
+    carry = vertical_path(robot, side, squeeze, False, lambda: False, lift_only=True)
+    for phase, path in carry.items():
+        stages.append(
+            planned_stage(
+                side,
+                phase,
+                path,
+                stages[-1]["settled_time"],
+                fixed_duration=VERTICAL_CLOCK[phase],
+                continuous_motion=True,
+            )
+        )
+    return dict(stages=stages, active_arms=[side], end_time=stages[-1]["settled_time"])
+
+
 def build_plan(robot: object, static: object, selection: dict, root: Path, config: dict) -> dict:
-    """Use the shared endpoints and duration policy; bind the reviewed six-stage prefix."""
+    """Bind a reviewed simulation plan to the selected endpoints and immutable sources."""
     chosen = selection["selected"]
     args = (robot, static, selection, root / "robot_state.json", root / "object", config)
-    if len(chosen["required_arms"]) == 2:
+    grasp_only = config.get("grasp_only", False)
+    if grasp_only:
+        schedule = grasp_schedule(robot, chosen)
+        checks = dict(continuous_path_verified=False)
+    elif len(chosen["required_arms"]) == 2:
         schedule, checks = paired_schedule(*args)
     else:
         q, _, _, _, above, lift, phases, frames = single_endpoints(*args)
@@ -134,7 +163,8 @@ def build_plan(robot: object, static: object, selection: dict, root: Path, confi
             hold_s=config["hold_s"],
         )
         checks = dict(above_object=above, lift=lift, continuous_path_verified=False)
-    validate_stage_schedule(schedule)
+    if not grasp_only:
+        validate_stage_schedule(schedule)
     state = read_json(root / "robot_state.json")
     references = {
         str(p): file_hash(p)
@@ -176,6 +206,21 @@ def build_plan(robot: object, static: object, selection: dict, root: Path, confi
         source_mode=chosen["candidate"]["provenance"].get("source_model_mode", "right_full"),
         execution_mode=chosen["candidate"].get("execution_mode", chosen["selected_side"] + "_full"),
     )
+    if grasp_only:
+        plane = read_json(Path(config["table_plane"]))
+        result.update(
+            workflow="me231a_grasp",
+            pipeline_mode="simplified",
+            me231a=True,
+            start_stage="pregrasp",
+            end_stage="hold",
+            skipped_stages=[],
+            post_release_observation_s=0.0,
+            execution_phases=[stage["phase"] for stage in schedule["stages"]],
+            selector_initial_q56=state["full_positions_rad"],
+            initial_q56=chosen["stages"]["pregrasp"]["q56"],
+            table_plane_world=[*plane["normal_xyz"], plane["d"]],
+        )
     verify_plan(result)
     write_json(root / "path_checks.json", checks)
     write_json(root / "simulation_plan.json", result)

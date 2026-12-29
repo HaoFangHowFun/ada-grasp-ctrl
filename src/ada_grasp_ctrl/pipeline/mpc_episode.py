@@ -112,7 +112,6 @@ def settings(config: dict, override: dict | None = None, *, plan: dict | None = 
                     group = values.get("lift_posture_group", DEFAULT_LIFT_POSTURE_GROUP)
                     if group not in ("A", "E"):
                         raise ValueError(f"Unknown Lift posture group: {group}")
-                    physical = config.get("simulation", {}).get("physical_friction", 0.6)
                     speed = values.get("closing_speed", DEFAULT_SPEED)
                     adjustment = plan.get("pose_adjustment") or {}
                     ratio = adjustment.get("squeeze_extrapolate_ratio", values.get("squeeze_reference_ratio", 1.0))
@@ -121,7 +120,6 @@ def settings(config: dict, override: dict | None = None, *, plan: dict | None = 
                         squeeze_reference_ratio=_number(ratio, "mpc.squeeze_reference_ratio", positive=True),
                         closing_speed=_number(speed, "mpc.closing_speed", positive=True),
                         lift_posture_group=group,
-                        physical_friction=_number(physical, "simulation.physical_friction", positive=True),
                     )
             overrides.extend(
                 [
@@ -132,6 +130,10 @@ def settings(config: dict, override: dict | None = None, *, plan: dict | None = 
                     "task.control.jaco_reference_frame=true",
                 ]
             )
+        # The viewer can disable MPC after scene creation. Preserve that scene's contact law.
+        if native or config.get("grasp_only"):
+            physical = config.get("simulation", {}).get("physical_friction", 0.6)
+            policy["physical_friction"] = _number(physical, "simulation.physical_friction", positive=True)
         # Keep legacy contact laws isolated. The native cone override is also
         # the single source of friction for load estimation during carry.
         if not native:

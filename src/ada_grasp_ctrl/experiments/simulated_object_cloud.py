@@ -270,7 +270,12 @@ class ObjectScene:
             spec.worldbody.add_camera(
                 name=self.camera_name, pos=eye, quat=Rotation.from_matrix(rotation).as_quat()[[3, 0, 1, 2]], fovy=fovy
             )
-        profile = apply_contact_profile(spec, config["scene"].get("contact_profile", "source"), friction)
+        profile = apply_contact_profile(
+            spec,
+            config["scene"].get("contact_profile", "source"),
+            friction,
+            physical_friction=config["scene"].get("physical_friction"),
+        )
         palm = None
         if "right_palm_hulls" in config["scene"]:
             archive = resolve_from_root(config["scene"]["right_palm_hulls"], "output")

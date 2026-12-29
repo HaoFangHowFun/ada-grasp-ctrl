@@ -10,11 +10,14 @@ BENCH_PROFILE = "dexgraspbench"
 BENCH_FRICTION = (0.8, 0.02, 0.0001)
 
 
-def apply_contact_profile(spec: mujoco.MjSpec, name: str, friction: np.ndarray) -> dict | None:
+def apply_contact_profile(
+    spec: mujoco.MjSpec, name: str, friction: np.ndarray, *, physical_friction: float | None = None
+) -> dict | None:
     """Restore the successful CRX/Sharpa scene's contact settings without changing gravity.
 
     Args:
         spec: Fully assembled scene, including robot, object, and table.
+        physical_friction: Optional simulation sliding coefficient for the DexGraspBench profile.
         name: ``source``, historical ``sharpa_native_v3``, or robot-only ``dexgraspbench``.
         friction: Declared object friction; must match the selected profile exactly.
 
@@ -27,14 +30,17 @@ def apply_contact_profile(spec: mujoco.MjSpec, name: str, friction: np.ndarray) 
     if name == "source":
         return None
     if name == BENCH_PROFILE:
-        if not np.array_equal(friction, BENCH_FRICTION):
-            raise ValueError("dexgraspbench requires declared object friction [0.8, 0.02, 0.0001]")
+        material = list(BENCH_FRICTION)
+        if physical_friction is not None:
+            material[0] = physical_friction
+        if not np.array_equal(friction, material):
+            raise ValueError(f"dexgraspbench requires declared object friction {material}")
         # Bench hardens only the imported robot; object/table keep source stiffness.
         robot_geoms = [g for b in spec.bodies if b.name.startswith(("left_", "right_")) for g in b.geoms]
         if not robot_geoms:
             raise ValueError("dexgraspbench requires named left_/right_ robot bodies")
         for geom in spec.geoms:
-            geom.friction = BENCH_FRICTION
+            geom.friction = material
             geom.condim = 4
         for geom in robot_geoms:
             geom.solref = [0.005, 1]
@@ -46,7 +52,7 @@ def apply_contact_profile(spec: mujoco.MjSpec, name: str, friction: np.ndarray) 
         spec.option.noslip_iterations = 2
         return dict(
             name=BENCH_PROFILE,
-            friction=list(BENCH_FRICTION),
+            friction=material,
             condim=4,
             robot_solref=[0.005, 1],
             robot_solimp_first_three=[0.5, 0.99, 0.0001],

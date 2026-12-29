@@ -55,6 +55,17 @@ class ProfileTests(unittest.TestCase):
             apply_contact_profile(spec, PROFILE, np.array([0.6, 0.02, 0.001]))
         self.assertEqual(spec.to_xml(), before)
 
+    def test_declared_scene_friction_applies_during_settling(self) -> None:
+        spec = self.spec()
+        hand = spec.worldbody.add_body(name="right_hand", pos=[0, 0, 0.14])
+        hand.add_geom(type=mujoco.mjtGeom.mjGEOM_SPHERE, size=[0.05, 0, 0])
+        expected = [0.6, 0.02, 0.0001]
+        meta = apply_contact_profile(spec, BENCH_PROFILE, np.array(expected), physical_friction=0.6)
+        model = spec.compile()
+        self.assertEqual(meta["friction"], expected)
+        np.testing.assert_array_equal(model.geom_friction, np.tile(expected, (model.ngeom, 1)))
+        self.assertEqual(BENCH_FRICTION[0], 0.8)
+
     def test_bench_contacts_harden_robot_only_and_preserve_dynamics(self) -> None:
         spec = self.spec()
         body = spec.worldbody.add_body(name="right_hand", pos=[0, 0, 0.14])
