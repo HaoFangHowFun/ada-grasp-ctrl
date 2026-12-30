@@ -1,0 +1,94 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Palm187 · A1 配速比較</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff3f7;font:14px system-ui,sans-serif;color:#152c46;font-variant-numeric:tabular-nums}main{width:min(1420px,98%);margin:auto;padding:14px}header,.bar,.row,.head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,.head{justify-content:space-between}header{padding-bottom:14px}h2{font-size:19px;margin:0}small,label,.hint{font-size:12px;color:#52677a}button,select{color:#1b3850;background:white;border:1px solid #c7d4df;border-radius:7px;padding:8px 12px;cursor:pointer;font:inherit}button:hover{background:#e1effa}#play{background:#1c4163;color:white;min-width:89px}section{background:white;border-radius:14px;border:1px solid #d7e0e7;overflow:hidden;margin-bottom:12px}.row{gap:0}.panel{width:50%;padding:12px 18px}.panel+.panel{border-left:1px solid #d3e0eb}b{font-size:16px}.blue{color:#1469c6}.teal{color:#00816a}.num{font-size:22px;font-weight:650}#view,#chart{display:block;width:100%;touch-action:none;cursor:grab}#view{height:clamp(255px,35vh,490px);background:#e7eef4}#chart{height:clamp(202px,26vh,370px);cursor:crosshair}#time{flex:1;min-width:140px;accent-color:#195c93}.bar{padding:10px 16px}.stat{margin-top:5px}.warn{color:#be3f32}#msg{margin-left:10px;color:#bd4920}#delta{font-weight:650}#scene{position:relative}#scene:after{position:absolute;content:"";height:100%;width:1px;background:#cbd9e5;top:0;left:50%}.head{padding:12px 18px 0}footer{padding:5px 16px 13px}#cursor{min-width:138px}#list{min-width:215px}input{vertical-align:middle}@media(max-width:800px){main{padding:6px}.panel{padding:10px;font-size:12px}.num{font-size:16px}button,select{padding:6px}.bar{gap:7px}#view{height:220px}}
+</style>
+<main><header><div><h2>Palm187　/　A1 配速比較</h2><small>100 g　·　MuJoCo 250 Hz　·　Mocap + Weld　·　PD 穩定即停</small></div>
+<div class="bar"><span id="count"></span><button id="prev">‹</button><select id="list" aria-label="路徑"></select><button id="next">›</button><select id="sync"><option>模擬秒數</option><option>相同路徑進度</option></select></div></header>
+<section><div class="row"><div class="panel"><div class="head blue" style="padding:0"><b>Time-opt</b><span class="num" id="t0"></span></div><div class="stat" id="s0"></div></div>
+<div class="panel"><div class="head teal" style="padding:0"><b>Cruise ±10%</b><span class="num" id="t1"></span></div><div class="stat" id="s1"></div></div></div>
+<div id="scene"><canvas id="view"></canvas></div>
+<div class="row"><div id="a0" class="panel blue"></div><div id="a1" class="panel teal"></div></div>
+<div class="bar"><button id="play">▶ 播放</button><button id="home">起點</button><input type="range" id="time" min="0" max="1" step=".00001" value="0" aria-label="時間"><span id="cursor"></span><button id="via">Connector</button><button id="pd">PD 交接</button><button id="end">終點</button><button id="reset">重設視角</button></div></section>
+<section><div class="head"><b>實測腕速　<small>mm/s</small></b><span id="delta"></span><label><input id="ref" type="checkbox"> 疊加參考</label><label><input id="zoom" type="checkbox"> 放大巡航區</label></div>
+<canvas id="chart"></canvas><footer><span class="blue">━ Time-opt　</span><span class="teal">━ Cruise　</span><span id="band"></span>　<span class="warn">● 超帶點</span>　<span class="hint">C 末段起點　PD 解除 Weld　✓ 穩定　虛線為末段 100 mm/s</span></footer></section>
+<div class="hint">拖曳模型旋轉，滾輪縮放。秒數模式以 1× 播放，先完成者停在終點。進度模式以 Time-opt 為時基，抵達後比較相同 PD 等待秒數。曲線可點擊定位。未排除任何減速段。<span id="msg"></span></div></main>
+<script>
+const $=id=>document.getElementById(id), colors=['#1469c6','#00816a'], f=(x,n=3)=>x.toFixed(n),pct=x=>f(100*x,2)+'%',sg=x=>(x>0?'+':'')+f(x);
+let info=null,tracks=[],geoms=[],playing=false,now=0,last=0,ticket=0,ready=[],key='',az=-.67,el=.42,scale=1.33,frame=0;
+const canvas=$('view'),gl=canvas.getContext('webgl2',{antialias:true,preserveDrawingBuffer:true}),chart=$('chart'),ctx=chart.getContext('2d');
+function shader(kind,src){let sh=gl.createShader(kind);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh}
+const prog=gl.createProgram();
+gl.attachShader(prog,shader(gl.VERTEX_SHADER,`#version 300 es
+layout(location=0) in vec3 pos;layout(location=1) in vec3 nor;uniform vec4 q;uniform vec3 p;uniform mat3 camera;uniform vec2 ratio;out vec3 n;
+vec3 rot(vec3 a){return a+2.*cross(q.yzw,cross(q.yzw,a)+q.x*a);}
+void main(){vec3 v=camera*(p+rot(pos)-vec3(.32,-.52,.20));gl_Position=vec4(v.xy*ratio,-v.z*.35,1.);n=rot(nor);}`));
+gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,`#version 300 es
+precision highp float;in vec3 n;uniform vec3 color;out vec4 pixel;
+void main(){vec3 normal=normalize(n);float light=.54+.51*max(0.,dot(normal,normalize(vec3(.65,-.42,1.2))))+.16*max(0.,dot(normal,normalize(vec3(-.5,.7,.5))));pixel=vec4(color*light,1.);}`));
+gl.linkProgram(prog);gl.useProgram(prog);gl.enable(gl.DEPTH_TEST);
+const un=Object.fromEntries(['q','p','camera','ratio','color'].map(k=>[k,gl.getUniformLocation(prog,k)]));
+async function fetchData(url){const res=await fetch(url);if(!res.ok)throw Error(url);let buf=await res.arrayBuffer(),n=new Uint32Array(buf,0,1)[0],offset=4+n;
+return [JSON.parse(new TextDecoder().decode(new Uint8Array(buf,4,n))), (count,type=Float32Array)=>{let view=new type(buf,offset,count);offset+=count*4;return view}]}
+function model([obj,take]){
+for(let m of geoms){gl.deleteVertexArray(m.vao);gl.deleteBuffer(m.v);gl.deleteBuffer(m.b)}
+geoms=obj.meshes.map(([n,size,color,name])=>{let vao=gl.createVertexArray(),v=gl.createBuffer(),b=gl.createBuffer();gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,v);gl.bufferData(gl.ARRAY_BUFFER,take(n*6),gl.STATIC_DRAW);for(let a=0;a<2;a++){gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,24,12*a)}gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,b);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,take(size,Uint32Array),gl.STATIC_DRAW);return {vao,v,b,size,color,name}})
+}
+function resize(c){let w=Math.floor(c.clientWidth),h=Math.floor(c.clientHeight);if(c.width!=w||c.height!=h){c.width=w;c.height=h}return [w,h]}
+function render(indices){let [w,h]=resize(canvas);gl.clearColor(.90,.93,.96,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+let a=Math.cos(az),b=Math.sin(az),u=Math.cos(el),v=Math.sin(el);
+gl.uniformMatrix3fv(un.camera,false,[-b,-v*a,u*a,a,-v*b,u*b,0,u,v]);gl.uniform2f(un.ratio,scale*2*h/w,scale);
+gl.enable(gl.SCISSOR_TEST);
+tracks.forEach((d,id)=>{gl.viewport(id*w/2,0,w/2,h);gl.scissor(id*w/2,0,w/2,h);
+geoms.forEach(({vao,color,size},j)=>{let i=(indices[id]*info.parts+j)*7;gl.uniform3fv(un.p,d.state,i,3);gl.uniform4fv(un.q,d.state,i+3,4);gl.uniform3fv(un.color,color);gl.bindVertexArray(vao);gl.drawElements(gl.TRIANGLES,size,gl.UNSIGNED_INT,0)})});gl.disable(gl.SCISSOR_TEST)}
+function search(a,x){let i=0,h=a.length-1;while(i<h){let j=(i+h)>>1;if(a[j]<x)i=j+1;else h=j}return i>0&&x-a[i-1]<a[i]-x?i-1:i}
+const mode=()=>$('sync').selectedIndex;
+const duration=()=>mode()?tracks[0].release+Math.max(...tracks.map(d=>d.total-d.release)):Math.max(...tracks.map(d=>d.total));
+function pick(d){if(!mode())return search(d.t,now);if(now>=tracks[0].release)return search(d.t,d.release+now-tracks[0].release);return search(d.s,tracks[0].s[search(tracks[0].t,now)])}
+function pause(){playing=false;$('play').textContent='▶ 播放'}
+function jump(x){pause();now=Math.min(duration(),Math.max(0,x));draw()}
+let range;
+function graph(ids){
+let [w,h]=resize(chart),c=ctx,L=58,R=w-38,B=h-25,U=43,pr=mode(),zoom=$('zoom').checked;
+let lo=zoom?(pr?info.start:Math.min(...tracks.map(d=>d.lo))):0,hi=zoom?(pr?info.stop:Math.max(...tracks.map(d=>d.hi))):(pr?1:Math.max(...tracks.map(d=>d.total)));
+range=[lo,hi,L,R];let max=0;
+tracks.forEach(d=>{let x=pr?d.s:d.t;for(let j=0;j<x.length;j++)if(x[j]>=lo&&x[j]<=hi)max=Math.max(max,d.v[j],$('ref').checked?d.ref[j]:0)});
+let vc=tracks[1].vc;max=Math.max(max*1.07,vc*1.14);let X=x=>L+(R-L)*(x-lo)/(hi-lo),Y=y=>B-y*(B-U)/max;
+function line(x,y,z,t,color,width=1,dash=[]){c.beginPath();c.setLineDash(dash);c.strokeStyle=color;c.lineWidth=width;c.moveTo(x,y);c.lineTo(z,t);c.stroke();c.setLineDash([])}
+c.clearRect(0,0,w,h);c.font='12px system-ui';c.fillStyle='#506579';c.textAlign='right';
+for(let j=0;j<=4;j++){let y=max*j/4;line(L,Y(y),R,Y(y),'#e1e9ee');c.fillText(f(y,0),L-8,Y(y)+4)}
+c.textAlign='center';for(let j=0;j<=8;j++){let x=lo+(hi-lo)*j/8;c.fillText(pr?f(x*100,1)+'%':f(x,2)+'s',X(x),h-6)}
+const left=X(pr?info.start:tracks[1].lo),right=X(pr?info.stop:tracks[1].hi);
+c.fillStyle='#bcefe3';c.fillRect(left,Y(vc*1.1),right-left,Y(.9*vc)-Y(1.1*vc));line(left,Y(vc),right,Y(vc),'#09836a',1,[4,3]);
+tracks.forEach((d,k)=>{let x=pr?d.s:d.t,col=colors[k],tier=12+k*17;let l=X(pr?info.start:d.lo),r=X(pr?info.stop:d.hi);line(l,tier,r,tier,col,4);
+if(!zoom){let start=X(pr?info.via:d.via),end=X(pr?1:d.release);line(start,Y(100),end,Y(100),col,1,[2,4]);for(let [pos,label,dx] of [[start,'C',-4],[end,'PD',-11],[X(pr?1:d.total),'✓',8]]){line(pos,tier+5,pos,B,col+'70',1,[3,4]);c.fillStyle=col;c.fillText(label,pos+dx,tier+4)}}
+c.save();c.beginPath();c.rect(L,0,R-L,h);c.clip();
+for(let vec of ($('ref').checked?[d.ref,d.v]:[d.v])){c.lineWidth=vec===d.v?2:1.3;c.strokeStyle=col;c.beginPath();c.setLineDash(vec===d.v?[]:[5,4]);for(let i=1;i<x.length;i++){let y=Y(vec[i]);c.lineTo(X(x[i-1]),y);c.lineTo(X(x[i]),y)}c.stroke()}
+if(k){c.fillStyle='#dd4638';for(let j=1;j<x.length;j++)if(d.t[j]>d.lo+1e-7&&d.t[j-1]<d.hi-1e-7&&Math.abs(d.v[j]/vc-1)>.1){c.beginPath();c.arc(X(x[j]),Y(d.v[j]),3,0,Math.PI*2);c.fill()}}
+c.restore();let j=ids[k],xp=X(x[j]);if(xp>=L&&xp<=R){line(xp,U,xp,B,col,1.5);c.fillStyle=col;c.beginPath();c.arc(xp,Y(d.v[j]),4,0,Math.PI*2);c.fill()}})}
+function draw(){if(!info)return;let ids=tracks.map(pick);render(ids);graph(ids);frame++;$('time').value=now/duration();
+$('cursor').textContent=mode()?pct(tracks[0].s[ids[0]]):f(now)+' / '+f(duration())+' s';
+tracks.forEach((d,k)=>{let j=ids[k],t=d.t[j],phase=j===d.n-1?(d.passed?'穩定':'中止'):t>=d.release-1e-6?'PD':t>=d.via-1e-6?'Connector':t>=d.lo&&t<=d.hi?'巡航':'接近';
+$('a'+k).textContent=phase+'　'+f(t)+' s　·　'+f(d.v[j],2)+' mm/s　·　'+pct(d.s[j])})}
+async function load(){let token=++ticket;pause();let id=$('list').value;if(!ready.includes(id))return;
+$('msg').textContent='載入 '+id;let [obj,take]=await fetchData('/pair/'+id);if(token!=ticket)return;
+if(key!==obj.key){let raw=await fetchData('/mesh/'+obj.key);if(token!=ticket)return;model(raw);key=obj.key}
+info=obj;tracks=obj.tracks.map((d,k)=>{let n=d.n;let [t,s,v,ref]=Array.from({length:4},()=>take(n)),state=take(n*obj.parts*7),total=t[n-1];
+$('t'+k).textContent=f(total)+' s';$('s'+k).textContent='解除 '+f(d.release)+' s　等待 '+f(total-d.release)+' s　·　均速 '+f(d.mean,1)+' mm/s　·　CV '+pct(d.cv)+'　·　自身帶內 '+pct(d.own);
+return {...d,t,s,v,ref,state,total}});
+let [a,b]=tracks,d=b.total-a.total;
+$('delta').textContent='ΔT '+sg(d)+' s　('+pct(d/a.total)+')';
+$('band').textContent='目標 '+f(b.vc,2)+' ±10%　·　實測帶內 '+pct(b.fixed)+'　·　超帶 '+f(b.over*1000,1)+' ms';
+$('msg').textContent='';now=0;draw();window.loaded=id}
+async function update(){let data=await(await fetch('/list')).json();if(data.ready.length===ready.length)return;let old=$('list').value;ready=data.ready;
+$('list').replaceChildren(...data.ids.map((n,i)=>{let o=new Option(String(i+1).padStart(2,'0')+'　'+n,n);o.disabled=!ready.includes(n);return o}));
+$('list').value=ready.includes(old)?old:ready[0];$('count').textContent=ready.length+' / 50';if(!old)await load()}
+$('list').onchange=load;for(let [id,delta] of [['prev',-1],['next',1]])$(id).onclick=()=>{$('list').value=ready[(ready.indexOf($('list').value)+delta+ready.length)%ready.length];load()};
+$('sync').onchange=()=>jump(0);$('home').onclick=()=>jump(0);$('end').onclick=()=>jump(duration());$('pd').onclick=()=>jump(tracks[+!mode()].release);$('via').onclick=()=>jump(tracks[+!mode()].via);$('time').oninput=e=>jump(e.target.value*duration());$('ref').onchange=$('zoom').onchange=draw;
+$('reset').onclick=()=>{az=-.67;el=.42;scale=1.33;draw()};
+function tick(ts){if(!playing)return;now=Math.min(duration(),now+(ts-last)/1000);last=ts;draw();if(now>=duration())pause();else requestAnimationFrame(tick)}
+$('play').onclick=()=>{if(!info)return;if(playing)return pause();if(now>=duration())now=0;playing=true;last=performance.now();$('play').textContent='Ⅱ 暫停';requestAnimationFrame(tick)};
+chart.onclick=e=>{let [a,b,l,r]=range,x=a+(b-a)*(e.offsetX-l)/(r-l);jump(mode()?tracks[0].t[search(tracks[0].s,x)]:x)};
+canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);canvas.onpointermove=e=>{if(e.buttons){az-=e.movementX*.008;el=Math.min(1.48,Math.max(.02,el+e.movementY*.008));draw()}};
+canvas.onwheel=e=>{e.preventDefault();scale=Math.min(7,Math.max(.6,scale*Math.exp(-e.deltaY*.001)));draw()};window.onresize=draw;
+window.onerror=(m)=>$('msg').textContent=m;window.onunhandledrejection=e=>$('msg').textContent=e.reason;update();setInterval(()=>{if(ready.length<50)update()},1800)
+</script></html>
