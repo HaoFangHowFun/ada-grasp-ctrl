@@ -1,0 +1,112 @@
+[
+  {
+    "case": "Case 1 — Fast Mug Reorientation",
+    "label": "Baseline — 1×",
+    "description": "The lying mug is raised 144 mm and placed upright. Final target errors are 5.0 mm and 2.0°.",
+    "path": "case_01_fast_reorientation/baseline",
+    "speed": 1.0,
+    "mass": 1.0,
+    "source": "output/simulation/simplified_20261202_verified/single_retry/01_single",
+    "trajectory_fingerprint": "c7c8c450ca33511c43e6eb0cf6d02d00b81b858c68808ce1cde8fd90708d8b91"
+  },
+  {
+    "case": "Case 1 — Fast Mug Reorientation",
+    "label": "Failure — 3×",
+    "description": "Only moving Reorient timing changes. Left palm-relative drift crosses 5 mm at simulation time 14.904 s and reaches 319 mm by Reorient end. The mug returns to the table during Reorient. Release planning terminates later.",
+    "path": "case_01_fast_reorientation/failure_3x",
+    "speed": 3.0,
+    "mass": 1.0,
+    "source": "output/simulation/simplified_20261202_verified/single_retry/01_single",
+    "trajectory_fingerprint": "ac5b0e589ada37dac9c997372c9731a6263ab6045838e8448d9444e364640704"
+  },
+  {
+    "case": "Case 2 — Natural Bimanual Placement Failures",
+    "label": "Candidate 01 — Bottle / rotation during release",
+    "description": "After a successful lift, the bottle moves 28 mm and rotates 25.9° during Release 2. The pipeline completes.",
+    "path": "case_02_bimanual_failures/candidate_01",
+    "speed": 1.0,
+    "mass": 1.0,
+    "source": "output/simulation/simplified_20261202_verified/single_retry/04_single",
+    "trajectory_fingerprint": "eea28492fa0b6833a12e79fe439f623ebc0fec1fe85c4f1156151d33052899b5"
+  },
+  {
+    "case": "Case 2 — Natural Bimanual Placement Failures",
+    "label": "Candidate 02 — Can / displacement and Release 2 timeout",
+    "description": "The can rises 137 mm during Lift. During Release 2 it moves 29 mm and rotates 27.4°. The executor stops on arrival timeout. Its precise cause is uncertain.",
+    "path": "case_02_bimanual_failures/candidate_02",
+    "speed": 1.0,
+    "mass": 1.0,
+    "source": "output/simulation/simplified_20261202_verified/20_both",
+    "trajectory_fingerprint": "ddbae0e9c86fab49efbf977a2edd3ec4d13ff6c6a5449d2f1251367431a1d42a"
+  },
+  {
+    "case": "Case 2 — Natural Bimanual Placement Failures",
+    "label": "Candidate 03 — Milk carton / placement offset",
+    "description": "The carton lifts 145 mm. Position error is 19 mm at Settle end and 30 mm after observation. Release 1 and 2 each move the carton more than 10 mm.",
+    "path": "case_02_bimanual_failures/candidate_03",
+    "speed": 1.0,
+    "mass": 1.0,
+    "source": "output/simulation/simplified_20261203_131440/attempt_0015/placement/target_0007",
+    "trajectory_fingerprint": "2e83f217d604057e2a7563025a70912c9ed4bfe144672bad2fd2fcb21c3dbcdd"
+  },
+  {
+    "case": "Case 2 — Natural Bimanual Placement Failures",
+    "label": "Candidate 04 — Can / unsupported after release",
+    "description": "The can lifts 138 mm and the schedule completes. During observation the table carries zero normal load and both hands retain contact. Final errors are 33 mm and 17.5°.",
+    "path": "case_02_bimanual_failures/candidate_04",
+    "speed": 1.0,
+    "mass": 1.0,
+    "source": "output/simulation/simplified_20261202_verified/18_both",
+    "trajectory_fingerprint": "94338a8ee620133b959328d80a8b1f09494a73d23ee8a5ae1bf877dd700243e5"
+  },
+  {
+    "case": "Case 2 — Natural Bimanual Placement Failures",
+    "label": "Candidate 05 — Box / missed pickup and later tipping",
+    "description": "Early failure: the box stays table-supported during Lift while the palms move away. It subsequently tips and ends 268 mm from target. Release planning rejects table penetration.",
+    "path": "case_02_bimanual_failures/candidate_05",
+    "speed": 1.0,
+    "mass": 1.0,
+    "source": "output/simulation/simplified_20261202_verified/11_both",
+    "trajectory_fingerprint": "2d611dd3d7627122e1c76e5fd70ac27fd1a69db60f52d014f054dd7b9ed5023a"
+  },
+  {
+    "case": "Case 2 — Natural Bimanual Placement Failures",
+    "label": "Comparison — Can / table-supported placement",
+    "description": "Same object asset, different scene and grasp. After observation, both hand loads are zero and the table supports the object. Final error is 9.2 mm and 0.44°.",
+    "path": "case_02_bimanual_failures/comparison_can",
+    "speed": 1.0,
+    "mass": 1.0,
+    "source": "output/simulation/simplified_20261202_verified/15_both",
+    "trajectory_fingerprint": "e609e214cc6362786b7084e5de4531d42313947c05a1d963d43c48f48dbb207b"
+  },
+  {
+    "case": "Case 2 — Natural Bimanual Placement Failures",
+    "label": "Comparison — Milk carton / smaller final error",
+    "description": "Same carton asset in another nominal scene. Final errors are 9.6 mm and 5.0°.",
+    "path": "case_02_bimanual_failures/comparison_carton",
+    "speed": 1.0,
+    "mass": 1.0,
+    "source": "output/simulation/simplified_20261202_verified/13_both",
+    "trajectory_fingerprint": "efc72ea3542fa4ba3791a4b6ee556ba995caa756d4ba194e2d32acc1b356aa4b"
+  },
+  {
+    "case": "Case 3 — Unknown Payload",
+    "label": "Baseline — Original Mass",
+    "description": "Same verified original-mass mug episode as Case 1. The nominal grasp lifts and places the object.",
+    "path": "case_03_heavy_payload/baseline",
+    "speed": 1.0,
+    "mass": 1.0,
+    "source": "output/simulation/simplified_20261202_verified/single_retry/01_single",
+    "trajectory_fingerprint": "c7c8c450ca33511c43e6eb0cf6d02d00b81b858c68808ce1cde8fd90708d8b91"
+  },
+  {
+    "case": "Case 3 — Unknown Payload",
+    "label": "Failure — Verified Increased Mass (3×)",
+    "description": "Mass and inertia are tripled. Lift peaks at 3.0 mm and the table supports 3.0 N at Lift end. The later software stop occurs at Place.",
+    "path": "case_03_heavy_payload/failure",
+    "speed": 1.0,
+    "mass": 3.0,
+    "source": "output/simulation/simplified_20261202_verified/single_retry/01_single",
+    "trajectory_fingerprint": "79e17852416b970a401252e2049be978005ed92fd18820bf9ba3f2c7bc703abf"
+  }
+]
