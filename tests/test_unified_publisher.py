@@ -40,6 +40,7 @@ class PublicationTests(unittest.TestCase):
         validator=None,
         reject_start=False,
         right_feedback_after=0,
+        delayed_topic=None,
         mpc_config=None,
     ):
         clock, publishers, runtimes = Clock(), {}, {}
@@ -60,6 +61,8 @@ class PublicationTests(unittest.TestCase):
                 return 1
 
             def publish(self, message):
+                if self.topic == delayed_topic:
+                    clock.sleep(0.334)
                 if broken:
                     raise RuntimeError("fake transport failure")
                 self.rows.append(message)
@@ -189,6 +192,10 @@ class PublicationTests(unittest.TestCase):
                 self.assertEqual(log.result["published_frames"], 0)
                 self.assertTrue(all(not pub.rows for pub in publishers.values()))
                 self.assertTrue(all(runtimes[s].aborted for s in packet["plan_identity"]["active_arms"]))
+            elif delayed_topic is not None:
+                with self.assertRaisesRegex(ValueError, "Command-rate stall"):
+                    execute()
+                self.assertEqual(log.result["published_frames"], 1)
             elif cancel or broken:
                 with self.assertRaises(RuntimeError):
                     execute()
@@ -213,6 +220,16 @@ class PublicationTests(unittest.TestCase):
                     )
 
         return records, log.result
+
+    def test_publication_delay_is_attributed_before_stall_abort(self):
+        for topic in ("/combined", "/left/hand_command", "/right/hand_command"):
+            with self.subTest(topic=topic):
+                events, _ = self.run_fake(placement_packet(), delayed_topic=topic)
+                timing = next(data["timing_s"] for kind, data in events if kind == "paired_published")
+                durations = {"/combined": timing["arm_publish"]}
+                durations.update({f"/{side}/hand_command": dt for side, dt in timing["hand_publish"].items()})
+                for name, dt in durations.items():
+                    self.assertAlmostEqual(dt, 0.334 if name == topic else 0.0)
 
     def test_start_waits_for_delayed_feedback_and_aborts_if_it_never_arrives(self):
         for delay in (12, float("inf")):

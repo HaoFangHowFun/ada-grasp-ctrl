@@ -191,6 +191,7 @@ def _execute_shared(
                 continue
             if canceled.is_set():
                 raise RuntimeError("Shared execution canceled before publication")
+            build_started = time.monotonic()
             stamp = owner.node.get_clock().now().to_msg()
             arm = owner.JointState(name=frame["arm"]["joint_names"], position=frame["arm"]["positions_rad"])
             arm.header.stamp = stamp
@@ -200,12 +201,23 @@ def _execute_shared(
                 hands[side].header.stamp = stamp
             # DDS publication is not a transaction. A publish exception aborts the
             # complete stream; identical stamps expose any incomplete transport pair.
+            arm_started = time.monotonic()
             arm_pub.publish(arm)
+            arm_finished = time.monotonic()
+            hand_publish_s = {}
             for side in arms:
+                hand_started = time.monotonic()
                 hand_pubs[side].publish(hands[side])
+                hand_publish_s[side] = time.monotonic() - hand_started
             published += 1
             log.event(
                 "paired_published",
+                timing_s=dict(
+                    checks_and_reference=build_started - now,
+                    message_build=arm_started - build_started,
+                    arm_publish=arm_finished - arm_started,
+                    hand_publish=hand_publish_s,
+                ),
                 ros_stamp_ns=stamp.sec * 10**9 + stamp.nanosec,
                 publisher_node=owner.node.get_fully_qualified_name(),
                 **frame,
