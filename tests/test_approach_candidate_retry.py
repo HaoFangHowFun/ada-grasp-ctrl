@@ -259,6 +259,8 @@ class PreparationFailureTests(unittest.TestCase):
                 selection_status="selected",
             )
             app.packet_path, app.reviewed = Path("old"), {"packet_sha256": "old"}
+            app.config = {}
+            app.refresh_button = SimpleNamespace(disabled=True)
             app.execute_button = SimpleNamespace(disabled=False)
             app.status = SimpleNamespace(content="")
             app.transition("PLACEMENT_EDITING")

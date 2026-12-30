@@ -340,7 +340,9 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--preview-only", action="store_true")
     mode.add_argument("--placement-only", action="store_true", help="Select placement in 8089; no grasp or execution")
     parser.add_argument("--placement-aware", action="store_true", help="Plan grasp-to-place with a confirmed target")
-    parser.add_argument("--simplified", action="store_true", help="Simulation from Pregrasp to Release")
+    parser.add_argument(
+        "--simplified", action="store_true", help="Placement from Pregrasp; hardware uses manual positioning"
+    )
     from .simplified_options import add_options, configure
 
     parser.add_argument(
@@ -378,8 +380,8 @@ def main(argv: list[str] | None = None) -> int:
             )
         environment = args.environment or config["environment"]
         if args.simplified:
-            if environment != "simulation" or not (args.placement_aware and args.placement_execute):
-                raise ValueError("--simplified requires simulation --placement-aware --placement-execute")
+            if environment not in ("simulation", "hardware") or not (args.placement_aware and args.placement_execute):
+                raise ValueError("--simplified requires simulation or hardware --placement-aware --placement-execute")
             if args.placement_planner or config.get("simulation", {}).get("placement_planner"):
                 raise ValueError("--simplified requires nominal placement planning")
         configure(config, args, environment)

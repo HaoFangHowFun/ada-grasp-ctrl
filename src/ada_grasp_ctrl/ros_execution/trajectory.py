@@ -25,6 +25,12 @@ PLACEMENT_PHASES = (
     "retreat",
 )
 ORIENTED_PHASES = (*PLACEMENT_PHASES[:6], "reorient", *PLACEMENT_PHASES[6:])
+SIMPLIFIED_PHASES = (
+    "hand_preshape",
+    "short_approach",
+    *ORIENTED_PHASES[2:-1],
+    "post_release_observation",
+)
 LEGACY_PLACEMENT_PHASES = PLACEMENT_PHASES[1:]
 
 
@@ -126,10 +132,13 @@ def retime(source: dict, initial: dict, limits: dict, *, task: str, speed_scale:
     if sides not in (["left"], ["right"], ["left", "right"]):
         raise ValueError("Noncanonical active arms")
     phases = tuple(s["phase"] for s in source["stages"])
+    placement_sequences = (
+        (SIMPLIFIED_PHASES,)
+        if source.get("pipeline_mode") == "simplified"
+        else (PLACEMENT_PHASES, ORIENTED_PHASES, LEGACY_PLACEMENT_PHASES)
+    )
     if task not in ("grasp", "placement") or (
-        phases not in (PLACEMENT_PHASES, ORIENTED_PHASES, LEGACY_PLACEMENT_PHASES)
-        if task == "placement"
-        else phases not in PHASE_SEQUENCES
+        phases not in placement_sequences if task == "placement" else phases not in PHASE_SEQUENCES
     ):
         raise ValueError("Incorrect trajectory phase sequence")
     return retime_stages(source, initial, limits, task=task, speed_scale=speed_scale)
@@ -207,7 +216,16 @@ def retime_stages(source: dict, initial: dict, limits: dict, *, task: str, speed
             points = [points[-1]]
         # Legacy minimums apply to stages, never to every dense IK sample.
         minimum = original["duration_s"] if task == "grasp" or phase in ("settle", "release_1", "release_2") else 2.0
-        if task == "placement" and phases in (PLACEMENT_PHASES, ORIENTED_PHASES) and phase == "pregrasp" and stationary:
+        if phase == "post_release_observation" and (
+            not stationary or original["duration_s"] != 2.0 or len(points) != 1
+        ):
+            raise ValueError("Observation must hold Release 2 for two seconds")
+        if (
+            task == "placement"
+            and phases in (PLACEMENT_PHASES, ORIENTED_PHASES, SIMPLIFIED_PHASES)
+            and phase == "pregrasp"
+            and stationary
+        ):
             minimum = DT
         total = sum(durations)
         factor = max(1.0, minimum / total) / (1.0 if stationary else speed_scale)
@@ -228,7 +246,9 @@ def retime_stages(source: dict, initial: dict, limits: dict, *, task: str, speed
             # The retained Pregrasp endpoint owns the dwell after the arm arrives.
             dwell = 0.0
         completion = (
-            "arrival" if task == "grasp" or phase not in ("lift", "reorient", "transport", "settle") else "timed"
+            "arrival"
+            if task == "grasp" or phase not in ("lift", "reorient", "transport", "settle", "post_release_observation")
+            else "timed"
         )
         stage.update(
             waypoints_rad=deepcopy(points),
@@ -329,6 +349,10 @@ def validate_packet(packet: dict, *, environment: str, kind: str) -> dict:
             raise ValueError("Timed trajectory differs from original path or common time law")
         if schedule["task"] == "placement":
             nominal = packet["nominal_plan"]
+            if (source.get("pipeline_mode") == "simplified") != (nominal.get("pipeline_mode") == "simplified"):
+                raise ValueError("Simplified trajectory and nominal plan mode differ")
+            if source.get("pipeline_mode") == "simplified" and environment != "hardware":
+                raise ValueError("Manual positioning requires a hardware placement packet")
             from hashlib import sha256
             import json
 

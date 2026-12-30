@@ -59,7 +59,7 @@ class SimplifiedContracts(unittest.TestCase):
                 self.assertEqual(dual_runner.main(args + (["--simplified"] if simplified else [])), 0)
                 self.assertEqual(run.call_args.args[1].get("simplified", False), simplified)
         invalid = [args[:], args[:-1], args + ["--placement-planner", "rrt_connect"]]
-        invalid[0][invalid[0].index("simulation")] = "hardware"
+        invalid[0][invalid[0].index("simulation")] = "mock"
         for argv in invalid:
             with patch("ada_grasp_ctrl.pipeline.simulation_ui.run_simulation") as run:
                 self.assertEqual(dual_runner.main(argv + ["--simplified"]), 2)

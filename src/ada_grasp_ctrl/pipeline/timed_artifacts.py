@@ -52,6 +52,30 @@ def timed_packet(
     return packet
 
 
+def selection_sources(
+    robot: object, state_path: Path, object_root: Path, candidates_path: Path, selection_path: Path
+) -> list[Path]:
+    """Return the captured geometry and provenance shared by manipulation review and executable export."""
+    paths = [
+        state_path,
+        candidates_path,
+        selection_path,
+        object_root / "object.json",
+        object_root / "object.npz",
+        robot.urdf_path,
+        robot.directory / "manifest.json",
+    ]
+    info = read_json(object_root / "object.json")
+    if "plane_path" in info:
+        paths.append(Path(info["plane_path"]))
+    if "path" in info.get("extrinsics", {}):
+        paths.append(Path(info["extrinsics"]["path"]))
+    for row in read_json(candidates_path)["candidates"]:
+        if "predictions" in row["provenance"]:
+            paths.append(Path(row["provenance"]["predictions"]))
+    return paths
+
+
 def export_timed_selection(
     robot: object,
     sim: object,
@@ -63,6 +87,7 @@ def export_timed_selection(
     candidates_path: Path,
     *,
     nominal: dict | None = None,
+    reviewed_sources: dict[str, str] | None = None,
 ) -> Path:
     """Reuse incumbent endpoints or winner-only nominal planning; bind all review sources."""
     selected = selection["selected"]
@@ -104,27 +129,20 @@ def export_timed_selection(
     write_json(plan_path, bound)
     paths = [
         plan_path,
-        state_path,
-        candidates_path,
-        output.parent / "selection.json",
-        object_root / "object.json",
-        object_root / "object.npz",
-        robot.urdf_path,
-        robot.directory / "manifest.json",
+        *selection_sources(robot, state_path, object_root, candidates_path, output.parent / "selection.json"),
     ]
-    info = read_json(object_root / "object.json")
-    if "plane_path" in info:
-        paths.append(Path(info["plane_path"]))
-    if "path" in info.get("extrinsics", {}):
-        paths.append(Path(info["extrinsics"]["path"]))
-    for row in read_json(candidates_path)["candidates"]:
-        if "predictions" in row["provenance"]:
-            paths.append(Path(row["provenance"]["predictions"]))
     if checks is not None:
         write_json(output / "path_checks.json", checks)
         paths.append(output / "path_checks.json")
+    references = {str(p): file_hash(p) for p in paths}
+    if reviewed_sources:
+        for name, expected in reviewed_sources.items():
+            observed = references[name] if name in references else file_hash(Path(name))
+            if observed != expected:
+                raise ValueError("Manipulation source changed during refresh; recapture and replan")
+            references[name] = observed
     packet.update(
-        source=dict(plan_path=str(plan_path), references={str(p): file_hash(p) for p in paths}),
+        source=dict(plan_path=str(plan_path), references=references),
         source_schedule_sha256=hashlib.sha256(json.dumps(bound, sort_keys=True, allow_nan=False).encode()).hexdigest(),
         operator_review_required=True,
     )

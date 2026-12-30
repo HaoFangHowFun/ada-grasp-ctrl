@@ -26,8 +26,8 @@ from .dual_scene import live_scene
 from .dual_viewer import create_server, add_measured_table, sample_shared_preview
 from .dual_packet import load_execution_packet, preview_identity
 from .hardware_placement import prepare_geometry, select_endpoints
-from .nominal_placement import plan_nominal
-from .timed_artifacts import export_timed_selection
+from .nominal_placement import connect_manual_start, plan_nominal, preview_nominal
+from .timed_artifacts import export_timed_selection, selection_sources
 from .observation import read_observation
 from .plan import check_start
 
@@ -156,22 +156,31 @@ class HardwarePlacementPanel(PlacementTargetPanel):
                         planning_attempts=selection["planning_attempts"],
                         endpoint_feasible_branch_count=selection["endpoint_feasible_branch_count"],
                     )
-                    if packet is None:
+                    if selection["selected"] is None:
                         motion_failed = selection["status"] == "no_motion_feasible_candidate"
+                        failure = (
+                            selection["planning_attempts"][-1]
+                            if motion_failed and selection["planning_attempts"]
+                            else {}
+                        )
+                        reason = str(failure.get("reason", ""))[:220]
                         self.app.transition(
                             "NO_MOTION_FEASIBLE_GRASP" if motion_failed else "NO_FEASIBLE_GRASP",
-                            "All endpoint-feasible branches failed motion planning. Edit the target."
+                            f"All branches failed. Last {failure.get('stage')}: {reason}. See planning_attempts.json."
                             if motion_failed
                             else "No feasible grasp-to-place candidate. Edit the target.",
                         )
                         return
                     self.endpoint = selection["selected"]
                     self.app.report.update(
-                        packet_path=str(packet_path),
+                        packet_path=str(packet_path) if packet_path else None,
                         candidate_id=self.endpoint["candidate_id"],
                         seed_index=self.endpoint["seed_index"],
                         effort=self.endpoint["effort"],
                         selected_mode=selection["hierarchical_report"]["selected_mode"],
+                        execution_mode=self.endpoint["candidate"].get(
+                            "execution_mode", selection["hierarchical_report"]["selected_mode"]
+                        ),
                         selected_side=self.endpoint["selected_side"],
                         required_arms=self.endpoint["required_arms"],
                         physical_execution_verified=False,
@@ -180,20 +189,30 @@ class HardwarePlacementPanel(PlacementTargetPanel):
                     self.app.packet_path = packet_path
                     self.target_cloud.points = transform_points(self.session.points, target)
                     self.target_cloud.visible = True
-                    self.app.phase.options = tuple(s["phase"] for s in packet["schedule"]["stages"])
-                    self.app.phase.value = self.app.phase.options[0]
-                    self.app.progress.value = 0
-                    self.cloud.points = self.session.points
-                    self.app.summary.content = (
-                        f"**{packet['plan_identity']['mode']} · {packet['plan_identity']['candidate_id']}**"
-                        f" · effort {selection['selected']['effort']:.6f} rad²\n\n"
-                        "Full timed path. Object pose is nominal/predicted."
-                    )
-                    self.notice.content = "Review the full trajectory before execution."
                     if self.app.tactile:
                         self.app.live.value = False
                     self.app.reviewed = None
-                    self.app.transition("PREVIEW_READY")
+                    if packet is None:
+                        self.app.intent = read_json(destination / "nominal_plan.json")
+                        self.app.selection = selection
+                        self.app.intent_sources = read_json(destination / "manipulation_sources.json")
+                        self.app.show_phases(self.app.intent)
+                        self.app.summary.content = (
+                            f"**{self.endpoint['candidate_id']} · {self.app.report['execution_mode']}**"
+                            " · Pregrasp and carry"
+                        )
+                        self.notice.content = (
+                            "Manually position active arms near Pregrasp, then return to automatic mode."
+                        )
+                        self.app.transition("AWAITING_MANUAL_POSITIONING")
+                    else:
+                        self.app.show_phases(packet)
+                        self.app.summary.content = (
+                            f"**{self.app.report['execution_mode']} · {packet['plan_identity']['candidate_id']}**"
+                            f" · effort {self.endpoint['effort']:.6f} rad²"
+                        )
+                        self.notice.content = "Review the full trajectory before execution."
+                        self.app.transition("PREVIEW_READY")
             except Exception as error:
                 write_json(
                     destination / "failure.json", dict(error=f"{type(error).__name__}: {error}", canceled=canceled())
@@ -235,6 +254,8 @@ class HardwarePlacementApp:
         self.owner.cancel = threading.Event()
         self.worker = None
         self.plan = self.plan_root = self.packet_path = self.reviewed = None
+        self.intent = self.selection = None
+        self.refresh_count = 0
         self.rows = self.native = None
         self.finished = False
         self.placement_execute = True  # Full trajectory controls also in non-motion modes.
@@ -270,6 +291,10 @@ class HardwarePlacementApp:
                 "Execute Grasp-to-Place", disabled=True, visible=self.motion_enabled
             )
             self.execute_button.on_click(self.execute)
+            self.refresh_button = self.server.gui.add_button(
+                "Update Robot State & Plan", disabled=True, visible=bool(config.get("simplified"))
+            )
+            self.refresh_button.on_click(self.refresh_start)
             from .mpc_ui import MPCControls
 
             self.mpc_controls = MPCControls(self.server, config)
@@ -305,6 +330,7 @@ class HardwarePlacementApp:
         if state == "PLACEMENT_EDITING":
             if hasattr(self, "mpc_controls"):
                 self.mpc_controls.reset()
+            self.intent = self.selection = None
             self.packet_path = self.reviewed = None
             for field in (
                 "packet_path",
@@ -312,6 +338,7 @@ class HardwarePlacementApp:
                 "seed_index",
                 "effort",
                 "selected_mode",
+                "execution_mode",
                 "selected_side",
                 "required_arms",
                 "selection_status",
@@ -319,16 +346,34 @@ class HardwarePlacementApp:
                 "endpoint_feasible_branch_count",
             ):
                 self.report.pop(field, None)
+        if self.config.get("simplified"):
+            self.mpc_controls.enabled.disabled = self.mpc_controls.force.disabled = True
+            self.mpc_controls.status.content = "Simplified placement · nominal only"
+        self.refresh_button.disabled = not self.config.get("simplified") or state not in (
+            "AWAITING_MANUAL_POSITIONING",
+            "PREVIEW_READY",
+        )
         self.state = state
         self.execute_button.disabled = True
         self.status.content = message or state.replace("_", " ").title()
         self.report.update(status=state.lower())
+        if message:
+            self.report["status_detail"] = message
+        else:
+            self.report.pop("status_detail", None)
         write_json(self.root / "run_report.json", self.report)
 
+    def show_phases(self, preview: dict) -> None:
+        self.playing.value = False
+        self.phase.options = tuple(s["phase"] for s in preview["schedule"]["stages"])
+        self.phase.value = self.phase.options[0]
+        self.progress.value = 0
+
     def jump_phase(self, _: object = None) -> None:
-        if self.plan is not None:
-            stage = next(s for s in self.plan["schedule"]["stages"] if s["phase"] == self.phase.value)
-            self.progress.value = 100 * stage["stage_start_time"] / self.plan["schedule"]["end_time"]
+        preview = self.plan or self.intent
+        if preview is not None:
+            stage = next(s for s in preview["schedule"]["stages"] if s["phase"] == self.phase.value)
+            self.progress.value = 100 * stage["stage_start_time"] / preview["schedule"]["end_time"]
 
     def prepare(self, target: dict, destination: Path, canceled: Callable[[], bool]) -> tuple[Path | None, dict]:
         """Try sorted endpoint branches, exporting only the first complete checked path.
@@ -404,6 +449,13 @@ class HardwarePlacementApp:
             raise RuntimeError("Selected branch has no complete nominal plan")
         write_json(destination / "nominal_plan.json", nominal)
         guard()
+        if self.config.get("simplified"):
+            paths = selection_sources(
+                self.robot, self.state_path, self.obj, self.root / "candidates.json", destination / "selection.json"
+            )
+            paths.append(destination / "nominal_plan.json")
+            write_json(destination / "manipulation_sources.json", {str(p): file_hash(p) for p in paths})
+            return None, selection
         path = export_timed_selection(
             self.robot,
             self.sim,
@@ -417,6 +469,72 @@ class HardwarePlacementApp:
         )
         guard()
         return path, selection
+
+    def refresh_start(self, _: object = None) -> None:
+        """Invalidate the last review, then publish only the current target revision's checked connector."""
+        with self.lock:
+            if self.intent is None or self.state not in ("AWAITING_MANUAL_POSITIONING", "PREVIEW_READY"):
+                return
+            self.refresh_count += 1
+            label = f"manual_state_{self.refresh_count:04d}"
+            intent, selection, destination, sources = self.intent, self.selection, self.plan_root, self.intent_sources
+            self.packet_path = self.reviewed = self.plan = None
+            self.report.pop("packet_path", None)
+            write_json(self.root / "viewer_state.json", dict(status="review_invalidated"))
+            self.show_phases(intent)
+            self.transition("PLANNING_SHORT_APPROACH")
+
+        def canceled() -> bool:
+            return self.intent is not intent or not self.panel.active or self.owner.cancel.is_set()
+
+        def work() -> None:
+            try:
+                with self.panel.worker_lock:
+                    state_path = self.snapshot(label)
+                    measured = read_json(state_path)
+                    if canceled():
+                        return
+                    if measured["full_joint_names"] != intent["full_joint_names"] or measured["full_positions_rad"] != (
+                        measured["sides"]["left"]["positions_rad"] + measured["sides"]["right"]["positions_rad"]
+                    ):
+                        raise ValueError("Measured full configuration and side records differ")
+                    if measured["environment"] != "hardware" or any(
+                        file_hash(Path(p)) != h for p, h in sources.items()
+                    ):
+                        raise ValueError("Manipulation source changed; recapture and replan")
+                    nominal = connect_manual_start(
+                        PlanningScene(self.sim, intent["active_arms"]), intent, measured["full_positions_rad"], canceled
+                    )
+                    path = export_timed_selection(
+                        self.robot,
+                        self.sim,
+                        selection,
+                        state_path,
+                        self.obj,
+                        self.config,
+                        destination / label,
+                        self.root / "candidates.json",
+                        nominal=nominal,
+                        reviewed_sources=sources,
+                    )
+                    packet = load_execution_packet(path)
+                with self.lock:
+                    if canceled():
+                        return
+                    self.packet_path, self.plan = path, packet
+                    self.report["packet_path"] = str(path)
+                    self.show_phases(packet)
+                    if self.tactile:
+                        self.live.value = False
+                    self.panel.notice.content = "Review the measured start and Short Approach before Execute."
+                    self.transition("PREVIEW_READY")
+            except Exception as error:
+                with self.lock:
+                    if not canceled():
+                        self.transition("AWAITING_MANUAL_POSITIONING", str(error))
+
+        self.worker = threading.Thread(target=work, daemon=True)
+        self.worker.start()
 
     def execute(self, _: object = None) -> None:
         with self.lock:
@@ -443,9 +561,25 @@ class HardwarePlacementApp:
 
         def work() -> None:
             try:
-                fresh = read_json(self.snapshot("before_execute"))
-                for side in ("left", "right"):
-                    check_start(fresh["sides"][side]["positions_rad"], self.state_data["sides"][side]["positions_rad"])
+                label = f"before_execute_{self.refresh_count:04d}" if self.intent else "before_execute"
+                fresh = read_json(self.snapshot(label))
+                try:
+                    for side in ("left", "right"):
+                        check_start(fresh["sides"][side]["positions_rad"], packet["snapshot"][side]["positions_rad"])
+                except ValueError as error:
+                    if self.intent is None:
+                        raise
+                    with self.lock:
+                        self.panel.executing = False
+                        self.panel.edit_button.disabled = False
+                        self.packet_path = self.reviewed = self.plan = None
+                        self.report.pop("packet_path", None)
+                        write_json(self.root / "viewer_state.json", dict(status="review_invalidated"))
+                        self.show_phases(self.intent)
+                        if self.tactile:
+                            self.live.disabled = self.live.value = False
+                        self.transition("AWAITING_MANUAL_POSITIONING", f"{error}. Update Robot State & Plan.")
+                    return
                 if load_execution_packet(path) != packet or preview_identity(packet, path) != reviewed:
                     raise ValueError("Reviewed packet/source changed")
                 self.report.update(execution_started=True)
@@ -471,8 +605,18 @@ class HardwarePlacementApp:
                     timeout=3000,
                 )
                 self.report["execution"] = read_json(destination / "shared_executor/run_report.json")
+                info = self.report["execution"].get("mpc")
+                if info and not self.intent:
+                    self.mpc_controls.status.content = (
+                        f"MPC {info['status']} · {info['mode']} · {info['target_normal_force']:g} N · {info['reason']}"
+                    )
+                self.playing.value = False
+                self.progress.value = 100
                 self.transition("COMPLETED")
             except Exception as error:
+                report_path = destination / "shared_executor/run_report.json"
+                if report_path.is_file():
+                    self.report["execution"] = read_json(report_path)
                 self.transition("FAILED", str(error))
 
         self.worker = threading.Thread(target=work, daemon=True)
@@ -497,13 +641,17 @@ class HardwarePlacementApp:
                         self.progress.value = execution_progress(self.plan, execution)
                         self.status.content = f"Executing {execution['phase']} · nominal/predicted object pose"
                 self.progress.disabled = self.playing.disabled = self.phase.disabled = self.state == "EXECUTING"
-                if self.plan:
-                    if self.playing.value and self.state == "PREVIEW_READY":
+                preview = self.plan or self.intent
+                if preview:
+                    if self.playing.value and self.state in ("PREVIEW_READY", "AWAITING_MANUAL_POSITIONING"):
                         self.progress.value = (
-                            self.progress.value + (now - previous) / self.plan["schedule"]["end_time"] * 100
+                            self.progress.value + (now - previous) / preview["schedule"]["end_time"] * 100
                         ) % 100
-                    q = sample_shared_preview(self.plan, self.progress.value)
-                    stage, pose = preview_object(self.plan, self.display_robot, q, self.progress.value)
+                    if self.plan:
+                        q = sample_shared_preview(self.plan, self.progress.value)
+                        stage, pose = preview_object(self.plan, self.display_robot, q, self.progress.value)
+                    else:
+                        q, pose = preview_nominal(self.intent, self.display_robot, self.progress.value)
                     transform = pose @ np.linalg.inv(self.observation.source_pose)
                     self.panel.cloud.points = self.session.points @ transform[:3, :3].T + transform[:3, 3]
                     if self.state == "PREVIEW_READY":
@@ -532,7 +680,8 @@ class HardwarePlacementApp:
                 self.display_data.qpos[self.sim.qpos] = q
                 mujoco.mj_forward(self.sim.model, self.display_data)
                 self.scene.update_from_mjdata(self.display_data)
-                if self.plan and self.state == "PREVIEW_READY" and self.reviewed is None:
+                displaying_plan = not (self.tactile and self.live.value)
+                if self.plan and self.state == "PREVIEW_READY" and self.reviewed is None and displaying_plan:
                     self.reviewed = preview_identity(self.plan, self.packet_path)
                     write_json(self.root / "viewer_state.json", self.reviewed)
                     self.execute_button.disabled = not self.motion_enabled

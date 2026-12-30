@@ -461,24 +461,28 @@ def plan_nominal(
     observed = scene.query(endpoints["pregrasp"])
     if observed.forbidden:
         raise CandidatePlanningFailure("pregrasp", dict(reason="invalid_endpoint", contacts=observed.forbidden))
-    q = initial.copy()
-    preshape = q.copy()
-    preshape[fingers] = 0.0
-    scene.configure(q, "pregrasp", source)
-    checked_transition(q, preshape, "hand_preshape")
-    append("hand_preshape", [q, preshape], object_start=source, object_end=source)
-    q = preshape
-    approach, path, approach_report = default_approach_path(
-        scene, q, endpoints["pregrasp"], source, options, canceled, searched
-    )
-    reports.append(approach_report)
-    append(
-        "approach",
-        path,
-        object_start=source,
-        object_end=source,
-    )
-    q = approach
+    simplified = config.get("simplified", False)
+    if simplified:
+        q = endpoints["pregrasp"].copy()
+    else:
+        q = initial.copy()
+        preshape = q.copy()
+        preshape[fingers] = 0.0
+        scene.configure(q, "pregrasp", source)
+        checked_transition(q, preshape, "hand_preshape")
+        append("hand_preshape", [q, preshape], object_start=source, object_end=source)
+        q = preshape
+        approach, path, approach_report = default_approach_path(
+            scene, q, endpoints["pregrasp"], source, options, canceled, searched
+        )
+        reports.append(approach_report)
+        append(
+            "approach",
+            path,
+            object_start=source,
+            object_end=source,
+        )
+        q = approach
     pairs = set()
     for phase in ("pregrasp", "grasp", "squeeze"):
         scene.configure(q, phase, source)
@@ -502,7 +506,7 @@ def plan_nominal(
     preplace = scene.clearance_pose(scene.data, plane, lift_clearance, pose=destination)
     pose = source
     carry = [("lift", lift)]
-    if not np.allclose(lift[:3, :3], destination[:3, :3], rtol=0, atol=1e-12):
+    if simplified or not np.allclose(lift[:3, :3], destination[:3, :3], rtol=0, atol=1e-12):
         rotation = lift.copy()
         rotation[:3, :3] = destination[:3, :3]
         carry.append(("reorient", scene.clearance_pose(scene.data, plane, lift_clearance, pose=rotation)))
@@ -570,11 +574,14 @@ def plan_nominal(
         if phase == "release_2":
             stages[-1]["hand_arrival_required"] = True
         q = goal
-    path, report, radius = plan_retreat(scene, q, initial, destination, options, canceled)
-    reports.append(dict(segment="retreat", **report))
-    if radius is not None:
-        rounded["retreat"] = radius
-    append("retreat", path, object_start=pose, object_end=pose)
+    if simplified:
+        append("post_release_observation", [q, q], object_start=pose, object_end=pose, fixed_duration=2.0)
+    else:
+        path, report, radius = plan_retreat(scene, q, initial, destination, options, canceled)
+        reports.append(dict(segment="retreat", **report))
+        if radius is not None:
+            rounded["retreat"] = radius
+        append("retreat", path, object_start=pose, object_end=pose)
     result = jsonable(
         dict(
             schema_version=1,
@@ -587,7 +594,7 @@ def plan_nominal(
             seed_index=selected.get("seed_index"),
             active_arms=sides,
             effort=selected["effort"],
-            initial_q56=initial,
+            initial_q56=endpoints["pregrasp"] if simplified else initial,
             full_joint_names=list(robot.joint_names),
             target=deepcopy(target),
             source_object_pose=source,
@@ -609,8 +616,80 @@ def plan_nominal(
             physical_validation=False,
         )
     )
+    if simplified:
+        result.update(pipeline_mode="simplified", selector_initial_q56=initial.tolist())
     result["plan_sha256"] = digest(result)
     return result
+
+
+def connect_manual_start(scene: PlanningScene, intent: dict, measured: object, canceled: Callable[[], bool]) -> dict:
+    """Join a measured start to the fixed Pregrasp without reselecting or changing the manipulation."""
+    if intent.get("pipeline_mode") != "simplified" or intent["schedule"]["stages"][0]["phase"] != "pregrasp":
+        raise ValueError("Expected a simplified Pregrasp preview")
+    if digest({k: v for k, v in intent.items() if k != "plan_sha256"}) != intent["plan_sha256"]:
+        raise ValueError("Manipulation preview changed; replan the target")
+    start = scene.robot.configuration(measured)
+    goal = scene.robot.configuration(intent["initial_q56"])
+    plan = deepcopy(intent)
+    stages = plan["schedule"]["stages"]
+    for side in {"left", "right"} - set(scene.sides):
+        passive = side_slice(side)
+        if not np.array_equal(start[passive], goal[passive]):
+            from .mpc_handoff import check_single_placement_stages
+
+            # The packet commands only active waypoints. Record the new stationary
+            # geometry and prove those same waypoints valid before reusing them.
+            goal[passive] = start[passive]
+            try:
+                checks = check_single_placement_stages(
+                    scene, intent, scene.sides[0], goal, stages, intent["planner_settings"], canceled
+                )
+            except (ValueError, TimeoutError) as error:
+                raise ValueError(
+                    f"Inactive robot invalidates saved manipulation; recapture and replan: {error}"
+                ) from error
+            for stage in stages:
+                stage["fixed_q56"][passive] = start[passive].tolist()
+            plan["planning_reports"].append(dict(segment="inactive_state_refresh", checks=checks))
+    source = np.array(intent["source_object_pose"])
+    options = intent["planner_settings"]
+    scene.pregrasp_approach = True
+    scene.configure(start, "pregrasp", source)
+    preshape = start.copy()
+    for side in scene.sides:
+        preshape[side_slice(side)][6:] = 0
+    transition(scene, start, preshape, options, canceled)
+    scene.configure(preshape, "pregrasp", source)
+    try:
+        transition(scene, preshape, goal, options, canceled)
+        path = [preshape, goal]
+        report = dict(method="checked_linear")
+    except (CandidatePlanningFailure, TimeoutError) as direct_error:
+        # Search only CRX joints with the checked preshape held fixed.
+        arm_goal = preshape.copy()
+        arm_goal[scene.arm] = goal[scene.arm]
+        path, report, _ = checked_arm_path(scene, arm_goal, "short_approach", options, canceled)
+        scene.configure(arm_goal, "pregrasp", source)
+        transition(scene, arm_goal, goal, options, canceled)
+        path = [*path, goal]
+        report["direct_failure"] = str(direct_error)
+    prefix = []
+    offset = 0.0
+    for phase, points in (("hand_preshape", [start, preshape]), ("short_approach", path)):
+        stage = planned_stage(scene.sides, phase, points, offset)
+        stage.update(nominal_object_start=source.tolist(), nominal_object_end=source.tolist(), object_attached=False)
+        prefix.append(stage)
+        offset = stage["settled_time"]
+    for stage in stages:
+        for key in ("stage_start_time", "stage_end_time", "settled_time"):
+            stage[key] += offset
+    stages[:0] = prefix
+    plan["schedule"].update(end_time=stages[-1]["settled_time"], pipeline_mode="simplified")
+    plan.update(initial_q56=start.tolist(), execution_phases=[s["phase"] for s in stages])
+    plan["planning_reports"].append(dict(segment="short_approach", **report))
+    del plan["plan_sha256"]
+    plan["plan_sha256"] = digest(plan)
+    return plan
 
 
 def preview_nominal(plan: dict, robot: object, progress: float) -> tuple[np.ndarray, np.ndarray]:
