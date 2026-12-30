@@ -40,7 +40,19 @@ class DualArmSimulation:
             names = robot.joint_names[side_slice(side, arm_only=True)]
             for name, kp, kd in zip(names, defaults["arm_kp"], defaults["arm_kd"], strict=True):
                 spec.actuator(f"{name}_position").set_to_position(kp=kp, kv=kd)
-        self.model = spec.compile()
+        self._bind(robot, spec.compile(), object_bodies, table_bodies)
+        self.reset(self._targets)
+
+    @classmethod
+    def from_compiled(cls, robot: DualArmModel, model: mujoco.MjModel) -> "DualArmSimulation":
+        """Bind a private compiled object scene without rebuilding its collision meshes."""
+        sim = cls.__new__(cls)
+        sim._bind(robot, model, ("object",), ("simulation_table",))
+        return sim
+
+    def _bind(self, robot: DualArmModel, model: mujoco.MjModel, object_bodies: tuple, table_bodies: tuple) -> None:
+        self.robot = robot
+        self.model = model
         self.mapping = robot.mapping_for(self.model)
         self.qpos = np.array([self.mapping[n]["qpos"] for n in robot.joint_names])
         self.qvel = np.array([self.mapping[n]["qvel"] for n in robot.joint_names])
@@ -67,7 +79,6 @@ class DualArmSimulation:
             self.body_labels[i] = roots.get(
                 name, "left" if name.startswith("left_") else "right" if name.startswith("right_") else parent
             )
-        self.reset(self._targets)
 
     @property
     def targets(self) -> np.ndarray:
