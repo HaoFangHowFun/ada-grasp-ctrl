@@ -9,6 +9,9 @@ from scipy.spatial.transform import Rotation
 from ada_grasp_ctrl.motion_planning.palm_approach import ARM, DT, Geometry, check, violation
 
 
+from .simulation_weld import WristWeld
+
+
 def validate_prefix(e, ref):
     """Recheck the exact command grid against the current mass before any motion."""
     if not (
@@ -65,12 +68,15 @@ def execute_prefix(
     pace: Callable[[], None],
     *,
     ideal: bool = False,
+    weld: WristWeld | None = None,
     observe: Callable | None = None,
 ) -> None:
     """Run once on the existing clock, leaving measured state intact for Grasp."""
     sim = e.sim
     d = sim.data
     g = Geometry(e.scene)
+    if weld is not None and (ideal or weld.sim is not sim or weld.ref is not ref):
+        raise ValueError("Weld requires its own executor and cannot use projection")
     if ideal and (
         not ref.get("a1", False) or ref["dq"].shape != (len(ref["q"]), 6) or not np.isfinite(ref["dq"]).all()
     ):
@@ -93,12 +99,16 @@ def execute_prefix(
             e.result["phase_events"].append(event)
         cmd = q[min(i, end)]
         with e.lock:
+            if weld is not None:
+                weld.drive(i)
             if i:
                 sim.set_target(cmd[28:], side="right")
                 if not np.array_equal(sim.targets[:28], e.initial_targets[:28]):
                     raise ValueError("Passive command changed")
                 e.scene.apply_forces()
                 e.trial.step(phase)
+                if weld is not None:
+                    weld.integrated(i)
             # Step from the previous constrained sample with normal contacts and PD.
             # Apply the next sample only after integration, before recording or FK.
             before = project_arm(sim, ref, i) if ideal else None

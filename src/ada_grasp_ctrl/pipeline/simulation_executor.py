@@ -36,6 +36,7 @@ class SimulationExecutor:
         *,
         mpc_settings: dict | None = None,
         approach: dict | None = None,
+        weld_approach: bool = False,
     ) -> None:
         verify_plan(plan)
         self.config = config
@@ -133,10 +134,17 @@ class SimulationExecutor:
 
                 self.recording = Recording(self)
         self.approach = approach
+        self.approach_weld = None
+        if weld_approach and (approach is None or not approach.get("a1", False)):
+            raise ValueError("A weld requires a reviewed A1 approach")
         if approach is not None:
             from .simulation_approach import validate_prefix
 
             validate_prefix(self, approach)
+            if weld_approach:
+                from .simulation_weld import WristWeld
+
+                self.approach_weld = WristWeld(self.sim, approach)
         self.mpc = self.mpc_contacts = None
         self.mpc_running = False
         self.mpc_next = None
@@ -601,7 +609,13 @@ class SimulationExecutor:
 
                     if next(stages)["phase"] != "pregrasp":
                         raise ValueError("Missing reviewed Pregrasp")
-                    execute_prefix(self, self.approach, stream, pace)
+                    if self.approach_weld is None:
+                        execute_prefix(self, self.approach, stream, pace)
+                    else:
+                        with self.approach_weld.scoped() as weld:
+                            execute_prefix(self, self.approach, stream, pace, weld=weld)
+                        if weld.release is None or weld.release["weld_after"] or not weld.release["pd_restored"]:
+                            raise RuntimeError("Weld release did not restore joint PD")
                 for stage in stages:
                     if self.cancel.is_set():
                         break
