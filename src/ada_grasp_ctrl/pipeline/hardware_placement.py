@@ -3,7 +3,7 @@
 No function in this module captures sensors, initializes ROS, or dispatches motion.
 """
 
-from copy import copy
+from copy import copy, deepcopy
 from collections.abc import Callable
 
 import mujoco
@@ -44,6 +44,27 @@ def at_object_pose(scene: object, pose: object) -> object:
     result.data.qpos[adr + 3 : adr + 7] = quat
     mujoco.mj_forward(scene.model, result.data)
     return result
+
+
+def paired_finger_targets(rows: list[dict], ratio: float) -> list[dict]:
+    """Scale both hands' grasp-to-squeeze finger motion before endpoint selection."""
+    if isinstance(ratio, bool) or not np.isfinite(ratio) or ratio <= 0:
+        raise ValueError("paired_finger_squeeze_ratio must be finite and positive")
+    if ratio == 1.0:
+        return rows
+    adjusted = []
+    for row in rows:
+        if set(row["required_arms"]) == {"left", "right"}:
+            row = deepcopy(row)
+            for side in row["required_arms"]:
+                targets = row["targets"][side]
+                grasp = targets["grasp"]["joint_positions_rad"]
+                squeeze = targets["squeeze"]["joint_positions_rad"]
+                for name, value in squeeze.items():
+                    squeeze[name] = grasp[name] + ratio * (value - grasp[name])
+            row["provenance"]["paired_finger_squeeze_ratio"] = ratio
+        adjusted.append(row)
+    return adjusted
 
 
 def select_endpoints(
@@ -94,7 +115,7 @@ def select_endpoints(
     return select_live_hierarchical(
         scene.robot,
         scene,
-        rows,
+        paired_finger_targets(rows, config.get("hardware_placement", {}).get("paired_finger_squeeze_ratio", 1.0)),
         config["enabled_arms"],
         state["full_positions_rad"],
         config["hierarchical_selector"],

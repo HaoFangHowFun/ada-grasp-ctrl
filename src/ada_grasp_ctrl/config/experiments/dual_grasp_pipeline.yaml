@@ -6,6 +6,8 @@ environment: hardware
 speed_scale: 1.0
 # Minimum observed-object clearance above the measured table during hardware carry.
 hardware_placement:
+  # Multiplier on paired grasp-to-squeeze finger displacement, applied before planning.
+  paired_finger_squeeze_ratio: 2.0
   clearance_m: 0.10
 robot_snapshot: output/dual_arm/phase1_20261111/commit_snapshot
 # Table refit with the 2026-11-29 D415 extrinsic; operator approved the
