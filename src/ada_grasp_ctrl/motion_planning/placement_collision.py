@@ -87,8 +87,22 @@ class PlanningScene:
                 mesh = self.model.geom_dataid[geom]
                 start, count = self.model.mesh_vertadr[mesh], self.model.mesh_vertnum[mesh]
                 self.collision_meshes[geom] = self.model.mesh_vert[start : start + count]
+        explicit = {tuple(sorted(map(int, pair))) for pair in zip(self.model.pair_geom1, self.model.pair_geom2)}
+
+        def participates(a: int, b: int) -> bool:
+            if not simulation_planning:
+                return a in active and b in active
+            return tuple(sorted((a, b))) in explicit or bool(
+                (self.model.geom_contype[a] & self.model.geom_conaffinity[b])
+                or (self.model.geom_contype[b] & self.model.geom_conaffinity[a])
+            )
+
         self.table_pairs = [
-            tuple(sorted((a, b))) for a in active if labels[a] == "object" for b in active if labels[b] == "table"
+            tuple(sorted((a, b)))
+            for a in range(self.model.ngeom)
+            if labels[a] == "object"
+            for b in range(self.model.ngeom)
+            if labels[b] == "table" and participates(a, b)
         ]
         self.support_geometry = {}
         for pair in self.table_pairs:
@@ -227,21 +241,24 @@ class PlanningScene:
         return q
 
     def support_distance(self, data: object, pair: tuple[int, int]) -> float:
-        """Disambiguate zero mesh/box distance using a provable separating plane.
+        """Disambiguate nonpositive mesh/box distance using a provable separating plane.
 
-        MuJoCo 3.6 can return zero for disjoint mesh/box pairs with no contacts.
+        MuJoCo 3.6 can return zero or a negative value for disjoint mesh/box pairs with no contacts.
         A positive mesh-to-top-plane gap bounds distance to the entire table box
-        from below. Only this geometric proof can override an ambiguous zero;
-        negative penetration distances and nonseparated states remain unchanged.
+        from below. Only a strictly positive lower bound with no matching contact can
+        override an ambiguous result. Keep every nonseparated state unchanged.
         """
         distance = float(mujoco.mj_geomDistance(self.model, data, *pair, 0.01, None))
-        if distance == 0.0 and pair in self.support_geometry:
+        if (distance == 0.0 or (self.simulation_planning and distance < 0)) and pair in self.support_geometry:
             obj, table, vertices = self.support_geometry[pair]
             normal = data.geom_xmat[table].reshape(3, 3)[:, 2]
             top = data.geom_xpos[table] + normal * self.model.geom_size[table, 2]
             local_normal = data.geom_xmat[obj].reshape(3, 3).T @ normal
             lower_bound = float(np.min(vertices @ local_normal) + (data.geom_xpos[obj] - top) @ normal)
-            distance = max(distance, lower_bound)
+            if not self.simulation_planning:
+                return max(distance, lower_bound)
+            if lower_bound > 1e-9 and not any(tuple(sorted(c.geom)) == pair for c in data.contact):
+                return lower_bound
         return distance
 
     def observe(self, data: object) -> Observation:
