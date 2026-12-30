@@ -63,6 +63,7 @@ def _execute_shared(
     from dual_sharpa_wave.qos import hand_qos
 
     arms = packet["plan_identity"]["active_arms"]
+    geometry_worker = None
     runtimes, models, stream = {}, {}, None
     mpc = None
     published = 0
@@ -99,6 +100,19 @@ def _execute_shared(
         return result
 
     try:
+        # Load collision geometry before ROS subscriptions start accumulating callbacks.
+        start_validator = None
+        if environment == "hardware" and packet.get("nominal_plan") is not None:
+            from importlib.util import find_spec
+            from .start_alignment import isolated_validator, placement_start_validator
+
+            if find_spec("mujoco") is None or find_spec("pinocchio") is None:
+                python = (mpc_config or {}).get("python") or str(resolve_from_root(".conda/bin/python"))
+                geometry_worker, start_validator = isolated_validator(
+                    packet, python, log.path / "start_alignment.log", canceled.is_set
+                )
+            else:
+                start_validator = placement_start_validator(packet, canceled.is_set)
         for side in SIDES:
             config = receiver_config(packet, side)
             if environment == "hardware":
@@ -130,11 +144,6 @@ def _execute_shared(
             )
             for side in SIDES
         }
-        start_validator = None
-        if environment == "hardware" and packet.get("nominal_plan") is not None:
-            from .start_alignment import placement_start_validator
-
-            start_validator = placement_start_validator(packet, canceled.is_set)
         if mpc_config is not None:
             from .mpc_adapter import HardwareMPC
 
@@ -155,8 +164,15 @@ def _execute_shared(
             ),
             "paired command discovery",
         )
-        for _ in range(4):
+        deadline = time.monotonic() + owner.c["startup_timeout"]
+        while True:
             spin()
+            stale_sides = [side for side, rt in runtimes.items() if not rt.fresh()]
+            if not stale_sides:
+                break
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Startup timeout waiting for fresh joint feedback: {', '.join(stale_sides)}")
+            time.sleep(0.001)
         for side in arms:
             runtimes[side].watchdog()
         stream.start(feedback(), time.monotonic())
@@ -239,6 +255,8 @@ def _execute_shared(
                     log.event("shared_stop_error", side=side, error=str(stop_error))
         raise
     finally:
+        if geometry_worker is not None:
+            geometry_worker.close()
         if mpc is not None:
             mpc.close()
         for rt in runtimes.values():

@@ -12,7 +12,7 @@ import numpy as np
 
 from shared_executor_fixtures import description, limits
 from test_timed_trajectory import timed, placement_packet
-from ada_grasp_ctrl.ros_execution import shared_executor
+from ada_grasp_ctrl.ros_execution import shared_executor, start_alignment
 
 
 class Clock:
@@ -39,6 +39,7 @@ class PublicationTests(unittest.TestCase):
         initial=None,
         validator=None,
         reject_start=False,
+        right_feedback_after=0,
         mpc_config=None,
     ):
         clock, publishers, runtimes = Clock(), {}, {}
@@ -104,6 +105,7 @@ class PublicationTests(unittest.TestCase):
                 if initial is not None:
                     self.feedback["arm"].q = np.array(initial[self.side][:6])
                     self.feedback["hand"].q = np.array(initial[self.side][6:])
+                self.spin_count = 0
                 self.aborted = False
                 runtimes[self.side] = self
 
@@ -111,11 +113,12 @@ class PublicationTests(unittest.TestCase):
                 self.log.result["driver_interfaces"] = dict(fake=True, execute=execute)
 
             def spin(self, seconds):
+                self.spin_count += 1
                 for row in self.feedback.values():
                     row.received = clock.now
 
             def fresh(self):
-                return True
+                return self.side != "right" or self.spin_count >= right_feedback_after
 
             def watchdog(self):
                 pass
@@ -152,7 +155,7 @@ class PublicationTests(unittest.TestCase):
             patch.dict(sys.modules, modules),
             patch.object(shared_executor, "time", clock),
             (
-                patch("ada_grasp_ctrl.ros_execution.start_alignment.placement_start_validator", return_value=validator)
+                patch.object(start_alignment, "placement_start_validator", return_value=validator)
                 if validator is not None
                 else nullcontext()
             ),
@@ -175,6 +178,11 @@ class PublicationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, reject):
                     execute()
                 self.assertFalse(publishers)
+            elif right_feedback_after == float("inf"):
+                with self.assertRaisesRegex(TimeoutError, "fresh joint feedback: right"):
+                    execute()
+                self.assertEqual(log.result["published_frames"], 0)
+                self.assertTrue(all(not pub.rows for pub in publishers.values()))
             elif reject_start:
                 with self.assertRaisesRegex(ValueError, "startup collision"):
                     execute()
@@ -205,6 +213,11 @@ class PublicationTests(unittest.TestCase):
                     )
 
         return records, log.result
+
+    def test_start_waits_for_delayed_feedback_and_aborts_if_it_never_arrives(self):
+        for delay in (12, float("inf")):
+            with self.subTest(delay=delay):
+                self.run_fake(placement_packet(("right",)), right_feedback_after=delay)
 
     def test_hardware_alignment_uses_common_loop_and_rejects_collision_before_any_publication(self):
         from ada_grasp_ctrl.ros_execution.shared_hardware import KIND

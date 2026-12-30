@@ -154,3 +154,51 @@ def placement_scene(packet: dict, canceled: Callable[[], bool]) -> tuple:
         raise InterruptedError("Start alignment canceled")
 
     return robot, scene, observation, options
+
+
+def isolated_validator(packet: dict, python: str, log_path: Path, canceled: Callable[[], bool]) -> tuple:
+    """Preload collision geometry outside ROS Python before obtaining the live start sample."""
+    import time
+    from ada_grasp_ctrl.mpc.ipc import WorkerMailbox
+
+    worker = WorkerMailbox(python, packet, log_path, module="ada_grasp_ctrl.ros_execution.start_alignment")
+
+    def validate(actual: dict, expected: dict) -> dict:
+        worker.submit_state(dict(actual=actual, expected=expected))
+        while not canceled():
+            result = worker.poll(raw=True, timeout=None)
+            if result is not None:
+                if "error" in result:
+                    raise ValueError(result["error"])
+                return result
+            time.sleep(0.001)
+        raise InterruptedError("Start alignment canceled")
+
+    return worker, validate
+
+
+def _geometry_worker() -> None:
+    """Serve the packet-bound startup check without importing ROS or creating a controller."""
+    import json
+    import sys
+    from contextlib import redirect_stdout
+
+    try:
+        with redirect_stdout(sys.stderr):
+            validate = placement_start_validator(json.loads(sys.stdin.readline()), lambda: False)
+    except Exception as error:
+        print(json.dumps(dict(error=str(error))), flush=True)
+        return
+    print(json.dumps(dict(ready=True, schema_version=1)), flush=True)
+    for line in sys.stdin:
+        try:
+            request = json.loads(line)
+            with redirect_stdout(sys.stderr):
+                result = validate(request["actual"], request["expected"])
+        except Exception as error:
+            result = dict(error=str(error))
+        print(json.dumps(result, allow_nan=False), flush=True)
+
+
+if __name__ == "__main__":
+    _geometry_worker()
