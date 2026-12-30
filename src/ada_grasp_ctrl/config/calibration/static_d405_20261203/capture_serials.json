@@ -1,0 +1,10 @@
+{
+  "left": {
+    "source": "realsense2_camera_node_826769_1796346045017.log",
+    "record": "[INFO] [1796346045.123165857] [camera.wrist_left]: Device Serial No: 260522275388"
+  },
+  "right": {
+    "source": "realsense2_camera_node_825691_1796345747542.log",
+    "record": "[INFO] [1796345747.738436929] [camera.wrist_right]: Device Serial No: 260522273536"
+  }
+}

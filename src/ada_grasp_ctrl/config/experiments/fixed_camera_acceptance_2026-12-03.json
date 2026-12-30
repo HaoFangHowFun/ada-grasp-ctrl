@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "operator_confirmed": true,
+  "confirmed_on": "2026-12-03",
+  "basis": "Operator confirmed switching the three hardware workflows after explicit review of the 14.7 mm regional discrepancy, 10 mm tolerance, and pending independent world-reference validation.",
+  "plane_sha256": "19330b273e3de43fcc73f21d5a78097562dab5a9368de9322ba2c9ccc857fc55",
+  "extrinsics_sha256": "a3c98ff0740df030fd4bdee3463740ac82d015d6cf99eba9c9770e8540b95a8e",
+  "review_report": "src/ada_grasp_ctrl/config/calibration/static_d405_20261203/table/calibration_review.json",
+  "independent_validation_passed": false,
+  "regional_full_support_consistency_passed": false,
+  "operator_accepted_consistency_limitation": true
+}

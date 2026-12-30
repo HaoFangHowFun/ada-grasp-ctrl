@@ -1,0 +1,22 @@
+{
+  "source": "output/fixed_camera/table_20261203_171948/fit_primary/table_plane.json",
+  "plane_sha256": "19330b273e3de43fcc73f21d5a78097562dab5a9368de9322ba2c9ccc857fc55",
+  "sampling": "Three fresh D415 images; fit regions excluded both D405 bodies and cables.",
+  "repeat_checks": [
+    {
+      "region": "left",
+      "source": "output/fixed_camera/table_20261203_171948/fit_repeat_left/table_plane.json",
+      "sha256": "208b10a7543afa706327830a24d70158ca229903ee9c14336f238198fbe4eb6c",
+      "max_difference_m": 0.001578031677320485
+    },
+    {
+      "region": "right",
+      "source": "output/fixed_camera/table_20261203_171948/fit_repeat_right/table_plane.json",
+      "sha256": "7014fe543100bca4635aa106a22c1d922b13f9039dea3ea494a1594e47b5007c",
+      "max_difference_m": 0.014670583992156594
+    }
+  ],
+  "repeat_height_tolerance_m": 0.01,
+  "regional_full_support_consistency_passed": false,
+  "independent_validation_passed": false
+}

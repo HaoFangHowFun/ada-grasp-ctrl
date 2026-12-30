@@ -10,9 +10,9 @@ hardware_placement:
   paired_finger_squeeze_ratio: 2.0
   clearance_m: 0.10
 robot_snapshot: output/dual_arm/phase1_20261111/commit_snapshot
-# Table refit with the 2026-11-29 D415 extrinsic; operator approved the
-# recorded 11.5 mm regional discrepancy. Independent validation remains pending.
-table_plane: src/ada_grasp_ctrl/config/calibration/three_camera_20261129/table/table_plane.json
+# Operator-selected 2026-12-03 D415 plane; maximum regional difference 14.7 mm.
+# Independent world-reference validation remains pending.
+table_plane: src/ada_grasp_ctrl/config/calibration/static_d405_20261203/table/table_plane.json
 enabled_arms: [left, right]
 # Preserve endpoint height/orientation; allow up to 10 cm horizontally toward
 # the active base after vertical IK fails. Zero restores strict vertical targets.

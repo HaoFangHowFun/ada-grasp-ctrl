@@ -29,9 +29,9 @@ cameras:
     min_depth_m: 0.07
     max_depth_m: 0.5
 
-# Operator selected the cube RGB-D result after a separate-position check.
-# Full independent validation remains pending; see cube_d405_20261129/README.md.
+# Operator selected the 2026-12-03 static ChArUco hand-eye results.
+# Full independent validation remains pending; see the per-camera provenance in dual_system_calibration.json.
 # Exact entry hashes prevent this policy from accepting a different result.
 accepted_pending_calibrations:
-  wrist_left: 0516c952653deea287fccadc41f35f2fe2fb0764c3772058b9e78a83c8366db9
-  wrist_right: 5b2ca40326222dbaa84e87b1901d6d0aec8f09d6fd1cda689cfd506d33c2e0ef
+  wrist_left: bd035271282776b01564487e2c9888aaa7617d8fe6bde78a115bf447579bf169
+  wrist_right: 947e5166f5c67dd6977651ed364f5a9d9e712e2a846ac842dce4a9c0bc9c72cc
