@@ -35,6 +35,7 @@ class SimulationExecutor:
         lock: threading.RLock | None = None,
         *,
         mpc_settings: dict | None = None,
+        approach: dict | None = None,
     ) -> None:
         verify_plan(plan)
         self.config = config
@@ -131,6 +132,11 @@ class SimulationExecutor:
                 from .me231a_recording import Recording
 
                 self.recording = Recording(self)
+        self.approach = approach
+        if approach is not None:
+            from .simulation_approach import validate_prefix
+
+            validate_prefix(self, approach)
         self.mpc = self.mpc_contacts = None
         self.mpc_running = False
         self.mpc_next = None
@@ -563,12 +569,13 @@ class SimulationExecutor:
             if not np.allclose(self.sim.configuration(), expected, atol=1e-10, rtol=0):
                 raise ValueError("Settled robot changed after review")
             if self.simplified:
-                self.sim.initialize_robot(self.plan["initial_q56"])
+                if self.approach is None:
+                    self.sim.initialize_robot(self.plan["initial_q56"])
                 self.initial_targets = self.sim.targets
                 if self.trial:
                     self.trial.initialize(self)
                     if self.recording:
-                        self.trial.sample("pregrasp", 0.0)
+                        self.trial.sample("pregrasp" if self.approach is None else "approach", 0.0)
                         self.recording.start()
         continue_hold = continue_hold and not self.simplified
         wall, start = time.monotonic(), float(self.sim.data.time)
@@ -589,6 +596,12 @@ class SimulationExecutor:
                     if self.planner
                     else iter(self.plan["schedule"]["stages"][: len(self.plan["execution_phases"])])
                 )
+                if self.approach is not None:
+                    from .simulation_approach import execute_prefix
+
+                    if next(stages)["phase"] != "pregrasp":
+                        raise ValueError("Missing reviewed Pregrasp")
+                    execute_prefix(self, self.approach, stream, pace)
                 for stage in stages:
                     if self.cancel.is_set():
                         break

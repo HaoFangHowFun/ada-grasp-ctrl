@@ -20,6 +20,7 @@ from ada_grasp_ctrl.motion_planning.palm_approach import (
     violation,
 )
 from ada_grasp_ctrl.motion_planning.placement_collision import PlanningScene
+from ada_grasp_ctrl.pipeline.simulation_approach import stable
 
 
 class PalmApproachTests(unittest.TestCase):
@@ -62,6 +63,15 @@ class PalmApproachTests(unittest.TestCase):
             y[frame, joint] = value
             with self.subTest(frame=frame), self.assertRaises(Rejected):
                 check(g, y, 5, 5)
+
+    def test_handoff_is_strict(self):
+        p = np.zeros(28)
+        v = p.copy()
+        self.assertTrue(stable(p, v))
+        for x, i, deg in [(p, 0, 0.5), (p, 6, 2), (v, 5, 2), (v, 27, 5)]:
+            x[i] = np.deg2rad(deg)
+            self.assertFalse(stable(p, v))
+            x[i] = 0
 
     def test_separating_proof_is_simulation_only(self):
         scene = PlanningScene.__new__(PlanningScene)

@@ -23,7 +23,7 @@ class Recording:
     def start(self) -> None:
         e = self.owner
         mujoco.mj_saveModel(e.sim.model, str(e.root / "scene.mjb"), None)
-        self.capture("pregrasp", e.sim.targets)
+        self.capture("approach" if getattr(e, "approach", None) is not None else "pregrasp", e.sim.targets)
 
     def capture(self, phase: str, nominal: np.ndarray) -> None:
         e = self.owner
